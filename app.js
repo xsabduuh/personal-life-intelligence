@@ -1,4 +1,4 @@
-/* Personal Life Intelligence System v12 — Dark Premium، هاتف أولاً، محرك عميق.
+/* Personal Life Intelligence System v13 — Dark Premium، هاتف أولاً، محرك عميق.
    خطوتك الآن: بطاقة واحدة. الاكتشاف بثلاثة أسطر، والدليل خلف زر.
    البيانات كما هي في v1: نفس IndexedDB ونفس شكل الحالة. */
 (function(){
@@ -7,6 +7,7 @@ var C=window.PLISCore, QUESTIONS=window.QUESTIONS||[];
 var state=C.emptyState();
 var _vb=document.getElementById('app-version'); if(_vb&&C.APP_VERSION)_vb.textContent=C.APP_VERSION;
 var currentSec='now', memSearch='', selectedNode=null;
+var selectedGraphId='', graphFrom='', graphTo='', graphPathResult=null;
 var discFilter='all', memFilter='all', discDetail=null, memDetail=null, composerType='event';
 var homeMode=null; /* null | 'question' | 'capture' | 'impq' | 'followup' */
 var impqDismissed=false; /* «ليس الآن» لهذه الجلسة فقط، يعود عند الفتح القادم */
@@ -910,7 +911,108 @@ function graphHTML(){
         +esc(rels.join('، ')||'لا روابط بعد')+'</div>';
     }
   }
-  h+='</div><h3>كم أعرف عن كل مجال؟</h3>';
+  h+='</div>';
+  /* UI phase 4: interactive exploration of the graph ENGINE —
+     pick any node, see neighbours with relation kinds and their
+     evidence, find an explained path between two things, and
+     confirm/reject proposed links. The map above only draws it. */
+  var G=C.buildGraph(state);
+  var explore=G.nodeList.filter(function(n){return n.kind!=='domain';});
+  var hubs=C.graphHubs(state,5,G);
+  var comps=C.graphComponents(state,G);
+  h+='<div class="sec-label">استكشف علاقاتك</div>'
+    +'<p class="muted">رسمك المعرفي فيه '+G.nodeList.length+' شيئاً و'
+    +G.edges.length+' علاقة صالحة'
+    +(comps.length>1?'، في '+comps.length+' مجموعات مترابطة':'')
+    +'. اختر أي شيء لترى ما يرتبط به ولماذا.</p>';
+  if(hubs.length){
+    h+='<p class="muted">الأكثر ارتباطاً في ذاكرتك: '
+      +hubs.map(function(x){return '«'+esc(x.node.label.slice(0,40))
+        +'» ('+esc(x.label)+')';}).join('، ')+'.</p>';
+  }
+  function nodeOptions(sel){
+    return explore.slice(0,120).map(function(n){
+      return '<option value="'+esc(n.id)+'"'
+        +(n.id===sel?' selected':'')+'>'
+        +esc((C.GRAPH_KIND_AR[n.kind]||'معلومة')+': '
+          +n.label.slice(0,60))+'</option>';}).join('');
+  }
+  if(!selectedGraphId&&selectedNode)selectedGraphId='node:'+selectedNode;
+  if(!selectedGraphId&&hubs.length)selectedGraphId=hubs[0].node.id;
+  h+='<label>اختر شيئاً لاستكشاف علاقاته</label>'
+    +'<select id="graph-explore-select">'+nodeOptions(selectedGraphId)
+    +'</select>';
+  var selNode=G.nodes[selectedGraphId];
+  if(selNode&&selNode.valid){
+    var nbrs=C.graphNeighbors(state,selectedGraphId,1,G);
+    h+='<div class="next-line"><b>'+esc(selNode.label)+'</b> · '
+      +esc(C.GRAPH_KIND_AR[selNode.kind]||'معلومة')
+      +(selNode.recordedAt?' · '+fmtDate(selNode.recordedAt):'')+'</div>';
+    if(!nbrs.length)
+      h+='<div class="empty">لا علاقات مسجلة لهذا الشيء بعد.</div>';
+    nbrs.slice(0,20).forEach(function(nb){
+      var evTitles=nb.evidenceIds.map(function(eid){
+        var e=state.evidence.filter(function(x){return x.id===eid;})[0];
+        return e?e.title||e.body.slice(0,50):null;}).filter(Boolean);
+      h+='<div class="ev-item"><div class="b">'
+        +(nb.direction==='out'?'—'+esc(nb.kind)+'→ ':'←'+esc(nb.kind)+'— ')
+        +'<b>'+esc(nb.node.label)+'</b> · '
+        +esc(C.GRAPH_KIND_AR[nb.node.kind]||'معلومة')+'</div>'
+        +(evTitles.length?'<div class="meta">الدليل: '
+          +esc(evTitles.join('؛ '))+'</div>':'')
+        +'</div>';
+    });
+    if(nbrs.length>20)
+      h+='<p class="muted">وهناك '+(nbrs.length-20)+' علاقة أخرى.</p>';
+  }
+  /* explained path between two things he picks */
+  if(!graphFrom&&explore.length)graphFrom=explore[0].id;
+  if(!graphTo&&explore.length>1)graphTo=explore[1].id;
+  h+='<div class="sec-label">مسار بين شيئين</div>'
+    +'<label>من</label><select id="path-from">'+nodeOptions(graphFrom)+'</select>'
+    +'<label>إلى</label><select id="path-to">'+nodeOptions(graphTo)+'</select>'
+    +'<button class="btn" id="path-btn">أرني المسار المفسَّر</button>';
+  if(graphPathResult){
+    if(graphPathResult.found&&graphPathResult.steps.length){
+      h+='<div class="next-line"><b>المسار:</b> '
+        +esc(graphPathResult.explanation)+'</div>';
+      graphPathResult.steps.forEach(function(st,i){
+        h+='<div class="ev-item"><div class="b">'+(i+1)+'. «'
+          +esc(st.fromLabel)+'» —'+esc(st.kind)+'→ «'
+          +esc(st.toLabel)+'»</div>'
+          +(st.evidence.length?'<div class="meta">الدليل: '
+            +esc(st.evidence.map(function(e){
+              return e.title||e.body.slice(0,50);}).join('؛ '))
+            +'</div>':'<div class="meta">علاقة مؤكدة منك أو من النظام، بلا دليل نصي إضافي.</div>')
+          +'</div>';
+      });
+    }else if(graphPathResult.found){
+      h+='<div class="next-line">'+esc(graphPathResult.explanation)+'</div>';
+    }else{
+      h+='<div class="empty">'+esc(graphPathResult.reason)
+        +'<br>جرّب شيئين آخرين، أو أكّد رابطاً مقترحاً أسفله إن كان صحيحاً.</div>';
+    }
+  }
+  /* proposed links: nothing becomes a relation without his word */
+  var lprops=[];try{lprops=C.linkProposals(state,G);}catch(e){}
+  if(lprops.length){
+    h+='<div class="sec-label">روابط مقترحة تنتظر كلمتك</div>'
+      +'<p class="muted">وجدت تشابهاً، لكن لن أصنع علاقة حتى تؤكد أنت. '
+      +'الرفض محفوظ ولن يتكرر الاقتراح.</p>';
+    lprops.slice(0,5).forEach(function(p){
+      h+='<div class="card"><div class="step-label">قد يرتبط هذان</div>'
+        +'<p class="b">«'+esc(p.aLabel)+'»</p>'
+        +'<p class="b">«'+esc(p.bLabel)+'»</p>'
+        +'<p class="muted">'+esc(p.reason)+'.</p>'
+        +'<div class="btn-row">'
+        +'<button class="btn" data-link-yes="'+esc(p.key)+'">نعم، مرتبطان</button>'
+        +'<button class="btn ghost" data-link-no="'+esc(p.key)+'">لا علاقة</button>'
+        +'</div></div>';
+    });
+    if(lprops.length>5)
+      h+='<p class="muted">وهناك '+(lprops.length-5)+' اقتراحات أخرى بعد هذه.</p>';
+  }
+  h+='<h3>كم أعرف عن كل مجال؟</h3>';
   C.DOMAINS.forEach(function(d){
     h+='<div class="bar-row"><span class="lbl">'+esc(C.DOMAIN_AR[d])+'</span>'
       +'<span class="bar"><i style="width:'+Math.round(cov[d].known*100)+'%"></i></span>'
@@ -935,12 +1037,13 @@ function memMatchesFilter(e){
 }
 function memDetailHTML(e){
   var isImpQ=e.tags&&e.tags.indexOf('imported-question')>=0;
-  var relNodes=state.nodes.filter(function(n){return n.evidenceId===e.id;});
   var rels=[];
-  relNodes.forEach(function(n){
-    state.links.filter(function(l){return l.from===n.id||l.to===n.id;}).forEach(function(l){
-      var other=state.nodes.filter(function(x){return x.id===(l.from===n.id?l.to:l.from);})[0];
-      if(other&&rels.indexOf(other.label)<0)rels.push(other.label);});});
+  try{
+    C.graphNeighbors(state,'ev:'+e.id,1).forEach(function(nb){
+      if(nb.node.kind==='domain')return;
+      var txt=nb.node.label+' ('+nb.kind+')';
+      if(rels.indexOf(txt)<0)rels.push(txt);});
+  }catch(err){}
   var conclusions=(state.imported||[]).filter(function(d){
     return d.kind==='discovery'&&d.evidenceIds&&d.evidenceIds.indexOf(e.id)>=0;});
   var h='<button class="back-btn" id="mem-back">'+ICON.back+' رجوع إلى ذاكرتي</button>'
@@ -1104,7 +1207,31 @@ function renderMemory(){
     b.addEventListener('click',function(){
       memDetail=b.dataset.memOpen;render();window.scrollTo(0,0);});});
   el.querySelectorAll('[data-node]').forEach(function(c){
-    c.addEventListener('click',function(){selectedNode=c.dataset.node;render();});});
+    c.addEventListener('click',function(){selectedNode=c.dataset.node;
+      selectedGraphId='node:'+selectedNode;render();});});
+  var gsel=$('#graph-explore-select');
+  if(gsel)gsel.addEventListener('change',function(){
+    selectedGraphId=this.value;
+    if(selectedGraphId.indexOf('node:')===0)
+      selectedNode=selectedGraphId.slice(5);
+    render();});
+  var pf=$('#path-from'),pt=$('#path-to'),pb=$('#path-btn');
+  if(pf)pf.addEventListener('change',function(){graphFrom=this.value;});
+  if(pt)pt.addEventListener('change',function(){graphTo=this.value;});
+  if(pb)pb.addEventListener('click',function(){
+    if(pf)graphFrom=pf.value;if(pt)graphTo=pt.value;
+    graphPathResult=C.graphPath(state,graphFrom,graphTo);render();});
+  el.querySelectorAll('[data-link-yes]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var link=C.confirmLinkProposal(state,b.dataset.linkYes);
+      save();graphPathResult=null;
+      toast(link?'ثبّتُ العلاقة بكلمتك. صارت جزءاً من رسمك المعرفي.'
+        :'تعذر تثبيت العلاقة، لم يتغير شيء.');
+      render();});});
+  el.querySelectorAll('[data-link-no]').forEach(function(b){
+    b.addEventListener('click',function(){
+      C.rejectLinkProposal(state,b.dataset.linkNo);save();
+      toast('حسناً، لا علاقة. لن أقترح هذا الزوج مجدداً.');render();});});
   $('#mem-search').addEventListener('input',function(){memSearch=this.value;
     var pos=this.selectionStart;render();
     var inp=$('#mem-search');inp.focus();inp.setSelectionRange(pos,pos);});

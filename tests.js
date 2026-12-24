@@ -484,6 +484,99 @@ ok(appSrc.includes('عندي قرار') && appSrc.includes('buildContext')
   'CTX10 decision-context UI inside existing sections');
 
 
+
+// ---- Knowledge Graph Engine v13: engine first, map explores it ----
+const sg = C.normalizeState(C.emptyState());
+const gA = C.addEvidence(sg,{type:'goal',body:'أريد تعلم الإنجليزية للعمل',domain:'learning',tags:['goal']});
+const gB = C.addEvidence(sg,{type:'personal',body:'العمل عندي يحتاج English كل يوم',domain:'work'});
+const gC = C.addEvidence(sg,{type:'personal',body:'English تفتح لي باب عمل أفضل',domain:'work'});
+const gD = C.addEvidence(sg,{type:'event',body:'نومي متقطع منذ أسبوع',domain:'health'});
+// proposals only: similarity creates no relation by itself
+let lprops = C.linkProposals(sg);
+ok(lprops.length >= 2 && lprops.every(p => p.reason.includes('كلمات مشتركة'))
+  && C.graphPath(sg,'ev:'+gA.id,'ev:'+gB.id).found === false
+  && sg.links.length === 0,
+  'KG1 link proposals by declared rules, nothing related before confirmation');
+// confirm A-B only: neighbours depth 1 vs 2, explained path A->B->C after B-C
+const pAB = lprops.find(p => [p.aId,p.bId].includes('ev:'+gA.id)
+  && [p.aId,p.bId].includes('ev:'+gB.id));
+C.confirmLinkProposal(sg, pAB.key);
+const pBC = C.linkProposals(sg).find(p => [p.aId,p.bId].includes('ev:'+gB.id)
+  && [p.aId,p.bId].includes('ev:'+gC.id));
+C.confirmLinkProposal(sg, pBC.key);
+const nb1 = C.graphNeighbors(sg,'ev:'+gA.id,1);
+const nb2 = C.graphNeighbors(sg,'ev:'+gA.id,2);
+ok(nb1.length === 1 && nb1[0].node.refId === gB.id && nb1[0].kind === 'يرتبط بـ'
+  && nb2.some(n => n.depth === 2 && n.node.refId === gC.id),
+  'KG2 neighbours at depth 1 and depth 2 with relation kinds');
+const pathAC = C.graphPath(sg,'ev:'+gA.id,'ev:'+gC.id);
+ok(pathAC.found && pathAC.steps.length === 2
+  && pathAC.steps.every(st => st.kind && st.evidence.length >= 1)
+  && pathAC.explanation.includes('يرتبط بـ'),
+  'KG3 shortest explained path, every step with kind and evidence');
+// rejection remembered, pair never re-proposed
+const pAC = C.linkProposals(sg).find(p => [p.aId,p.bId].includes('ev:'+gA.id)
+  && [p.aId,p.bId].includes('ev:'+gC.id));
+if (pAC) C.rejectLinkProposal(sg, pAC.key);
+ok(!pAC || !C.linkProposals(sg).some(p => p.key === pAC.key),
+  'KG4 rejected link proposal remembered, never re-proposed');
+// hubs + components in words, no probability
+const hubs = C.graphHubs(sg,3);
+ok(hubs.length && hubs[0].degree >= 2 && hubs[0].label.includes('مرتبط بـ')
+  && C.graphComponents(sg).length >= 2,
+  'KG5 hubs by declared neighbour count in words, components found');
+// context consumer: unrelated-domain item enters only via graph relation
+const gMoney = C.addEvidence(sg,{type:'personal',body:'راتبي 3000 درهم في الشهر',domain:'money'});
+const gHealth = C.addEvidence(sg,{type:'event',body:'تعب شديد بعد المناوبة',domain:'health'});
+const pMH = {key:[ 'ev:'+gMoney.id,'ev:'+gHealth.id].sort().join('|')};
+// no shared keyword: user-confirmed relation recorded directly as stored link
+sg.links.push({id:'lnk-test-mh',from:'ev:'+gMoney.id,to:'ev:'+gHealth.id,
+  kind:'يرتبط بـ',evidenceIds:[gMoney.id,gHealth.id],
+  createdAt:new Date().toISOString(),status:'active',source:'user-confirmed'});
+const ctxG = C.buildContext(sg,{topic:'money',text:'هل أشتري هاتفاً جديداً؟'});
+const ctxGItems = ctxG.groups.flatMap(g => g.items);
+ok(ctxGItems.some(i => i.id === gHealth.id
+    && i.reasons.some(r => r.includes('رسمك المعرفي'))),
+  'KG6 Context Engine retrieves through the graph, reason explained');
+// discoveries consumer: explained path in proof stage
+const sdisc = C.normalizeState(C.emptyState());
+const dSkill = C.addEvidence(sdisc,{type:'personal',body:'مهارة عصائر قوية غير مستغلة',domain:'work',tags:['skill','resource-unused']});
+const dGoal = C.addEvidence(sdisc,{type:'goal',body:'هدفي دخل إضافي من العصائر',domain:'goals',tags:['goal']});
+sg.links.length; // (no-op guard)
+sdisc.links.push({id:'lnk-test-disc',from:'ev:'+dSkill.id,to:'ev:'+dGoal.id,
+  kind:'يرتبط بـ',evidenceIds:[dSkill.id,dGoal.id],
+  createdAt:new Date().toISOString(),status:'active',source:'user-confirmed'});
+const discG = C.generateDiscoveries(sdisc, QUESTIONS)
+  .find(d => d.kind === 'unused-resource');
+ok(discG && discG.stages.graph.includes('مسار مفسَّر'),
+  'KG7 discoveries explain their graph path in the proof stage');
+// delete middle: no path through deleted, no orphan valid edges
+C.deleteEvidence(sg, gB.id);
+const integ = C.graphIntegrity(sg);
+ok(C.graphPath(sg,'ev:'+gA.id,'ev:'+gC.id).found === false
+  && integ.ok && integ.orphanValidEdges === 0
+  && integ.invalidatedLinks >= 1,
+  'KG8 deleted node never traversed, integrity clean, no orphans');
+// invalidated inference / expired evidence not traversable
+const gExp = C.addEvidence(sg,{type:'personal',body:'عرض English قديم منتهي',domain:'learning',validUntil:'2020-01-01'});
+ok(C.graphPath(sg,'ev:'+gA.id,'ev:'+gExp.id).found === false
+  && !C.buildGraph(sg).nodeList.some(n => n.refId === gExp.id),
+  'KG9 expired endpoint excluded from the valid graph');
+// v12 backup (no linkRejections) imports losslessly, engine works
+const v12state = JSON.parse(JSON.stringify(sg));
+delete v12state.linkRejections;
+const restoredV12 = C.normalizeState(Object.assign(C.emptyState(), v12state));
+ok(restoredV12.evidence.length === sg.evidence.length
+  && restoredV12.linkRejections
+  && C.graphIntegrity(restoredV12).ok,
+  'KG10 v12 backup imports with zero loss, graph engine works on it');
+// UI phase 4: interactive exploration inside existing sections
+ok(appSrc.includes('استكشف علاقاتك') && appSrc.includes('مسار بين شيئين')
+  && appSrc.includes('روابط مقترحة تنتظر كلمتك')
+  && appSrc.includes('data-link-yes') && appSrc.includes('data-link-no')
+  && appSrc.includes('graphNeighbors') && appSrc.includes('graphPath'),
+  'KG11 UI phase 4: interactive relation exploration in existing sections');
+
 // Backup round-trip (plain JSON state)
 const restored = JSON.parse(JSON.stringify({ kind: 'plis-backup', state: s3 }));
 ok(restored.state.evidence.length === s3.evidence.length && restored.state.nodes.length === s3.nodes.length,

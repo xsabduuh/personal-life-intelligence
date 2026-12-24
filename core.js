@@ -3,11 +3,11 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v12'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v13'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{}};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{}};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
@@ -250,6 +250,7 @@
     (state.inferences||[]).forEach(function(inf){
       inf.createdAt=inf.createdAt||null;
       reevaluateInference(state,inf,null);});
+    state.linkRejections=state.linkRejections||{};
     state.entities=state.entities||[];
     state.entityMergeRejections=state.entityMergeRejections||{};
     state.entities.forEach(function(ent){
@@ -705,7 +706,16 @@
         evidence:'جُمعت '+evidence.length+' قطعة دليل من ذاكرتك، كلها بمصدر وتاريخ.',
         logic:'فحص منطقي: لا تناقض مباشراً بين الأدلة المستخدمة؛ الربط فرضية قابلة للاختبار لا حقيقة.',
         uncertainty:'هذا استنتاج لا حقيقة: '+supportLabel(new Set(evidence.map(function(e){return e.body;})).size,0,'ACTIVE')+'، والتجربة الصغيرة هي الحكم.',
-        graph:'الروابط: '+nodeLabels.join(' ←→ '),
+        graph:(function(){
+          if(evidence.length>=2){
+            var p=graphPath(state,'ev:'+evidence[0].id,
+              'ev:'+evidence[evidence.length-1].id);
+            if(p.found&&p.steps.length)
+              return 'مسار مفسَّر في رسمك المعرفي: '+p.explanation+'.';
+          }
+          return 'الروابط: '+nodeLabels.join(' ←→ ')
+            +' (لا مسار مباشر مسجل بين الأدلة بعد).';
+        })(),
         ideas:'وُلّدت الفكرة من تقاطع هذه العقد، لا من مجال واحد.',
         constraints:'مخاطرة محسوبة: التجربة المقترحة صغيرة وقابلة للتراجع.',
         ranking:'رتّبتها بقوة أدلتها وأثرها وكلفتها، لا بذوق خفي، وبلا أرقام احتمال مضللة.'
@@ -968,6 +978,340 @@
   }
 
 
+
+  /* ---- Knowledge Graph Engine v13: a real engine, not a drawing ----
+     One unified graph over evidence, unified entities, map nodes,
+     hypotheses, inferences and experiments. Directed typed edges
+     carry evidence, date and status; an adjacency index serves
+     retrieval. Other systems (Context, discoveries) call these
+     operations; the visual map only explores them. Declared
+     deterministic rules only: no relation is created silently from
+     similarity (proposals wait for user confirmation), chronology
+     is never causation, and invalid/deleted/expired endpoints are
+     never traversed as if valid. */
+  var GRAPH_KIND_AR={evidence:'معلومة',goal:'هدف',event:'حدث',decision:'قرار',
+    person:'شخص',resource:'مورد',skill:'مهارة',knowledge:'معرفة',
+    entity:'شيء وحّدته',hypothesis:'فرضية',inference:'استنتاج',
+    experiment:'تجربة',domain:'مجال',topic:'موضوع',project:'مشروع'};
+  function graphNodeKind(type){
+    return ['goal','event','decision','person','resource','skill',
+      'knowledge','domain','topic','project'].indexOf(type)>=0?type:'evidence';}
+  function buildGraph(state,nowIso){
+    var now=nowIso?new Date(nowIso).getTime():Date.now();
+    var nodes={},edges=[],edgeSeen={},integrity={orphanLinks:0,
+      invalidatedLinks:0,excludedEdges:0,duplicateEdges:0};
+    function addNode(n){if(!nodes[n.id])nodes[n.id]=n;return nodes[n.id];}
+    (state.evidence||[]).forEach(function(e){
+      var expired=!!(e.validUntil&&new Date(e.validUntil).getTime()<now);
+      addNode({id:'ev:'+e.id,refId:e.id,kind:graphNodeKind(e.type),
+        label:String(e.title||e.body||'').slice(0,90),
+        epistemic:classifyEvidence(e),domain:e.domain||null,
+        status:e.status||'active',recordedAt:e.recordedAt||e.date||null,
+        valid:e.status!=='deleted'&&!expired,
+        invalidReason:e.status==='deleted'?'deleted':expired?'expired':null});
+    });
+    activeEntities(state).forEach(function(ent){
+      addNode({id:'ent:'+ent.id,refId:ent.id,kind:'entity',
+        label:ent.name,aliases:ent.aliases||[],entityType:ent.type,
+        epistemic:'FACT',domain:null,status:'active',
+        recordedAt:ent.createdAt||null,valid:true,invalidReason:null});
+    });
+    (state.nodes||[]).forEach(function(n){
+      var srcEv=n.evidenceId?evidenceById(state,n.evidenceId):null;
+      var dead=n.status==='invalidated'||(srcEv&&srcEv.status==='deleted');
+      addNode({id:'node:'+n.id,refId:n.id,kind:graphNodeKind(n.type),
+        label:n.label,epistemic:'FACT',domain:n.domain||null,
+        status:n.status||'active',recordedAt:n.recordedAt||n.date||null,
+        evidenceId:n.evidenceId||null,valid:!dead,
+        invalidReason:dead?'invalidated':null});
+    });
+    Object.keys(state.hypotheses||{}).forEach(function(id){
+      var h=state.hypotheses[id];if(!h.text)return;
+      addNode({id:'hyp:'+id,refId:id,kind:'hypothesis',label:h.text,
+        epistemic:'HYPOTHESIS',domain:null,
+        status:h.inferenceStatus||'NEEDS_REVIEW',
+        recordedAt:h.createdAt||h.date||null,
+        valid:h.inferenceStatus!=='INVALIDATED',
+        invalidReason:h.inferenceStatus==='INVALIDATED'?'invalidated':null});
+    });
+    allInferences(state).forEach(function(inf){
+      addNode({id:'inf:'+inf.id,refId:inf.id,kind:'inference',
+        label:inf.title||inf.idea||'',epistemic:'INFERENCE',domain:null,
+        status:inf.status||'NEEDS_REVIEW',
+        recordedAt:inf.createdAt||inf.date||null,
+        valid:inf.status!=='INVALIDATED',
+        invalidReason:inf.status==='INVALIDATED'?'invalidated':null});
+    });
+    (state.experiments||[]).forEach(function(x){
+      addNode({id:'exp:'+x.id,refId:x.id,kind:'experiment',
+        label:x.title||'',epistemic:'FACT',domain:null,
+        status:x.status||'running',recordedAt:x.date||null,
+        valid:true,invalidReason:null});
+    });
+    function addEdge(from,to,kind,evidenceIds,createdAt,status,source){
+      if(from===to)return;
+      var a=nodes[from],b=nodes[to];
+      if(!a||!b){integrity.orphanLinks++;return;}
+      if(status==='invalidated'){integrity.invalidatedLinks++;return;}
+      if(!a.valid||!b.valid){integrity.excludedEdges++;return;}
+      var key=from+'|'+to+'|'+kind;
+      if(edgeSeen[key]){integrity.duplicateEdges++;
+        (evidenceIds||[]).forEach(function(id){
+          if(edgeSeen[key].evidenceIds.indexOf(id)<0)
+            edgeSeen[key].evidenceIds.push(id);});
+        return;}
+      var evIds=(evidenceIds||[]).filter(function(id,i,arr){
+        return arr.indexOf(id)===i&&!!liveEvidence(state,id);});
+      var edge={id:'edge-'+hash(key),from:from,to:to,kind:kind||'يرتبط بـ',
+        evidenceIds:evIds,createdAt:createdAt||null,
+        status:status||'active',source:source||'system'};
+      edgeSeen[key]=edge;edges.push(edge);
+    }
+    /* stored relations (map links + user-confirmed links) */
+    (state.links||[]).forEach(function(l){
+      var from=nodes[l.from]?l.from:'node:'+l.from;
+      var to=nodes[l.to]?l.to:'node:'+l.to;
+      addEdge(from,to,l.kind,l.evidenceIds,l.createdAt,l.status,
+        l.source||'system');
+    });
+    /* evidence mentions unified entities and map nodes */
+    (state.evidence||[]).forEach(function(e){
+      if(e.status==='deleted')return;
+      (e.entityIds||[]).forEach(function(id){
+        addEdge('ev:'+e.id,'ent:'+id,'عن',[e.id],
+          e.recordedAt||e.date,null,'entity');});
+    });
+    activeEntities(state).forEach(function(ent){
+      (ent.nodeIds||[]).forEach(function(id){
+        addEdge('ent:'+ent.id,'node:'+id,'يشمل',
+          ent.evidenceIds||[],ent.createdAt,null,'entity');});
+    });
+    (state.nodes||[]).forEach(function(n){
+      if(n.evidenceId)
+        addEdge('ev:'+n.evidenceId,'node:'+n.id,'يذكر',
+          [n.evidenceId],n.recordedAt||n.date,null,'answer');
+    });
+    /* evidence supports/opposes inferences and hypotheses */
+    allInferences(state).forEach(function(inf){
+      inferenceRefs(inf).forEach(function(r){
+        addEdge('ev:'+r.evidenceId,'inf:'+inf.id,
+          r.relation==='opposes'?'يعارض':'يدعم',[r.evidenceId],
+          inf.createdAt||inf.date,null,'inference');});
+    });
+    Object.keys(state.hypotheses||{}).forEach(function(id){
+      var h=state.hypotheses[id];if(!h.text)return;
+      (h.evidence||[]).forEach(function(eid){
+        addEdge('ev:'+eid,'hyp:'+id,'يدعم',[eid],
+          h.createdAt||h.date,null,'hypothesis');});
+    });
+    (state.experiments||[]).forEach(function(x){
+      if(x.discoveryId&&nodes['inf:'+x.discoveryId])
+        addEdge('exp:'+x.id,'inf:'+x.discoveryId,'يختبر',[],
+          x.date,null,'experiment');
+    });
+    /* adjacency index: both directions, edge kept for explanation */
+    var adjacency={};
+    Object.keys(nodes).forEach(function(id){adjacency[id]=[];});
+    edges.forEach(function(edge){
+      adjacency[edge.from].push({to:edge.to,edge:edge,direction:'out'});
+      adjacency[edge.to].push({to:edge.from,edge:edge,direction:'in'});
+    });
+    return {nodes:nodes,edges:edges,adjacency:adjacency,
+      integrity:integrity,
+      nodeList:Object.keys(nodes).map(function(id){return nodes[id];})
+        .filter(function(n){return n.valid;})};
+  }
+  function graphNeighbors(state,startIds,depth,graph){
+    var g=graph||buildGraph(state);
+    var starts=(Array.isArray(startIds)?startIds:[startIds])
+      .filter(function(id){return g.nodes[id]&&g.nodes[id].valid;});
+    var seen={},out=[],frontier=starts.slice();
+    starts.forEach(function(id){seen[id]=0;});
+    for(var d=1;d<=(depth||1);d++){
+      var next=[];
+      frontier.forEach(function(id){
+        (g.adjacency[id]||[]).forEach(function(step){
+          if(seen[step.to]!==undefined)return;
+          seen[step.to]=d;next.push(step.to);
+          out.push({node:g.nodes[step.to],depth:d,from:g.nodes[id],
+            kind:step.edge.kind,direction:step.direction,
+            evidenceIds:step.edge.evidenceIds.slice(),
+            edgeId:step.edge.id});
+        });
+      });
+      frontier=next;
+    }
+    return out;
+  }
+  /* Shortest explained path (BFS). Traversal follows relations in
+     either direction for explanation, each step reporting the
+     declared kind, its direction and its evidence. Invalid,
+     deleted or expired endpoints are never traversed. */
+  function graphPath(state,fromId,toId,graph){
+    var g=graph||buildGraph(state);
+    var a=g.nodes[fromId],b=g.nodes[toId];
+    if(!a||!b||!a.valid||!b.valid)
+      return {found:false,reason:'أحد الطرفين غير موجود أو لم يعد صالحاً.',
+        nodes:[],steps:[]};
+    if(fromId===toId)return {found:true,nodes:[a],steps:[],
+      explanation:'الشيء نفسه.'};
+    var prev={},queue=[fromId];prev[fromId]=null;
+    while(queue.length){
+      var cur=queue.shift();
+      if(cur===toId)break;
+      (g.adjacency[cur]||[]).forEach(function(step){
+        if(prev[step.to]!==undefined)return;
+        prev[step.to]={from:cur,kind:step.edge.kind,
+          direction:step.direction,
+          evidenceIds:step.edge.evidenceIds.slice()};
+        queue.push(step.to);
+      });
+    }
+    if(prev[toId]===undefined)
+      return {found:false,reason:'لا مسار معروف بينهما في ذاكرتك بعد.',
+        nodes:[],steps:[]};
+    var ids=[],steps=[],cur2=toId;
+    while(cur2){ids.unshift(cur2);
+      if(prev[cur2])steps.unshift({from:prev[cur2].from,to:cur2,
+        fromLabel:g.nodes[prev[cur2].from].label,
+        toLabel:g.nodes[cur2].label,kind:prev[cur2].kind,
+        direction:prev[cur2].direction,
+        evidenceIds:prev[cur2].evidenceIds,
+        evidence:prev[cur2].evidenceIds.map(function(eid){
+          var e=liveEvidence(state,eid);
+          return e?{id:e.id,title:e.title||'',body:e.body||'',
+            source:e.source||'user',
+            recordedAt:e.recordedAt||e.date||null}:null;
+        }).filter(Boolean)});
+      cur2=prev[cur2]?prev[cur2].from:null;}
+    return {found:true,nodes:ids.map(function(id){return g.nodes[id];}),
+      steps:steps,
+      explanation:steps.map(function(st){
+        return '«'+st.fromLabel+'» —'+st.kind+'→ «'+st.toLabel+'»';
+      }).join(' ثم ')};
+  }
+  /* Hubs by a declared simple measure: distinct valid neighbours.
+     Shown in words («مرتبط بـ ن شيئاً»), never as a probability. */
+  function graphHubs(state,n,graph){
+    var g=graph||buildGraph(state);
+    return g.nodeList.filter(function(node){return node.kind!=='domain';})
+      .map(function(node){
+        var nbrs={};
+        (g.adjacency[node.id]||[]).forEach(function(s){nbrs[s.to]=1;});
+        var degree=Object.keys(nbrs).length;
+        return {node:node,degree:degree,
+          label:'مرتبط بـ '+degree+' شيئاً في ذاكرتك'};
+      }).filter(function(h){return h.degree>0;})
+      .sort(function(x,y){return y.degree-x.degree
+        ||x.node.label.localeCompare(y.node.label);})
+      .slice(0,n||5);
+  }
+  function graphComponents(state,graph){
+    var g=graph||buildGraph(state),seen={},comps=[];
+    g.nodeList.forEach(function(node){
+      if(seen[node.id])return;
+      var members=[],queue=[node.id];seen[node.id]=1;
+      while(queue.length){
+        var cur=queue.shift();members.push(g.nodes[cur]);
+        (g.adjacency[cur]||[]).forEach(function(step){
+          if(!seen[step.to]){seen[step.to]=1;queue.push(step.to);}});
+      }
+      comps.push({size:members.length,
+        labels:members.slice(0,5).map(function(m){return m.label;})});
+    });
+    return comps.sort(function(a,b){return b.size-a.size;});
+  }
+  function graphIntegrity(state,graph){
+    var g=graph||buildGraph(state);
+    var orphanValid=g.edges.filter(function(e){
+      return !g.nodes[e.from]||!g.nodes[e.to]
+        ||!g.nodes[e.from].valid||!g.nodes[e.to].valid;}).length;
+    return {nodes:g.nodeList.length,edges:g.edges.length,
+      orphanValidEdges:orphanValid,
+      orphanLinks:g.integrity.orphanLinks,
+      invalidatedLinks:g.integrity.invalidatedLinks,
+      excludedEdges:g.integrity.excludedEdges,
+      duplicateEdges:g.integrity.duplicateEdges,
+      components:graphComponents(state,g).length,
+      ok:orphanValid===0};
+  }
+  /* Link proposals by declared rules only: two live items sharing
+     a distinctive declared keyword, not already related, not the
+     same unified entity, not rejected before. A proposal is NOT a
+     relation until the user confirms it. */
+  function linkProposals(state,graph){
+    var g=graph||buildGraph(state);
+    var rejected=state.linkRejections||{};
+    var related={};
+    g.edges.forEach(function(e){related[pairKey(e.from,e.to)]=1;});
+    var items=[];
+    (state.evidence||[]).forEach(function(e){
+      if(e.status==='deleted')return;
+      if(e.tags&&e.tags.indexOf('imported-question')>=0
+        &&e.status!=='answered')return;
+      items.push({id:'ev:'+e.id,label:String(e.body||e.title||''),
+        keywords:keywordsOf((e.title||'')+' '+(e.body||'')),
+        entityIds:e.entityIds||[],evidenceId:e.id});
+    });
+    (state.nodes||[]).forEach(function(n){
+      if(n.type==='domain'||n.status==='invalidated')return;
+      if(['person','goal','resource','skill','project'].indexOf(n.type)<0)
+        return;
+      items.push({id:'node:'+n.id,label:n.label,
+        keywords:keywordsOf(n.label),entityIds:[],
+        evidenceId:n.evidenceId||null});
+    });
+    var df={};
+    items.forEach(function(it){
+      it.keywords.forEach(function(k){df[k]=(df[k]||0)+1;});});
+    var limit=Math.max(4,Math.ceil(items.length*0.25));
+    var props=[],seenPair={},seenBody={};
+    for(var i=0;i<items.length;i++)for(var j=i+1;j<items.length;j++){
+      var a=items[i],b=items[j];
+      if(a.evidenceId&&a.evidenceId===b.evidenceId)continue;
+      if(normalizeText(a.label)===normalizeText(b.label))continue;
+      var pk=pairKey(a.id,b.id);
+      if(related[pk]||rejected[pk]||seenPair[pk])continue;
+      var sameEntity=a.entityIds.some(function(id){
+        return b.entityIds.indexOf(id)>=0;});
+      if(sameEntity)continue; /* already joined via the entity */
+      var shared=a.keywords.filter(function(k){
+        return b.keywords.indexOf(k)>=0
+          &&(SYNONYM_DISPLAY[k]||(k.length>=4&&df[k]<=limit));});
+      if(!shared.length)continue;
+      var hasSyn=shared.some(function(k){return !!SYNONYM_DISPLAY[k];});
+      if(!hasSyn&&shared.length<2)continue;
+      seenPair[pk]=1;
+      props.push({key:pk,aId:a.id,bId:b.id,aLabel:a.label,bLabel:b.label,
+        shared:shared,
+        reason:'كلمات مشتركة: '+shared.map(function(k){
+          return SYNONYM_DISPLAY[k]||k;}).join('، '),
+        score:shared.length*2+(hasSyn?2:0)});
+    }
+    return props.sort(function(x,y){return y.score-x.score;}).slice(0,8);
+  }
+  function confirmLinkProposal(state,key){
+    var prop=linkProposals(state).filter(function(p){
+      return p.key===key;})[0];
+    if(!prop)return null;
+    var evIds=[prop.aId,prop.bId].filter(function(id){
+      return id.indexOf('ev:')===0;}).map(function(id){return id.slice(3);});
+    var link={id:'lnk-'+hash(prop.aId+'|'+prop.bId+'|يرتبط بـ'),
+      from:prop.aId,to:prop.bId,kind:'يرتبط بـ',weight:1,
+      evidenceIds:evIds,createdAt:new Date().toISOString(),
+      status:'active',source:'user-confirmed',reason:prop.reason};
+    var ex=(state.links||[]).filter(function(l){
+      return pairKey(l.from,l.to)===key&&l.status!=='invalidated';})[0];
+    if(ex)return ex;
+    state.links.push(link);
+    return link;
+  }
+  function rejectLinkProposal(state,key){
+    state.linkRejections=state.linkRejections||{};
+    state.linkRejections[key]={at:new Date().toISOString()};
+    return state.linkRejections;
+  }
+
   /* ---- Context Engine v12: the right memory for one decision ----
      Deterministic, explainable retrieval only. Given a decision
      (free text and/or a declared topic) it gathers what is related
@@ -1131,39 +1475,35 @@
       relevantEv[e.id]=1;
       reasons.forEach(function(r){addItem(evidenceItem(e),score,r);});
     });
-    /* pass 2: one relation hop from relevant evidence, valid links
-       only; chronology is never treated as causation */
-    var nodeEv={};
-    (state.nodes||[]).forEach(function(n){
-      if(n.evidenceId)nodeEv[n.id]=n.evidenceId;});
-    var relNodes={};
-    Object.keys(relevantEv).forEach(function(eid){
-      (state.nodes||[]).forEach(function(n){
-        if(n.evidenceId===eid)relNodes[n.id]=1;});});
-    (state.links||[]).forEach(function(l){
-      if(l.status==='invalidated')return;
-      var otherId=null;
-      if(relNodes[l.from])otherId=l.to;
-      else if(relNodes[l.to])otherId=l.from;
-      if(!otherId)return;
-      var other=(state.nodes||[]).filter(function(n){
-        return n.id===otherId;})[0];
-      if(!other||other.type==='domain'||other.status==='invalidated')return;
-      var eid=other.evidenceId||nodeEv[otherId];
-      var e=eid?liveEvidence(state,eid):null;
-      if(e&&!relevantEv[e.id]
-        &&!(e.validUntil&&new Date(e.validUntil).getTime()<now)){
+    /* pass 2: one relation hop through the Knowledge Graph Engine
+       (v13) — valid edges only, each inclusion explained by the
+       declared relation kind; chronology is never causation */
+    var graph=buildGraph(state,new Date(now).toISOString());
+    graphNeighbors(state,Object.keys(relevantEv).map(function(eid){
+      return 'ev:'+eid;}),1,graph).forEach(function(nb){
+      var node=nb.node;
+      if(node.kind==='domain'||node.kind==='entity'
+        ||node.kind==='inference'||node.kind==='hypothesis'
+        ||node.kind==='experiment')return;
+      var reason='مرتبط بعلاقة «'+nb.kind+'» مع «'
+        +String(nb.from.label||'').slice(0,60)+'» في رسمك المعرفي';
+      if(node.id.indexOf('ev:')===0){
+        var e=liveEvidence(state,node.refId);
+        if(!e||relevantEv[e.id])return;
+        if(e.validUntil&&new Date(e.validUntil).getTime()<now)return;
+        var bk=normalizeText(e.body||'');
+        if(bk&&seenBody[bk]){excluded.duplicate++;return;}
+        if(bk)seenBody[bk]=e.id;
         relevantEv[e.id]=1;
-        addItem(evidenceItem(e),1,
-          'مرتبط بعلاقة «'+(l.kind||'يرتبط بـ')+'» مع معلومة في سياقك');
-      }else if(other.type==='person'){
-        addItem({kind:'person',id:other.id,group:'people',
-          title:other.label,body:other.label,type:'person',
-          epistemic:'FACT',source:other.source||'user',
-          recordedAt:other.recordedAt||other.date||null,occurredAt:null,
-          validUntil:null,domain:other.domain||null,
-          domainLabel:DOMAIN_AR[other.domain]||null,status:'active',
-          entities:[]},1,'شخص مرتبط بعلاقة مع معلومة في سياقك');
+        addItem(evidenceItem(e),1,reason);
+      }else if(node.kind==='person'){
+        addItem({kind:'person',id:node.refId,group:'people',
+          title:node.label,body:node.label,type:'person',
+          epistemic:'FACT',source:'user',
+          recordedAt:node.recordedAt||null,occurredAt:null,
+          validUntil:null,domain:node.domain||null,
+          domainLabel:DOMAIN_AR[node.domain]||null,status:'active',
+          entities:[]},1,reason);
       }
     });
     /* people entities named in the question */
@@ -1331,7 +1671,13 @@
     syncEntities:syncEntities,entitiesForEvidence:entitiesForEvidence,
     activeEntities:activeEntities,entityById:entityById,
     CONTEXT_TOPICS:CONTEXT_TOPICS,contextTopicOf:contextTopicOf,
-    buildContext:buildContext,contextExport:contextExport};
+    buildContext:buildContext,contextExport:contextExport,
+    GRAPH_KIND_AR:GRAPH_KIND_AR,buildGraph:buildGraph,
+    graphNeighbors:graphNeighbors,graphPath:graphPath,
+    graphHubs:graphHubs,graphComponents:graphComponents,
+    graphIntegrity:graphIntegrity,linkProposals:linkProposals,
+    confirmLinkProposal:confirmLinkProposal,
+    rejectLinkProposal:rejectLinkProposal};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.PLISCore=api;
 })(typeof window!=='undefined'?window:globalThis);
