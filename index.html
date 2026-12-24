@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Personal Life Intelligence System</title>
 <meta name="description" content="العين التي ترى وتربط كل شيء">
-<meta name="theme-color" content="#050914">
+<meta name="theme-color" content="#0B0D12">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -16,26 +16,47 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<!-- PLIS v8: خطوتك الآن — تبسيط جذري، نفس البيانات -->
+<!-- PLIS v9: Dark Premium، هاتف أولاً، نفس البيانات والوظائف -->
 <header id="topbar">
-  <svg class="eye" viewBox="0 0 64 40" aria-hidden="true"><path d="M2 20 Q32 -8 62 20 Q32 48 2 20 Z" fill="none" stroke="#D6AD55" stroke-width="2.5"/><circle cx="32" cy="20" r="9" fill="none" stroke="#E8D9AE" stroke-width="2"/><circle cx="32" cy="20" r="3.5" fill="#F4E9C8"/></svg>
-  <div>
+  <svg class="eye" viewBox="0 0 64 40" aria-hidden="true"><path d="M2 20 Q32 -8 62 20 Q32 48 2 20 Z" fill="none" stroke="#8B83FF" stroke-width="2.5"/><circle cx="32" cy="20" r="9" fill="none" stroke="#56C9A5" stroke-width="2"/><circle cx="32" cy="20" r="3.5" fill="#F1F4F9"/></svg>
+  <div class="topbar-titles">
     <div class="app-name">العين التي ترى وتربط كل شيء</div>
     <div class="app-sub">Personal Life Intelligence System</div>
   </div>
-  <span id="app-version" class="version-badge" dir="ltr">v8</span>
+  <span id="app-version" class="version-badge" dir="ltr">v9</span>
 </header>
 
 <main id="main">
-  <section id="sec-now" class="section active"></section>
-  <section id="sec-discoveries" class="section"></section>
-  <section id="sec-memory" class="section"></section>
+  <section id="sec-now" class="section active"><div class="empty-state">جاري التحميل…</div></section>
+  <section id="sec-discoveries" class="section"><div class="empty-state">جاري التحميل…</div></section>
+  <section id="sec-memory" class="section"><div class="empty-state">جاري التحميل…</div></section>
 </main>
 
+<div id="composer" aria-label="إضافة معلومة">
+  <div class="composer-types" role="group" aria-label="نوع الإضافة">
+    <button type="button" class="ctype active" data-ctype="event">حدث</button>
+    <button type="button" class="ctype" data-ctype="decision">قرار</button>
+    <button type="button" class="ctype" data-ctype="goal">هدف</button>
+    <button type="button" class="ctype" data-ctype="knowledge">فكرة</button>
+  </div>
+  <div class="composer-row">
+    <textarea id="composer-text" rows="1" placeholder="اكتب ما حدث أو خطر ببالك…"></textarea>
+    <button type="button" id="composer-send" aria-label="إرسال">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+    </button>
+  </div>
+</div>
+
 <nav id="dock" aria-label="الأقسام">
-  <button data-sec="now" class="active"><span class="dock-ico">◉</span>الآن</button>
-  <button data-sec="discoveries"><span class="dock-ico">✦</span>اكتشافاتي</button>
-  <button data-sec="memory"><span class="dock-ico">▦</span>ذاكرتي</button>
+  <button data-sec="now" class="active">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
+    الآن</button>
+  <button data-sec="discoveries">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
+    اكتشافاتي</button>
+  <button data-sec="memory">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>
+    ذاكرتي</button>
 </nav>
 
 <div id="toast" role="status"></div>

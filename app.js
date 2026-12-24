@@ -1,4 +1,4 @@
-/* Personal Life Intelligence System v2 — وجه بسيط، محرك عميق.
+/* Personal Life Intelligence System v9 — Dark Premium، هاتف أولاً، محرك عميق.
    خطوتك الآن: بطاقة واحدة. الاكتشاف بثلاثة أسطر، والدليل خلف زر.
    البيانات كما هي في v1: نفس IndexedDB ونفس شكل الحالة. */
 (function(){
@@ -7,6 +7,7 @@ var C=window.PLISCore, QUESTIONS=window.QUESTIONS||[];
 var state=C.emptyState();
 var _vb=document.getElementById('app-version'); if(_vb&&C.APP_VERSION)_vb.textContent=C.APP_VERSION;
 var currentSec='now', memSearch='', selectedNode=null;
+var discFilter='all', memFilter='all', discDetail=null, memDetail=null, composerType='event';
 var homeMode=null; /* null | 'question' | 'capture' | 'impq' | 'followup' */
 var impqDismissed=false; /* «ليس الآن» لهذه الجلسة فقط، يعود عند الفتح القادم */
 var followupDismissed=false; /* نفس الشيء لسؤال «لماذا؟» الأعمق */
@@ -58,7 +59,10 @@ function daysWord(n){
 /* ---------- navigation: 3 أقسام فقط ---------- */
 document.querySelectorAll('#dock button').forEach(function(b){
   b.addEventListener('click',function(){show(b.dataset.sec);});});
-function show(sec){currentSec=sec;homeMode=null;
+function show(sec){currentSec=sec;homeMode=null;discDetail=null;memDetail=null;
+  var comp=document.getElementById('composer');
+  if(comp)comp.classList.toggle('hidden',sec!=='now');
+  document.body.classList.toggle('no-composer',sec!=='now');
   document.querySelectorAll('#dock button').forEach(function(b){b.classList.toggle('active',b.dataset.sec===sec);});
   document.querySelectorAll('.section').forEach(function(s){s.classList.remove('active');});
   $('#sec-'+sec).classList.add('active');render();window.scrollTo(0,0);}
@@ -251,15 +255,58 @@ function bindDiscoveryActions(root,locals){
       save();toast('حسناً. تعلمت من رفضك.');render();});});
 }
 
-/* ---------- الآن: بطاقة واحدة، خطوتك الآن ---------- */
+/* ---------- الآن: نظرة على حياتك ---------- */
+var TYPE_AR={personal:'معلومة شخصية',event:'حدث',decision:'قرار',goal:'هدف',
+  knowledge:'معرفة',experiment:'تجربة',hypothesis:'فرضية'};
+function typeLabel(t){return TYPE_AR[t]||'معلومة';}
+function sourceLabel(e){
+  if(e.tags&&e.tags.indexOf('imported-question')>=0)
+    return e.status==='answered'?'سؤال من Muse، أجبت عنه':'سؤال من Muse ينتظر جوابك';
+  return e.source==='imported'?'جاء من جلسة عميقة':'قلته أنت';}
+var ICON={
+  settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
+  chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
+  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
+  search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>'};
+function screenHead(kicker,title,desc,withSettings){
+  return '<div class="screen-head"><div class="grow">'
+    +(kicker?'<div class="screen-kicker">'+esc(kicker)+'</div>':'')
+    +'<h1 class="screen-title">'+esc(title)+'</h1>'
+    +(desc?'<p class="screen-desc">'+esc(desc)+'</p>':'')
+    +'</div>'
+    +(withSettings?'<button class="icon-btn" id="go-settings" aria-label="الإعدادات والأدوات">'+ICON.settings+'</button>':'')
+    +'</div>';
+}
 function captureHTML(){
   return '<p class="step-title">ماذا حدث؟</p>'
     +'<p class="muted">حدث، فكرة، أو قرار. اكتبه بكلماتك، وأنا أربطه بما أعرفه.</p>'
     +'<select id="cap-type"><option value="event">حدث</option>'
-    +'<option value="knowledge">فكرة</option><option value="decision">قرار</option></select>'
+    +'<option value="knowledge">فكرة</option><option value="decision">قرار</option>'
+    +'<option value="goal">هدف</option></select>'
     +'<textarea id="cap-text" placeholder="ماذا حدث أو خطر ببالك؟"></textarea>'
     +'<button class="btn" id="cap-add">احفظه</button>'
     +'<button class="btn ghost" id="cap-back">رجوع</button>';
+}
+function saveCapture(type,txt){
+  state.evidence.push({id:C.uid('ev'),type:type,title:txt.slice(0,80),body:txt,
+    source:'user',date:new Date().toISOString(),confidence:0.95,status:'active',
+    domain:'thinking',tags:['manual']});
+  save();toast('تم الحفظ. سأربطه بما أعرفه.');
+}
+function heroDiscoveryHTML(item){
+  var d=item.d;
+  return '<div class="card hero"><div class="step-label">أهم ما يستحق انتباهك</div>'
+    +'<p class="step-title">'+esc(d.title)+'</p>'
+    +'<p class="hero-summary">'+esc(firstSentences(d.idea,2))+'</p>'
+    +'<p class="hero-reason">ظهر لأنه يربط '+item.evCount+' من كلامك'
+    +(item.domains.length?' في '+esc(item.domains.join(' و')):'')+'.</p>'
+    +'<button class="btn" data-hero-detail="'+esc(item.key)+'">اكتشف التفاصيل</button>'
+    +(item.src==='imp'
+      ?'<button class="btn ghost" data-start-imp="'+esc(d.id)+'">أبدأ هذه التجربة</button>'
+       +'<button class="btn ghost" data-dismiss-imp="'+esc(d.id)+'">ليس الآن</button>'
+      :'<button class="btn ghost" data-start-local="'+esc(d.id)+'">أبدأ هذه التجربة</button>'
+       +'<button class="btn ghost" data-dismiss-local="'+esc(d.id)+'">ليس الآن</button>')
+    +'</div>';
 }
 function renderNow(){
   var el=$('#sec-now');
@@ -267,25 +314,32 @@ function renderNow(){
   var exp=runningExperiment();
   var imp=importedDiscoveries();
   var locals=localDiscoveries();
+  var allDisc=unifiedDiscoveries(imp,locals);
   var sel=C.selectNextQuestion(state,QUESTIONS);
   var impq=C.pendingImportedQuestions(state);
   var showImpq=impq.length&&!impqDismissed;
   var fu=C.pendingFollowup(state);
   var showFu=!!fu&&!followupDismissed;
-  var h='<div class="card"><div class="step-label">خطوتك الآن</div>'
-    +(answered>0?'<p class="muted">أجبت عن '+answered+' من '+QUESTIONS.length+' سؤالاً.</p>':'');
+  var savedCount=state.evidence.filter(function(e){return e.status!=='deleted';}).length;
+  var openQuestions=impq.length+(QUESTIONS.length-answered);
+  var h=screenHead('Personal Life Intelligence System','نظرة على حياتك',
+    'ما يستحق انتباهك الآن',true);
 
+  var heroShown=false;
   if(homeMode==='impq'&&impq.length){
-    h+=impQuestionHTML(impq[0],impq.length);
+    h+='<div class="card"><div class="step-label">خطوتك الآن</div>'+impQuestionHTML(impq[0],impq.length)+'</div>';
   }else if(homeMode==='followup'&&fu){
-    h+=followupHTML(fu);
+    h+='<div class="card"><div class="step-label">خطوتك الآن</div>'+followupHTML(fu)+'</div>';
   }else if(homeMode==='capture'){
-    h+=captureHTML();
+    h+='<div class="card"><div class="step-label">خطوتك الآن</div>'+captureHTML()+'</div>';
   }else if(homeMode==='question'&&sel){
-    h+='<p class="muted">أجب عن هذا السؤال، وأنا أربط جوابك بكل ما قلته من قبل.</p>'+questionHTML(sel);
+    h+='<div class="card"><div class="step-label">خطوتك الآن</div>'
+      +'<p class="muted">أجب عن هذا السؤال، وأنا أربط جوابك بكل ما قلته من قبل.</p>'
+      +questionHTML(sel)+'</div>';
   }else if(exp){
     var expDays=C.experimentDays(exp),expDue=C.experimentDue(exp);
-    h+='<p class="step-title">'+esc(exp.title)+'</p>'
+    h+='<div class="card hero"><div class="step-label">خطوتك الآن</div>'
+      +'<p class="step-title">'+esc(exp.title)+'</p>'
       +threeLines(expDue
             ?'مر أسبوع على تجربتك ('+daysWord(expDays)+'). ماذا حدث؟'
             :'عندك تجربة جارية، '+daysWord(expDays)+'.',
@@ -295,35 +349,36 @@ function renderNow(){
       +'<button class="btn" id="go-exp">'
       +(expDue?'أخبرك بما حدث':'أنهيتها — أخبرك بالنتيجة')+'</button>'
       +(expDue?'<button class="btn ghost" id="exp-more">أحتاج أسبوعاً آخر</button>':'')
-      +'<button class="btn ghost" id="go-disc">أرني كل اكتشافاتي</button>';
-  }else if(imp.length){
-    h+='<p class="muted">وجدت رابطاً في كلامك. هذه أهم خطوة الآن:</p>'
-      +importedCardHTML(imp[0],true);
-  }else if(locals.length){
-    h+='<p class="muted">وجدت رابطاً في كلامك. هذه أهم خطوة الآن:</p>'
-      +localCardHTML(locals[0],true);
+      +'<button class="btn ghost" id="go-disc">أرني كل اكتشافاتي</button></div>';
+  }else if(allDisc.length){
+    h+=heroDiscoveryHTML(allDisc[0]);heroShown=true;
   }else if(showImpq){
-    h+=impQuestionHTML(impq[0],impq.length);
+    h+='<div class="card"><div class="step-label">خطوتك الآن</div>'+impQuestionHTML(impq[0],impq.length)+'</div>';
   }else if(showFu){
-    h+=followupHTML(fu);
+    h+='<div class="card"><div class="step-label">خطوتك الآن</div>'+followupHTML(fu)+'</div>';
   }else if(answered===0&&sel){
-    h+='<p class="step-title">أبدأ فارغة، وأسألك من الصفر</p>'
+    h+='<div class="card hero"><div class="step-label">خطوتك الآن</div>'
+      +'<p class="step-title">أبدأ فارغة، وأسألك من الصفر</p>'
       +'<p>لا أعرف عنك شيئاً بعد، ولن أخترع. أجب عن أسئلتي، '
       +'وسأربط أجوبتك لأريك ما لم تره مرتبطاً.</p>'
       +'<div class="next-line">خطوتك: أجب عن هذا السؤال الأول.</div>'
-      +questionHTML(sel);
+      +questionHTML(sel)+'</div>';
   }else if(sel){
-    h+='<p class="muted">أحتاج جواباً واحداً آخر لأربط الصورة أكثر.</p>'+questionHTML(sel);
+    h+='<div class="card"><div class="step-label">خطوتك الآن</div>'
+      +'<p class="muted">أحتاج جواباً واحداً آخر لأربط الصورة أكثر. '
+      +'أجبت عن '+answered+' من '+QUESTIONS.length+' سؤالاً.</p>'
+      +questionHTML(sel)+'</div>';
   }else{
-    h+='<p class="step-title">أجبت عن كل أسئلتي</p>'
+    h+='<div class="card hero"><div class="step-label">خطوتك الآن</div>'
+      +'<p class="step-title">أجبت عن كل أسئلتي</p>'
       +'<p>الآن وقت النظر بعمق. أرسل ما جمعته إلى Muse، '
       +'وسيبحث عن روابط لا أراها وحدي.</p>'
       +'<button class="btn" id="go-deep">كيف أرسله؟</button>'
-      +'<button class="btn ghost" id="go-disc">أرني اكتشافاتي</button>';
+      +'<button class="btn ghost" id="go-disc">أرني اكتشافاتي</button></div>';
   }
 
-  var impqIsMain=showImpq&&!exp&&!imp.length&&!locals.length&&homeMode!=='question';
-  var fuIsMain=showFu&&!exp&&!imp.length&&!locals.length&&!showImpq&&homeMode!=='question';
+  var impqIsMain=showImpq&&!exp&&!allDisc.length&&homeMode!=='question';
+  var fuIsMain=showFu&&!exp&&!allDisc.length&&!showImpq&&homeMode!=='question';
   if(homeMode!=='capture'){
     h+='<div class="link-row">'
       +(impq.length&&homeMode!=='impq'&&!impqIsMain
@@ -335,10 +390,52 @@ function renderNow(){
       +'<button class="link-btn" id="home-disc">اكتشافاتي</button>'
       +'</div>';
   }
-  h+='</div>';
+
+  h+='<div class="stats">'
+    +'<button class="stat" id="stat-mem"><div class="num">'+savedCount+'</div><div class="lbl">المعلومات المحفوظة</div></button>'
+    +'<button class="stat" id="stat-disc"><div class="num">'+allDisc.length+'</div><div class="lbl">الاكتشافات</div></button>'
+    +'<button class="stat" id="stat-q"><div class="num">'+openQuestions+'</div><div class="lbl">الأسئلة المفتوحة</div></button>'
+    +'</div>';
+
+  var attn=[];
+  if(impq.length)attn.push({dot:'',t:impq.length+' سؤال من Muse ينتظر جوابك',
+    b:impq[0].body,act:'impq'});
+  if(fu)attn.push({dot:'green',t:'سؤال أعمق عن كلامك',b:'لماذا هذا مهم لك؟',act:'fu'});
+  if(exp&&C.experimentDue(exp))attn.push({dot:'warn',t:'تجربة تحتاج مراجعة',
+    b:exp.title+' — مر أسبوع، ماذا حدث؟',act:'exp'});
+  else if(exp)attn.push({dot:'green',t:'تجربة جارية',b:exp.title+' · '+daysWord(C.experimentDays(exp)),act:'exp'});
+  locals.filter(function(d){return d.kind==='contradiction'||d.kind==='value-conflict';})
+    .forEach(function(d){attn.push({dot:'warn',t:'معلومات متعارضة تحتاج حسماً',b:d.title,act:'disc'});});
+  h+='<div class="sec-label">يحتاج انتباهك</div>';
+  if(!attn.length){
+    h+='<div class="card"><div class="empty">لا شيء يحتاج انتباهك الآن.<br>'
+      +'أكمل يومك، والعين تراقب وتربط.</div></div>';
+  }else{
+    attn.slice(0,5).forEach(function(a){
+      h+='<button class="list-item" data-attn="'+a.act+'"><span class="dot '+a.dot+'"></span>'
+        +'<span class="grow"><span class="t">'+esc(a.t)+'</span><br>'
+        +'<span class="b">'+esc(a.b)+'</span></span>'
+        +'<span class="chev">'+ICON.chev+'</span></button>';});
+  }
+
+  var recent=state.evidence.filter(function(e){return e.status!=='deleted';})
+    .slice().reverse().slice(0,5);
+  h+='<div class="sec-label">آخر المستجدات</div>';
+  if(!recent.length){
+    h+='<div class="card"><div class="empty">لا بيانات بعد.<br>'
+      +'أجب عن أول سؤال، أو اكتب شيئاً حدث في الأسفل.</div></div>';
+  }else{
+    recent.forEach(function(e){
+      h+='<button class="list-item" data-recent="'+esc(e.id)+'"><span class="grow">'
+        +'<span class="t">'+esc(e.title)+'</span><br>'
+        +'<span class="b">'+esc(typeLabel(e.type))+' · '+fmtDate(e.date)+'</span></span>'
+        +'<span class="chev">'+ICON.chev+'</span></button>';});
+  }
   el.innerHTML=h;
   bindQuestions(el);bindDiscoveryActions(el,locals);bindImpQuestion(el);bindFollowup(el);
   var bind=function(id,fn){var n=$(id);if(n)n.addEventListener('click',fn);};
+  bind('#go-settings',function(){show('memory');
+    var t=document.getElementById('tools');if(t)t.scrollIntoView({behavior:'smooth'});});
   bind('#home-impq',function(){impqDismissed=false;homeMode='impq';render();});
   bind('#home-fu',function(){followupDismissed=false;homeMode='followup';render();});
   bind('#home-q',function(){homeMode='question';render();});
@@ -346,21 +443,152 @@ function renderNow(){
   bind('#home-disc',function(){show('discoveries');});
   bind('#go-disc',function(){show('discoveries');});
   bind('#go-exp',function(){show('discoveries');});
+  bind('#stat-mem',function(){show('memory');});
+  bind('#stat-disc',function(){show('discoveries');});
+  bind('#stat-q',function(){if(impq.length){impqDismissed=false;homeMode='impq';render();}
+    else if(sel){homeMode='question';render();}
+    else toast('لا توجد أسئلة حالياً.');});
   bind('#exp-more',function(){
     var x=runningExperiment();if(!x)return;
     x.extendedAt=new Date().toISOString();save();
     toast('حسناً، أسبوع آخر. سأسألك بعده.');render();});
-  bind('#go-deep',function(){show('memory');});
+  bind('#go-deep',function(){show('memory');
+    var t=document.getElementById('tools');if(t)t.scrollIntoView({behavior:'smooth'});});
   bind('#cap-back',function(){homeMode=null;render();});
   bind('#cap-add',function(){
     var txt=$('#cap-text').value.trim();if(!txt){toast('اكتب شيئاً أولاً');return;}
-    state.evidence.push({id:C.uid('ev'),type:$('#cap-type').value,title:txt.slice(0,80),body:txt,
-      source:'user',date:new Date().toISOString(),confidence:0.95,status:'active',
-      domain:'thinking',tags:['manual']});
-    save();homeMode=null;toast('حفظته. سأربطه بما أعرفه.');render();});
+    saveCapture($('#cap-type').value,txt);homeMode=null;render();});
+  el.querySelectorAll('[data-hero-detail]').forEach(function(b){
+    b.addEventListener('click',function(){
+      discDetail=b.dataset.heroDetail;show('discoveries');});});
+  el.querySelectorAll('[data-attn]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var a=b.dataset.attn;
+      if(a==='impq'){impqDismissed=false;homeMode='impq';render();window.scrollTo(0,0);}
+      else if(a==='fu'){followupDismissed=false;homeMode='followup';render();window.scrollTo(0,0);}
+      else show('discoveries');});});
+  el.querySelectorAll('[data-recent]').forEach(function(b){
+    b.addEventListener('click',function(){
+      memDetail=b.dataset.recent;show('memory');});});
 }
 
 /* ---------- اكتشافاتي + تجاربي ---------- */
+var DISC_KIND={
+  'unused-resource':{cat:'opportunity',label:'فرصة · مورد نائم',cls:'green'},
+  'skill-opportunity':{cat:'opportunity',label:'فرصة · مهارة تلتقي فرصة',cls:'green'},
+  'two-goals':{cat:'opportunity',label:'فرصة · هدفان بفعل واحد',cls:'green'},
+  'dormant-person':{cat:'opportunity',label:'فرصة · رابط نائم',cls:'green'},
+  'root-constraint':{cat:'risk',label:'مخاطرة · قيد جذري',cls:'warn'},
+  'contradiction':{cat:'contradiction',label:'تناقض',cls:'warn'},
+  'value-conflict':{cat:'contradiction',label:'تناقض · قيم متنافسة',cls:'warn'}};
+function unifiedDiscoveries(imp,locals){
+  var out=[];
+  (imp||[]).forEach(function(d){
+    var evs=(d.evidenceIds||[]).map(function(id){
+      return state.evidence.filter(function(e){return e.id===id;})[0];}).filter(Boolean);
+    var domains=[];evs.forEach(function(e){
+      var dn=C.DOMAIN_AR[e.domain];if(dn&&domains.indexOf(dn)<0)domains.push(dn);});
+    var cat='pattern',label='نمط · من جلسة عميقة',cls='violet';
+    if(/فرصة|مورد|مهارة/.test(d.title)){cat='opportunity';label='فرصة · من جلسة عميقة';cls='green';}
+    else if(/تناقض|صراع|قيم/.test(d.title)){cat='contradiction';label='تناقض · من جلسة عميقة';cls='warn';}
+    else if(/قيد|خطر|هشاشة|أزمة/.test(d.title)){cat='risk';label='مخاطرة · من جلسة عميقة';cls='warn';}
+    out.push({key:'imp:'+d.id,src:'imp',d:d,cat:cat,typeLabel:label,cls:cls,
+      domains:domains,evCount:evs.length,evs:evs,date:d.date,
+      status:'قيد الاختبار · لم تُثبت بعد'});
+  });
+  (locals||[]).forEach(function(d){
+    var meta=DISC_KIND[d.kind]||{cat:'pattern',label:'نمط',cls:'green'};
+    var domains=[];(d.evidence||[]).forEach(function(e){
+      var dn=C.DOMAIN_AR[e.domain];if(dn&&domains.indexOf(dn)<0)domains.push(dn);});
+    var dates=(d.evidence||[]).map(function(e){return e.date;}).sort();
+    out.push({key:'local:'+d.id,src:'local',d:d,cat:meta.cat,typeLabel:meta.label,cls:meta.cls,
+      domains:domains,evCount:(d.evidence||[]).length,evs:d.evidence||[],
+      date:dates.length?dates[dates.length-1]:null,
+      status:'قيد الاختبار · ثقة '+Math.round((d.ranking?d.ranking.confidence:0)*100)+'٪'});
+  });
+  return out;
+}
+function discCardHTML(item){
+  var d=item.d;
+  return '<div class="disc-card">'
+    +'<div class="disc-type '+item.cls+'">'+esc(item.typeLabel)+'</div>'
+    +'<div class="disc-title">'+esc(d.title)+'</div>'
+    +'<p class="disc-desc">'+esc(firstSentences(d.idea,2))+'</p>'
+    +(item.domains.length?'<div class="tag-row">'
+      +item.domains.map(function(x){return '<span class="tag">'+esc(x)+'</span>';}).join('')
+      +'</div>':'')
+    +'<div class="meta-row"><span>الأدلة: '+item.evCount+'</span>'
+    +'<span class="status-pill">'+esc(item.status)+'</span>'
+    +(item.date?'<span>'+fmtDate(item.date)+'</span>':'')+'</div>'
+    +'<button class="btn" data-disc-detail="'+esc(item.key)+'">التفاصيل</button>'
+    +(item.src==='imp'
+      ?'<div class="btn-row"><button class="btn ghost" data-start-imp="'+esc(d.id)+'">أبدأ التجربة</button>'
+       +'<button class="btn ghost" data-dismiss-imp="'+esc(d.id)+'">ليس الآن</button></div>'
+      :'<div class="btn-row"><button class="btn ghost" data-start-local="'+esc(d.id)+'">أبدأ التجربة</button>'
+       +'<button class="btn ghost" data-dismiss-local="'+esc(d.id)+'">ليس الآن</button></div>')
+    +'</div>';
+}
+function discDetailHTML(item){
+  var d=item.d;
+  var h='<button class="back-btn" id="disc-back">'+ICON.back+' رجوع إلى اكتشافاتي</button>'
+    +'<div class="card hero"><div class="disc-type '+item.cls+'">'+esc(item.typeLabel)+'</div>'
+    +'<p class="step-title">'+esc(d.title)+'</p>'
+    +'<div class="meta-row"><span class="status-pill">'+esc(item.status)+'</span>'
+    +(item.date?'<span>'+fmtDate(item.date)+'</span>':'')+'</div>'
+    +(item.domains.length?'<div class="tag-row">'
+      +item.domains.map(function(x){return '<span class="tag">'+esc(x)+'</span>';}).join('')+'</div>':'')
+    +'</div>';
+  h+='<div class="card"><h2>شرح الاكتشاف</h2><p>'+esc(d.idea)+'</p>'
+    +threeLines(d.title,firstSentences(d.idea,2),d.experiment)+'</div>';
+  h+='<div class="card"><h2>الأدلة المؤيدة</h2>';
+  if(item.evs.length){
+    item.evs.forEach(function(e){
+      h+='<div class="ev-item"><div class="t">'+esc(e.title)+'</div>'
+        +'<div class="b">«'+esc(e.body)+'»</div>'
+        +'<div class="meta">'+fmtDate(e.date)
+        +(C.DOMAIN_AR[e.domain]?' · '+esc(C.DOMAIN_AR[e.domain]):'')+'</div></div>';});
+  }else h+='<p class="muted">لا أدلة مرتبطة مباشرة بهذا الاكتشاف بعد.</p>';
+  h+='<h3>الأدلة المعارضة</h3>';
+  if(d.alternatives&&d.alternatives.length){
+    h+='<p class="muted">طرق أخرى فُكر فيها ورُفضت:</p>';
+    d.alternatives.forEach(function(a){h+='<p>· '+esc(a)+'</p>';});
+  }else h+='<p class="muted">لا أدلة معارضة مسجلة بعد.</p>';
+  h+='</div>';
+  h+='<div class="card"><h2>سبب الاستنتاج</h2>';
+  if(item.src==='local'&&d.stages){
+    var stages=[['جمعت كلامك',d.stages.evidence],['تحققت أنه لا تناقض',d.stages.logic],
+      ['كم أنا متأكدة؟',d.stages.uncertainty],['الروابط التي وجدتها',d.stages.graph],
+      ['من أين جاءت الفكرة؟',d.stages.ideas],['هل هي ممكنة وآمنة؟',d.stages.constraints],
+      ['لماذا هذا الاكتشاف أولاً؟',d.stages.ranking]];
+    stages.forEach(function(s,i){h+='<div class="stage"><div class="num">'+(i+1)
+      +'</div><div><b>'+s[0]+'</b><p>'+esc(s[1])+'</p></div></div>';});
+    if(d.ranking)h+='<div class="formula">'+esc(d.ranking.formula)+'<br>= '+d.ranking.impact
+      +' × '+d.ranking.confidence+' × (0.6 + 0.4 × '+d.ranking.novelty
+      +') − 0.25 × '+d.ranking.cost+' = <b class="gold">'+d.ranking.score+'</b></div>';
+  }else{
+    h+='<p>جاء هذا الاكتشاف من جلسة عميقة مع Muse، مبنياً على كلامك أنت أعلاه. '
+      +'يبقى فكرة قيد الاختبار حتى تثبته التجربة.</p>';
+  }
+  h+='<h3>المجهولات</h3>';
+  if(d.unknowns&&d.unknowns.length)d.unknowns.forEach(function(u){h+='<p>· '+esc(u)+'</p>';});
+  else h+='<p class="muted">لا مجهولات مسجلة بعد.</p>';
+  h+='<h3>ما الذي قد يجعل الاستنتاج خاطئاً؟</h3>';
+  if(d.unknowns&&d.unknowns.length)
+    h+='<p>إن تبيّن عكس أيٍّ من المجهولات أعلاه، أو فشلت التجربة الصغيرة، '
+      +'فالاستنتاج يحتاج مراجعة لا دفاعاً.</p>';
+  else h+='<p class="muted">غير متوفر بعد؛ التجربة الصغيرة هي الحكم.</p>';
+  h+='</div>';
+  h+='<div class="card"><h2>الخطوة التالية المقترحة</h2>'
+    +(d.experiment?'<p>'+esc(d.experiment)+'</p>'
+      :'<p class="muted">لا خطوة مقترحة مسجلة بعد.</p>')
+    +(item.src==='imp'
+      ?'<button class="btn" data-start-imp="'+esc(d.id)+'">أبدأ هذه التجربة</button>'
+       +'<button class="btn ghost" data-dismiss-imp="'+esc(d.id)+'">ليس الآن</button>'
+      :'<button class="btn" data-start-local="'+esc(d.id)+'">أبدأ هذه التجربة</button>'
+       +'<button class="btn ghost" data-dismiss-local="'+esc(d.id)+'">ليس الآن</button>')
+    +'</div>';
+  return h;
+}
 function experimentHTML(x){
   var h='<div class="card"><div class="step-label">'
     +(x.status==='running'
@@ -394,22 +622,56 @@ function renderDiscoveries(){
   var answered=Object.keys(state.answers).length;
   var imp=importedDiscoveries();
   var locals=localDiscoveries();
-  var h='<p class="sec-intro">هذه روابط وجدتها العين في كلامك. '
-    +'كل اكتشاف بثلاثة أسطر، والدليل خلف زر.</p>';
-  if(!imp.length&&!locals.length){
-    h+='<div class="card"><div class="empty"><span class="big-eye">◉</span>'
-      +(answered<8
-        ?'لم أكتشف شيئاً بعد.<br>أجب عن أسئلة أكثر، وسأبدأ الربط. أجبت عن '+answered+' حتى الآن.'
-        :'لا اكتشاف جديد الآن.<br>أكمل تجاربك، أو أرسل ما جمعته إلى Muse لينظر بعمق.')
-      +'</div><button class="btn" id="disc-now">ارجع إلى خطوتك الآن</button></div>';
+  var all=unifiedDiscoveries(imp,locals);
+  if(discDetail){
+    var item=all.filter(function(x){return x.key===discDetail;})[0];
+    if(item){
+      el.innerHTML=discDetailHTML(item);
+      bindDiscoveryActions(el,locals);
+      var bk=$('#disc-back');
+      if(bk)bk.addEventListener('click',function(){discDetail=null;render();});
+      return;
+    }
+    discDetail=null;
   }
-  imp.forEach(function(d){h+='<div class="card">'+importedCardHTML(d,true)+'</div>';});
-  locals.forEach(function(d){h+='<div class="card">'+localCardHTML(d,true)+'</div>';});
+  var filters=[['all','الكل'],['opportunity','فرص'],['pattern','أنماط'],
+    ['contradiction','تناقضات'],['risk','مخاطر'],['questions','أسئلة مهمة']];
+  var h=screenHead('','اكتشافاتي','روابط وجدتها العين في كلامك، بأدلتها.',false);
+  h+='<div class="chips">'+filters.map(function(f){
+    return '<button class="chip'+(discFilter===f[0]?' active':'')
+      +'" data-dfilter="'+f[0]+'">'+f[1]+'</button>';}).join('')+'</div>';
 
-  h+='<p class="sec-intro" style="margin-top:22px">تجاربي</p>';
+  if(discFilter==='questions'){
+    var impq=C.pendingImportedQuestions(state);
+    var withUnknowns=all.filter(function(x){return x.d.unknowns&&x.d.unknowns.length;});
+    if(!impq.length&&!withUnknowns.length){
+      h+='<div class="card"><div class="empty">لا أسئلة مهمة مفتوحة الآن.</div></div>';
+    }
+    impq.forEach(function(q){
+      h+='<div class="disc-card"><div class="disc-type violet">سؤال مهم · من Muse</div>'
+        +'<div class="disc-title">'+esc(q.body)+'</div>'
+        +'<div class="meta-row"><span>'+fmtDate(q.date)+'</span>'
+        +'<span class="status-pill">ينتظر جوابك</span></div>'
+        +'<button class="btn" id="q-go-now">أجب عنه في «الآن»</button></div>';});
+    withUnknowns.forEach(function(x){h+=discCardHTML(x);});
+  }else{
+    var shown=discFilter==='all'?all:all.filter(function(x){return x.cat===discFilter;});
+    if(!all.length){
+      h+='<div class="card"><div class="empty"><span class="big-eye">◉</span>'
+        +(answered<8
+          ?'لا اكتشافات بعد.<br>أجب عن أسئلة أكثر، وسأبدأ الربط. أجبت عن '+answered+' حتى الآن.'
+          :'لا اكتشافات جديدة الآن.<br>أكمل تجاربك، أو أرسل ما جمعته إلى Muse لينظر بعمق.')
+        +'</div><button class="btn" id="disc-now">ارجع إلى خطوتك الآن</button></div>';
+    }else if(!shown.length){
+      h+='<div class="card"><div class="empty">لا اكتشافات في هذا النوع بعد.</div></div>';
+    }
+    shown.forEach(function(x){h+=discCardHTML(x);});
+  }
+
+  h+='<div class="sec-label">تجاربي</div>';
   if(!state.experiments.length){
     h+='<div class="card"><div class="empty">لا تجربة بعد.<br>'
-      +'عندما يعجبك اكتشاف، اضغط «أبدأ هذه التجربة».</div></div>';
+      +'عندما يعجبك اكتشاف، اضغط «أبدأ التجربة».</div></div>';
   }
   state.experiments.slice().reverse().forEach(function(x){h+=experimentHTML(x);});
   h+='<div class="card"><details><summary>أبدأ تجربة من عندي</summary>'
@@ -421,12 +683,19 @@ function renderDiscoveries(){
     +'<button class="btn" id="exp-add">ابدأ التجربة</button></details></div>';
   el.innerHTML=h;
   bindDiscoveryActions(el,locals);
+  el.querySelectorAll('[data-dfilter]').forEach(function(b){
+    b.addEventListener('click',function(){discFilter=b.dataset.dfilter;render();});});
+  el.querySelectorAll('[data-disc-detail]').forEach(function(b){
+    b.addEventListener('click',function(){
+      discDetail=b.dataset.discDetail;render();window.scrollTo(0,0);});});
   el.querySelectorAll('[data-extend]').forEach(function(b){
     b.addEventListener('click',function(){
       var x=state.experiments.filter(function(e){return e.id===b.dataset.extend;})[0];if(!x)return;
       x.extendedAt=new Date().toISOString();save();
       toast('حسناً، أسبوع آخر. سأسألك بعده.');render();});});
   var dn=$('#disc-now');if(dn)dn.addEventListener('click',function(){show('now');});
+  var qg=$('#q-go-now');if(qg)qg.addEventListener('click',function(){
+    impqDismissed=false;homeMode='impq';show('now');homeMode='impq';render();});
   $('#exp-add').addEventListener('click',function(){
     var title=$('#exp-title').value.trim();if(!title){toast('اكتب ما التجربة أولاً');return;}
     state.experiments.push({id:C.uid('exp'),title:title,hypothesis:$('#exp-hyp').value.trim(),
@@ -453,7 +722,7 @@ function renderDiscoveries(){
 }
 
 /* ---------- ذاكرتي: كل شيء هنا، ببساطة ---------- */
-var DOMAIN_COLORS={money:'#D6AD55',work:'#7FB2E5',learning:'#9FE5C0',health:'#E58AA5',relationships:'#C39FE5',time:'#E5D07F',thinking:'#8FE0E5',goals:'#F0B27F',environment:'#A8B8A0',opportunities:'#E5E58A'};
+var DOMAIN_COLORS={money:'#E8B66A',work:'#7FA8E5',learning:'#56C9A5',health:'#E58AA5',relationships:'#B79CFF',time:'#E5D07F',thinking:'#6FD3E7',goals:'#8B83FF',environment:'#9DB89A',opportunities:'#A5E58A'};
 function graphHTML(){
   if(!state.nodes.length)return '<div class="empty">الخريطة فارغة بعد.<br>كل جواب يضيف إليها.</div>';
   var cov=C.coverage(state,QUESTIONS);
@@ -464,12 +733,12 @@ function graphHTML(){
   state.links.forEach(function(l){
     if(!pos[l.from]||!pos[l.to])return;
     h+='<line x1="'+pos[l.from].x+'" y1="'+pos[l.from].y+'" x2="'+pos[l.to].x+'" y2="'+pos[l.to].y
-      +'" stroke="rgba(214,173,85,.35)" stroke-width="'+Math.min(1+l.weight,4)+'"/>';});
+      +'" stroke="rgba(139,131,255,.4)" stroke-width="'+Math.min(1+l.weight,4)+'"/>';});
   state.nodes.forEach(function(n){
-    var p=pos[n.id],col=DOMAIN_COLORS[n.domain]||'#D6AD55';
+    var p=pos[n.id],col=DOMAIN_COLORS[n.domain]||'#8B83FF';
     var r=n.type==='domain'?13:8+Math.min(n.weight,5);
     h+='<circle data-node="'+esc(n.id)+'" cx="'+p.x+'" cy="'+p.y+'" r="'+r+'" fill="'+col
-      +'" fill-opacity="0.85" stroke="#050914" stroke-width="1.5"/>';
+      +'" fill-opacity="0.85" stroke="#0B0D12" stroke-width="1.5"/>';
     /* Labels only where they help: domain names always, a tapped
        point shows its name below. Seventy labels were unreadable. */
     if(n.type==='domain'||n.id===selectedNode)
@@ -499,12 +768,119 @@ function graphHTML(){
   }
   return h;
 }
+function memMatchesFilter(e){
+  if(memFilter==='all')return true;
+  if(memFilter==='personal')return e.type==='personal';
+  if(memFilter==='event')return e.type==='event';
+  if(memFilter==='goal')return e.type==='goal'||(e.tags&&e.tags.indexOf('goal')>=0);
+  if(memFilter==='decision')return e.type==='decision';
+  if(memFilter==='experiment')return e.type==='experiment';
+  if(memFilter==='knowledge')return e.type==='knowledge';
+  return false;
+}
+function memDetailHTML(e){
+  var isImpQ=e.tags&&e.tags.indexOf('imported-question')>=0;
+  var relNodes=state.nodes.filter(function(n){return n.evidenceId===e.id;});
+  var rels=[];
+  relNodes.forEach(function(n){
+    state.links.filter(function(l){return l.from===n.id||l.to===n.id;}).forEach(function(l){
+      var other=state.nodes.filter(function(x){return x.id===(l.from===n.id?l.to:l.from);})[0];
+      if(other&&rels.indexOf(other.label)<0)rels.push(other.label);});});
+  var conclusions=(state.imported||[]).filter(function(d){
+    return d.kind==='discovery'&&d.evidenceIds&&d.evidenceIds.indexOf(e.id)>=0;});
+  var h='<button class="back-btn" id="mem-back">'+ICON.back+' رجوع إلى ذاكرتي</button>'
+    +'<div class="card"><div class="disc-type">'+esc(typeLabel(e.type))+'</div>'
+    +'<p class="step-title" style="font-size:20px">'+esc(e.title)+'</p>'
+    +'<p>'+esc(e.body)+'</p>'
+    +(isImpQ&&e.status==='answered'
+      ?'<div class="next-line"><b>جوابك:</b> '+esc(e.answer||'')+'</div>':'')
+    +(e.history&&e.history.length
+      ?'<details><summary>نسخ أقدم محفوظة ('+e.history.length+')</summary>'
+        +e.history.map(function(x){return '<div class="ev-item"><div class="b">'
+          +esc(x.body)+'</div><div class="meta">'+fmtDate(x.date)+'</div></div>';}).join('')
+        +'</details>':'')
+    +'</div>'
+    +'<div class="card">'
+    +'<div class="kv"><span class="k">المصدر</span><span class="v">'+esc(sourceLabel(e))+'</span></div>'
+    +'<div class="kv"><span class="k">تاريخ التسجيل</span><span class="v">'+fmtDate(e.date)+'</span></div>'
+    +(e.eventDate?'<div class="kv"><span class="k">تاريخ الحدث</span><span class="v">'+fmtDate(e.eventDate)+'</span></div>':'')
+    +(C.DOMAIN_AR[e.domain]?'<div class="kv"><span class="k">المجال</span><span class="v">'+esc(C.DOMAIN_AR[e.domain])+'</span></div>':'')
+    +'<div class="kv"><span class="k">العلاقات</span><span class="v">'
+    +(rels.length?esc(rels.join('، ')):'لا روابط مسجلة بعد')+'</span></div>'
+    +'<div class="kv"><span class="k">استنتاجات تعتمد عليه</span><span class="v">'
+    +(conclusions.length?esc(conclusions.map(function(d){return d.title;}).join('؛ '))
+      :'لا استنتاجات مرتبطة به مباشرة بعد')+'</span></div>'
+    +'<div class="btn-row">'
+    +'<button class="btn ghost" data-correct="'+esc(e.id)+'">تعديل</button>'
+    +'<button class="btn danger" data-delete="'+esc(e.id)+'">حذف</button></div>'
+    +'</div>';
+  return h;
+}
 function renderMemory(){
   var el=$('#sec-memory');
+  if(memDetail){
+    var found=state.evidence.filter(function(e){return e.id===memDetail;})[0];
+    if(found){
+      el.innerHTML=memDetailHTML(found);
+      bindMemItemActions(el);
+      var bk=$('#mem-back');
+      if(bk)bk.addEventListener('click',function(){memDetail=null;render();});
+      return;
+    }
+    memDetail=null;
+  }
   var answered=Object.keys(state.answers).length;
-  var h='<p class="sec-intro">كل ما قلته لي محفوظ هنا، في هاتفك فقط. '
-    +'أجبت عن '+answered+' سؤالاً حتى الآن.</p>';
+  var h=screenHead('','ذاكرتي','كل ما يعرفه النظام عنك',false);
+  h+='<p class="muted">محفوظ في هاتفك فقط. أجبت عن '+answered+' سؤالاً حتى الآن.</p>'
+    +'<div class="search-wrap">'+ICON.search
+    +'<input type="text" id="mem-search" placeholder="ابحث في ذاكرتك…" value="'+esc(memSearch)+'"></div>';
+  var filters=[['all','الكل'],['personal','معلومات شخصية'],['event','أحداث'],
+    ['goal','أهداف'],['decision','قرارات'],['experiment','تجارب'],
+    ['knowledge','معرفة'],['hypothesis','فرضيات']];
+  h+='<div class="chips">'+filters.map(function(f){
+    return '<button class="chip'+(memFilter===f[0]?' active':'')
+      +'" data-mfilter="'+f[0]+'">'+f[1]+'</button>';}).join('')+'</div>';
 
+  if(memFilter==='hypothesis'){
+    var hyps=Object.keys(state.hypotheses).filter(function(id){return state.hypotheses[id].text;});
+    var hq=memSearch?hyps.filter(function(id){
+      return state.hypotheses[id].text.indexOf(memSearch)>=0;}):hyps;
+    if(!hq.length)h+='<div class="card"><div class="empty">'
+      +(memSearch?'لا نتائج بحث.':'لا فرضيات قيد الاختبار بعد.')+'</div></div>';
+    hq.forEach(function(id){
+      var hyp=state.hypotheses[id];
+      h+='<div class="disc-card"><div class="disc-type warn">فرضية · ليست حقيقة</div>'
+        +'<p class="disc-desc" style="-webkit-line-clamp:unset">'+esc(hyp.text)+'</p>'
+        +'<div class="meta-row">'
+        +(hyp.date?'<span>'+fmtDate(hyp.date)+'</span>':'')
+        +'<span>'+(hyp.source==='imported'?'من جلسة عميقة':'من كلامك')+'</span>'
+        +(typeof hyp.confidence==='number'
+          ?'<span class="status-pill">ثقة '+Math.round(hyp.confidence*100)+'٪</span>':'')
+        +'</div></div>';});
+  }else{
+    var items=state.evidence.filter(function(e){return e.status!=='deleted';})
+      .filter(memMatchesFilter)
+      .filter(function(e){return !memSearch||(e.title+' '+e.body).indexOf(memSearch)>=0;})
+      .slice().reverse();
+    if(memFilter==='experiment'&&state.experiments.length&&!memSearch){
+      state.experiments.slice().reverse().forEach(function(x){h+=experimentHTML(x);});
+    }
+    if(!items.length&&!(memFilter==='experiment'&&state.experiments.length)){
+      h+='<div class="card"><div class="empty">'
+        +(memSearch?'لا نتائج بحث عن «'+esc(memSearch)+'».'
+          :'لا شيء هنا بعد.<br>كل ما تقوله لي سيظهر هنا مرتباً.')
+        +'</div></div>';
+    }
+    items.forEach(function(e){
+      h+='<button class="list-item" data-mem-open="'+esc(e.id)+'"><span class="grow">'
+        +'<span class="t">'+esc(e.title)+'</span><br>'
+        +'<span class="b">'+esc(e.body)+'</span><br>'
+        +'<span class="b">'+esc(typeLabel(e.type))+' · '+fmtDate(e.date)
+        +' · '+esc(sourceLabel(e))+'</span></span>'
+        +'<span class="chev">'+ICON.chev+'</span></button>';});
+  }
+
+  h+='<div class="sec-label" id="tools">أدواتك</div>';
   h+='<div class="card"><h2>جلسة عميقة مع Muse</h2>'
     +'<p>عندما تريد نظرة أعمق، بلا ملفات:</p>'
     +'<p>١. انسخ نص الجلسة والصقه عند Muse في المحادثة.</p>'
@@ -520,34 +896,6 @@ function renderMemory(){
   h+='<div class="card"><details'+(selectedNode?' open':'')+'><summary>خريطة حياتي</summary>'
     +graphHTML()+'</details></div>';
 
-  var items=state.evidence.filter(function(e){return e.status!=='deleted';})
-    .filter(function(e){return !memSearch||(e.title+' '+e.body).indexOf(memSearch)>=0;})
-    .slice().reverse();
-  h+='<div class="card"><h2>ما قلته لي</h2>'
-    +'<input type="text" id="mem-search" placeholder="ابحث…" value="'+esc(memSearch)+'">';
-  if(!items.length)h+='<div class="empty">لا شيء هنا بعد.</div>';
-  items.forEach(function(e){
-    var isImpQ=e.tags&&e.tags.indexOf('imported-question')>=0;
-    h+='<div class="ev-item"><div class="t">'+esc(e.title)+'</div>'
-      +'<div class="b">'+esc(e.body)+'</div>'
-      +(isImpQ&&e.status==='answered'?'<div class="b"><b class="gold">جوابك:</b> '+esc(e.answer||'')+'</div>':'')
-      +'<div class="meta">'+fmtDate(e.date)
-      +(isImpQ?(e.status==='answered'?' · سؤال من Muse، أجبت عنه':' · سؤال من Muse ينتظر جوابك في «الآن»')
-        :e.source==='imported'?' · جاء من جلسة عميقة':' · قلته أنت')
-      +(e.history&&e.history.length?' · عندي نسخ أقدم محفوظة':'')+'</div>'
-      +'<div><button class="btn small ghost" data-correct="'+esc(e.id)+'">صحّح</button>'
-      +'<button class="btn small danger" data-delete="'+esc(e.id)+'">احذف</button></div></div>';});
-  h+='</div>';
-
-  var hyps=Object.keys(state.hypotheses).filter(function(id){return state.hypotheses[id].text;});
-  if(hyps.length){
-    h+='<div class="card"><details><summary>أفكار قيد الاختبار</summary>'
-      +'<p class="muted">هذه ليست حقائق. هي أفكار نختبرها معاً بالتجربة.</p>';
-    hyps.forEach(function(id){h+='<div class="ev-item"><div class="b">'
-      +esc(state.hypotheses[id].text)+'</div></div>';});
-    h+='</details></div>';
-  }
-
   h+='<div class="card"><details><summary>نسخة احتياطية من بياناتي</summary>'
     +'<p class="muted">بياناتك في هذا الهاتف فقط. احفظ نسخة عندك حتى لا تضيع.</p>'
     +'<label>كلمة سر النسخة المشفرة</label>'
@@ -561,24 +909,18 @@ function renderMemory(){
     +'<button class="btn danger" id="reset-all">امحُ كل شيء</button></details></div>';
   el.innerHTML=h;
 
+  el.querySelectorAll('[data-mfilter]').forEach(function(b){
+    b.addEventListener('click',function(){memFilter=b.dataset.mfilter;render();});});
+  el.querySelectorAll('[data-mem-open]').forEach(function(b){
+    b.addEventListener('click',function(){
+      memDetail=b.dataset.memOpen;render();window.scrollTo(0,0);});});
   el.querySelectorAll('[data-node]').forEach(function(c){
     c.addEventListener('click',function(){selectedNode=c.dataset.node;render();});});
   $('#mem-search').addEventListener('input',function(){memSearch=this.value;
     var pos=this.selectionStart;render();
     var inp=$('#mem-search');inp.focus();inp.setSelectionRange(pos,pos);});
-  el.querySelectorAll('[data-delete]').forEach(function(b){
-    b.addEventListener('click',function(){
-      if(!confirm('أحذف هذا نهائياً؟'))return;
-      state.evidence=state.evidence.filter(function(e){return e.id!==b.dataset.delete;});
-      save();toast('حذفته.');render();});});
-  el.querySelectorAll('[data-correct]').forEach(function(b){
-    b.addEventListener('click',function(){
-      var e=state.evidence.filter(function(x){return x.id===b.dataset.correct;})[0];if(!e)return;
-      var txt=prompt('اكتب الصحيح. القديم يبقى محفوظاً عندي:',e.body);
-      if(txt===null||!txt.trim())return;
-      e.history=(e.history||[]).concat([{body:e.body,date:e.date}]);
-      e.body=txt.trim();e.date=new Date().toISOString();e.source='user';e.confidence=0.95;
-      save();toast('صححته، والقديم محفوظ.');render();});});
+  bindMemItemActions(el);
+  bindExperimentOutcomes(el);
   function doImport(obj,errMsg){
     if(!obj){toast(errMsg);return;}
     var v=C.validateImport(obj);
@@ -633,6 +975,44 @@ function renderMemory(){
     if(!confirm('متأكد تماماً؟ كل ما قلته لي سيُمحى.'))return;
     state=C.emptyState();save();toast('بدأنا من الصفر.');show('now');});
 }
+function bindMemItemActions(root){
+  root.querySelectorAll('[data-delete]').forEach(function(b){
+    b.addEventListener('click',function(){
+      if(!confirm('أحذف هذا نهائياً؟'))return;
+      state.evidence=state.evidence.filter(function(e){return e.id!==b.dataset.delete;});
+      memDetail=null;save();toast('حذفته.');render();});});
+  root.querySelectorAll('[data-correct]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var e=state.evidence.filter(function(x){return x.id===b.dataset.correct;})[0];if(!e)return;
+      var txt=prompt('اكتب الصحيح. القديم يبقى محفوظاً عندي:',e.body);
+      if(txt===null||!txt.trim())return;
+      e.history=(e.history||[]).concat([{body:e.body,date:e.date}]);
+      e.body=txt.trim();e.date=new Date().toISOString();e.source='user';e.confidence=0.95;
+      save();toast('صححته، والقديم محفوظ.');render();});});
+}
+function bindExperimentOutcomes(root){
+  root.querySelectorAll('[data-extend]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var x=state.experiments.filter(function(e){return e.id===b.dataset.extend;})[0];if(!x)return;
+      x.extendedAt=new Date().toISOString();save();
+      toast('حسناً، أسبوع آخر. سأسألك بعده.');render();});});
+  root.querySelectorAll('[data-outcome]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var x=state.experiments.filter(function(e){return e.id===b.dataset.exp;})[0];if(!x)return;
+      x.actual=$('#act-'+x.id).value.trim();x.lesson=$('#les-'+x.id).value.trim();
+      var upd=C.bayesianUpdate(x.confidence||0.5,b.dataset.outcome);
+      x.confidence=upd.posterior;x.status='done';x.outcome=b.dataset.outcome;
+      x.updateFormula='تحديث الثقة بالحساب: '+upd.formula+' ← من '
+        +Math.round(upd.prior*100)+'٪ إلى '+Math.round(upd.posterior*100)+'٪';
+      if(x.actual)state.evidence.push({id:C.uid('ev'),type:'experiment',
+        title:'نتيجة تجربة: '+x.title,body:x.actual,source:'user',
+        date:new Date().toISOString(),confidence:0.95,
+        status:'active',domain:'thinking',tags:['experiment-result']});
+      if(x.lesson)state.evidence.push({id:C.uid('ev'),type:'experiment',title:'درس: '+x.title,
+        body:x.lesson,source:'user',date:new Date().toISOString(),confidence:0.9,
+        status:'active',domain:'thinking',tags:['lesson']});
+      save();toast('سجلت النتيجة. العين تعلمت.');render();});});
+}
 
 /* ---------- encryption (WebCrypto AES-GCM + PBKDF2, كما في v1) ---------- */
 function b64(buf){var s='';new Uint8Array(buf).forEach(function(b){s+=String.fromCharCode(b);});return btoa(s);}
@@ -655,6 +1035,28 @@ function decryptBackup(env,pass){
   return deriveKey(pass,unb64(env.salt)).then(function(key){
     return crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(env.iv)},key,unb64(env.data));})
   .then(function(pt){return JSON.parse(new TextDecoder().decode(pt));});}
+
+
+/* ---------- حقل الإضافة الثابت ---------- */
+document.querySelectorAll('.ctype').forEach(function(b){
+  b.addEventListener('click',function(){
+    composerType=b.dataset.ctype;
+    document.querySelectorAll('.ctype').forEach(function(x){
+      x.classList.toggle('active',x===b);});
+    var ta=document.getElementById('composer-text');if(ta)ta.focus();});});
+(function(){
+  var send=document.getElementById('composer-send');
+  var ta=document.getElementById('composer-text');
+  if(!send||!ta)return;
+  ta.addEventListener('input',function(){
+    ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,110)+'px';});
+  send.addEventListener('click',function(){
+    var txt=ta.value.trim();
+    if(!txt){toast('اكتب شيئاً أولاً');ta.focus();return;}
+    saveCapture(composerType,txt);
+    ta.value='';ta.style.height='auto';
+    if(currentSec==='now')render();});
+})();
 
 /* ---------- boot ---------- */
 load().then(function(){render();});
