@@ -314,6 +314,79 @@ ok(!appSrc.includes('٪') && !appSrc.includes('bayesianUpdate')
   'F-conf no displayed percentages or bayesian/ranking formulas in UI');
 
 
+
+// ---- Entity Resolution v11: propose, never auto-merge ----
+const ser = C.normalizeState(C.emptyState());
+['أريد تعلم الإنجليزية','بدأت دراسة اللغة الإنجليزية',
+ 'أحتاج إلى تحسين مستواي في English'].forEach(b =>
+  C.addEvidence(ser,{type:'goal',body:b,domain:'learning'}));
+const erProps = C.mergeProposals(ser);
+ok(ser.entities.length === 0 && erProps.length >= 2
+  && erProps.every(p => p.reason.includes('الإنجليزية')),
+  'ER1 English triple proposed with shared-word reason, nothing auto-merged');
+const ent = C.confirmMerge(ser, erProps[0].aKey, erProps[0].bKey);
+ok(ent && ent.name === 'الإنجليزية' && ent.type === 'goal'
+  && ent.aliases.length === 2 && ent.evidenceIds.length === 2
+  && !!ent.id && !!ent.createdAt && ent.status === 'active',
+  'ER2 confirmed merge unifies, keeps aliases + evidence + type');
+ok(ser.evidence.every(e => e.body && e.epistemic === 'FACT'),
+  'ER2 merge deletes/changes no information text or classification');
+const erProps2 = C.mergeProposals(ser);
+ok(erProps2.length === 1 && erProps2[0].aLabel === 'الإنجليزية',
+  'ER3 third mention proposed against the confirmed entity');
+C.confirmMerge(ser, erProps2[0].aKey, erProps2[0].bKey);
+ok(ent.evidenceIds.length === 3 && ent.aliases.length === 3
+  && C.mergeProposals(ser).length === 0,
+  'ER3 attaching third mention keeps all aliases and evidence');
+ok(C.entitiesForEvidence(ser, ser.evidence[2].id)[0].id === ent.id,
+  'ER3 information linked to its entity');
+// rejection remembered
+const srej = C.normalizeState(C.emptyState());
+C.addEvidence(srej,{type:'goal',body:'أريد تعلم الفرنسية',domain:'learning'});
+C.addEvidence(srej,{type:'goal',body:'بدأت دراسة اللغة الفرنسية',domain:'learning'});
+const rejProp = C.mergeProposals(srej)[0];
+ok(!!rejProp,'ER4 similar pair proposed before rejection');
+C.rejectMerge(srej, rejProp.aKey, rejProp.bKey);
+ok(C.mergeProposals(srej).length === 0 && srej.entities.length === 0,
+  'ER4 rejection remembered, pair never re-proposed');
+// truly different things are not proposed
+const sdiff = C.normalizeState(C.emptyState());
+C.addEvidence(sdiff,{type:'goal',body:'أريد تعلم الإنجليزية',domain:'learning'});
+C.addEvidence(sdiff,{type:'goal',body:'أحتاج شراء سيارة جديدة',domain:'money'});
+C.addEvidence(sdiff,{type:'event',body:'زرت الطبيب اليوم',domain:'health'});
+ok(C.mergeProposals(sdiff).length === 0,
+  'ER5 truly different information is not proposed');
+// normalization variants match
+ok(C.normalizeText('الإنجليزيّة') === C.normalizeText('الانجليزيه')
+  && C.keywordsOf('English').includes('english')
+  && C.keywordsOf('اللغة الإنجليزية').includes('english'),
+  'ER6 Arabic/English normalization + declared synonyms');
+// undo merge restores, deletes nothing
+C.undoMerge(ser, ent.id);
+ok(ent.evidenceIds.length === 2 && ent.aliases.length === 2
+  && ser.evidence.length === 3 && C.mergeProposals(ser).length === 1,
+  'ER7 undo last merge restores prior state, nothing deleted');
+// repeated mention is not independent evidence
+const sdup = C.normalizeState(C.emptyState());
+const d1 = C.addEvidence(sdup,{type:'goal',body:'أريد تعلم الإنجليزية',domain:'learning'});
+const d2 = C.addEvidence(sdup,{type:'goal',body:'أريد تعلم الإنجليزية',domain:'learning'});
+ok(d1.id === d2.id && sdup.evidence.length === 1,
+  'ER8 repeated mention is not new independent evidence');
+// v10 backup (no entities fields) imports with zero loss
+const v10state = JSON.parse(JSON.stringify(restoredOld));
+delete v10state.entities; delete v10state.entityMergeRejections;
+v10state.evidence.forEach(e => delete e.entityIds);
+const restoredV10 = C.normalizeState(Object.assign(C.emptyState(), v10state));
+ok(restoredV10.evidence.length === 2 && restoredV10.answers.q01.label === 'جواب'
+  && restoredV10.experiments[0].status === 'running'
+  && Array.isArray(restoredV10.entities)
+  && restoredV10.evidence.every(e => Array.isArray(e.entityIds)),
+  'ER9 v10 backup imports with zero loss, entity fields added');
+// UI: proposals with confirm/reject, no new section
+ok(appSrc.includes('يبدو أن هذين عن الشيء نفسه')
+  && appSrc.includes('data-merge-yes') && appSrc.includes('data-merge-no'),
+  'ER10 merge proposal UI with confirm/reject inside existing sections');
+
 // Backup round-trip (plain JSON state)
 const restored = JSON.parse(JSON.stringify({ kind: 'plis-backup', state: s3 }));
 ok(restored.state.evidence.length === s3.evidence.length && restored.state.nodes.length === s3.nodes.length,

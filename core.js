@@ -3,11 +3,11 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v10'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v11'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{}};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{}};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
@@ -162,7 +162,9 @@
       confidence:fields.confidence, /* internal only, never displayed */
       status:fields.status||'active',domain:fields.domain||'thinking',
       tags:(fields.tags||['manual']).slice(),history:[]};
+    ev.entityIds=[];
     state.evidence.push(ev);
+    syncEntities(state);
     return ev;
   }
   /* Edit keeps the previous value + edit date, and says whether it was
@@ -180,6 +182,7 @@
     if(opts.validUntil!==undefined)e.validUntil=opts.validUntil;
     e.recordedAt=e.recordedAt||e.date;
     reevaluateDependents(state,id,'evidence-changed');
+    syncEntities(state);
     return e;
   }
   /* Delete is a tombstone: history and dependent inferences stay
@@ -247,7 +250,315 @@
     (state.inferences||[]).forEach(function(inf){
       inf.createdAt=inf.createdAt||null;
       reevaluateInference(state,inf,null);});
+    state.entities=state.entities||[];
+    state.entityMergeRejections=state.entityMergeRejections||{};
+    state.entities.forEach(function(ent){
+      ent.aliases=ent.aliases||[];ent.evidenceIds=ent.evidenceIds||[];
+      ent.nodeIds=ent.nodeIds||[];ent.history=ent.history||[];
+      ent.status=ent.status||'active';
+      ent.createdAt=ent.createdAt||null;ent.updatedAt=ent.updatedAt||ent.createdAt;});
+    state.evidence.forEach(function(e){e.entityIds=e.entityIds||[];});
+    syncEntities(state);
     return state;
+  }
+
+
+  /* ---- Entity Resolution v11: same thing, said differently ----
+     Deterministic, explainable rules only. The system proposes;
+     only the user confirms a merge. Nothing merges automatically,
+     rejection is remembered, merging deletes nothing, and repeated
+     mentions are never independent evidence. */
+  var ENTITY_TYPE_AR={goal:'هدف',skill:'مهارة',person:'شخص',resource:'مورد',
+    project:'مشروع',topic:'موضوع',knowledge:'معرفة',domain:'مجال'};
+  /* Declared synonym groups: first entry is the canonical key,
+     second is the display name. Limited and explicit on purpose. */
+  var SYNONYM_GROUPS=[
+    ['english','الإنجليزية','english','الإنجليزية','انجليزي','الإنجليزي','اللغة الإنجليزية','لغة إنجليزية'],
+    ['french','الفرنسية','french','الفرنسية','فرنسي','اللغة الفرنسية'],
+    ['arabic','العربية','arabic','العربية','عربي','اللغة العربية'],
+    ['spanish','الإسبانية','spanish','الإسبانية','إسباني','اللغة الإسبانية'],
+    ['german','الألمانية','german','الألمانية','ألماني','اللغة الألمانية']];
+  var STOPWORDS={};
+  ('في من إلى على عن أن إن ما لا لم لن هو هي أنا نحن هذا هذه ذلك التي الذي مع عند بعد قبل '
+  +'كل أي أيضا كذلك لكن أو ثم قد لقد يكون تكون كان كانت يريد أريد اريد احتاج أحتاج بدأت بدات '
+  +'تعلم دراسة تحسين مستواي مستوى اريدي عندي لدي لي له لها به بها فيه فيها منه منها عليه عليها '
+  +'the a an to of in on and or i my me want need started learning learn improve '
+  +'لغة اللغة شيء شيءا جدا اكثر أكثر اقل أقل نفس الان الآن اليوم غدا امس أمس').split(' ')
+    .forEach(function(w){STOPWORDS[normalizeText(w)]=1;});
+  function normalizeText(s){
+    return String(s||'').toLowerCase()
+      .replace(/[\u064B-\u0652\u0640]/g,'') /* diacritics + tatweel */
+      .replace(/[إأآا]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي')
+      .replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/ء/g,'')
+      .replace(/[^a-z0-9\u0600-\u06FF]+/g,' ')
+      .replace(/\s+/g,' ').trim();
+  }
+  var SYNONYM_MAP={},SYNONYM_DISPLAY={};
+  SYNONYM_GROUPS.forEach(function(g){
+    SYNONYM_DISPLAY[g[0]]=g[1];
+    g.slice(2).forEach(function(w){
+      var n=normalizeText(w);SYNONYM_MAP[n]=g[0];
+      if(n.indexOf('ال')===0)SYNONYM_MAP[n.slice(2)]=g[0];});
+  });
+  function canonicalToken(tok){
+    if(SYNONYM_MAP[tok])return SYNONYM_MAP[tok];
+    if(tok.indexOf('ال')===0&&tok.length>4){
+      var bare=tok.slice(2);
+      if(SYNONYM_MAP[bare])return SYNONYM_MAP[bare];
+      return bare;
+    }
+    return tok;
+  }
+  function keywordsOf(text){
+    var norm=' '+normalizeText(text)+' ',out=[],seen={};
+    /* multi-word synonyms first, e.g. اللغة الإنجليزية */
+    Object.keys(SYNONYM_MAP).forEach(function(phrase){
+      if(phrase.indexOf(' ')>=0&&norm.indexOf(' '+phrase+' ')>=0
+        &&!seen[SYNONYM_MAP[phrase]]){
+        seen[SYNONYM_MAP[phrase]]=1;out.push(SYNONYM_MAP[phrase]);}
+    });
+    norm.trim().split(' ').forEach(function(tok){
+      if(!tok||STOPWORDS[tok])return;
+      var c=canonicalToken(tok);
+      if(STOPWORDS[c]||seen[c])return;
+      if(c.length<3)return;
+      seen[c]=1;out.push(c);
+    });
+    return out;
+  }
+  function entityById(state,id){
+    return (state.entities||[]).filter(function(e){return e.id===id;})[0]||null;}
+  function activeEntities(state){
+    return (state.entities||[]).filter(function(e){return e.status!=='merged';});}
+  function entityKeywords(ent){
+    var out=[],seen={};
+    [ent.name].concat(ent.aliases||[]).forEach(function(a){
+      keywordsOf(a).forEach(function(k){
+        if(!seen[k]){seen[k]=1;out.push(k);}});});
+    return out;
+  }
+  /* A mention is one place a thing was named: a live evidence item
+     or a graph node not already sourced from that evidence. */
+  function entityMentions(state){
+    var out=[];
+    (state.evidence||[]).forEach(function(e){
+      if(e.status==='deleted')return;
+      if(e.tags&&e.tags.indexOf('imported-question')>=0&&e.status!=='answered')return;
+      var label=String(e.body||e.title||'').trim();
+      if(!label)return;
+      out.push({key:'ev:'+e.id,label:label,evidenceId:e.id,nodeId:null,
+        type:e.type==='goal'?'goal':e.type==='knowledge'?'knowledge':'topic',
+        keywords:keywordsOf(label),
+        entityIds:(e.entityIds||[]).slice()});
+    });
+    (state.nodes||[]).forEach(function(n){
+      if(n.type==='domain'||n.status==='invalidated')return;
+      if(n.evidenceId&&out.some(function(m){return m.evidenceId===n.evidenceId;}))return;
+      out.push({key:'node:'+n.id,label:n.label,evidenceId:n.evidenceId||null,
+        nodeId:n.id,type:n.type||'topic',keywords:keywordsOf(n.label),
+        entityIds:[]});
+    });
+    return out;
+  }
+  function pairKey(a,b){return [a,b].sort().join('|');}
+  /* Proposals only. Score is internal ordering, never displayed as
+     a probability; the user sees the shared words as the reason. */
+  function mergeProposals(state){
+    var mentions=entityMentions(state),props=[],seenPair={};
+    var rejected=state.entityMergeRejections||{};
+    var df={};
+    mentions.forEach(function(m){
+      m.keywords.forEach(function(k){df[k]=(df[k]||0)+1;});});
+    var distinctiveLimit=Math.max(4,Math.ceil(mentions.length*0.25));
+    function shared(a,b){
+      return a.filter(function(k){return b.indexOf(k)>=0;});}
+    function reasonWords(keys){
+      return keys.map(function(k){return SYNONYM_DISPLAY[k]||k;});}
+    /* mention <-> existing entity (attach a new mention) */
+    activeEntities(state).forEach(function(ent){
+      var ek=entityKeywords(ent);
+      mentions.forEach(function(m){
+        if(m.evidenceId&&(ent.evidenceIds||[]).indexOf(m.evidenceId)>=0)return;
+        if(m.nodeId&&(ent.nodeIds||[]).indexOf(m.nodeId)>=0)return;
+        var sh=shared(m.keywords,ek).filter(function(k){
+          return SYNONYM_DISPLAY[k]||df[k]<=distinctiveLimit;});
+        if(!sh.length)return;
+        var pk=pairKey('ent:'+ent.id,m.key);
+        if(rejected[pk]||seenPair[pk])return;seenPair[pk]=1;
+        props.push({key:pk,aKey:'ent:'+ent.id,bKey:m.key,
+          aLabel:ent.name,bLabel:m.label,shared:sh,
+          reason:'كلمات مشتركة: '+reasonWords(sh).join('، '),
+          score:sh.length*2+(sh.some(function(k){return !!SYNONYM_DISPLAY[k];})?2:0)});
+      });
+    });
+    /* mention <-> mention (first merge) */
+    for(var i=0;i<mentions.length;i++)for(var j=i+1;j<mentions.length;j++){
+      var a=mentions[i],b=mentions[j];
+      if(a.evidenceId&&a.evidenceId===b.evidenceId)continue;
+      var sameEntity=(a.entityIds||[]).some(function(id){
+        return (b.entityIds||[]).indexOf(id)>=0;});
+      if(sameEntity)continue;
+      /* already inside a confirmed entity: the entity-level
+         proposal above covers it, do not duplicate the pair */
+      if((a.entityIds||[]).length||(b.entityIds||[]).length)continue;
+      var sh2=shared(a.keywords,b.keywords).filter(function(k){
+        return SYNONYM_DISPLAY[k]||(k.length>=4&&df[k]<=distinctiveLimit);});
+      if(!sh2.length)continue;
+      var union={};a.keywords.concat(b.keywords).forEach(function(k){union[k]=1;});
+      var jaccard=sh2.length/Math.max(1,Object.keys(union).length);
+      var hasSynonym=sh2.some(function(k){return !!SYNONYM_DISPLAY[k];});
+      if(!hasSynonym&&sh2.length<2&&jaccard<0.34)continue;
+      var pk2=pairKey(a.key,b.key);
+      if(rejected[pk2]||seenPair[pk2])continue;seenPair[pk2]=1;
+      props.push({key:pk2,aKey:a.key,bKey:b.key,
+        aLabel:a.label,bLabel:b.label,shared:sh2,
+        reason:'كلمات مشتركة: '+reasonWords(sh2).join('، '),
+        score:sh2.length*2+(hasSynonym?2:0)+jaccard});
+    }
+    return props.sort(function(x,y){return y.score-x.score;});
+  }
+  function mentionByKey(state,key){
+    return entityMentions(state).filter(function(m){return m.key===key;})[0]||null;}
+  function linkEvidenceEntity(state,evId,entId){
+    var e=evidenceById(state,evId),ent=entityById(state,entId);
+    if(!e||!ent)return;
+    e.entityIds=e.entityIds||[];
+    if(e.entityIds.indexOf(entId)<0)e.entityIds.push(entId);
+    ent.evidenceIds=ent.evidenceIds||[];
+    if(ent.evidenceIds.indexOf(evId)<0)ent.evidenceIds.push(evId);
+  }
+  /* Link current/new information to confirmed entities by shared
+     keywords. Additive only; texts and classification untouched.
+     Repeated mentions add links, never independent evidence. */
+  function syncEntities(state){
+    /* Restores the evidence<->entity links already confirmed.
+       A new mention that merely resembles an entity is NOT
+       attached automatically: it becomes a proposal the user
+       confirms or rejects. */
+    activeEntities(state).forEach(function(ent){
+      (ent.evidenceIds||[]).forEach(function(id){
+        var e=evidenceById(state,id);
+        if(!e)return;
+        e.entityIds=e.entityIds||[];
+        if(e.entityIds.indexOf(ent.id)<0)e.entityIds.push(ent.id);
+      });
+      ent.updatedAt=ent.updatedAt||ent.createdAt||null;
+    });
+    return state;
+  }
+  function displayNameFor(labels,sharedKeys){
+    var syn=(sharedKeys||[]).filter(function(k){return SYNONYM_DISPLAY[k];})[0];
+    if(syn)return SYNONYM_DISPLAY[syn];
+    return labels.slice().sort(function(a,b){return a.length-b.length;})[0]||'';
+  }
+  /* User-confirmed merge only. Creates or extends an entity,
+     keeps every alias/evidence/link and a history snapshot so the
+     merge can be undone. Deletes nothing. */
+  function confirmMerge(state,aKey,bKey){
+    state.entities=state.entities||[];
+    var now=new Date().toISOString();
+    var aEnt=aKey.indexOf('ent:')===0?entityById(state,aKey.slice(4)):null;
+    var bEnt=bKey.indexOf('ent:')===0?entityById(state,bKey.slice(4)):null;
+    var aMen=aEnt?null:mentionByKey(state,aKey);
+    var bMen=bEnt?null:mentionByKey(state,bKey);
+    if((!aEnt&&!aMen)||(!bEnt&&!bMen))return null;
+    var labels=[],aliases=[],evidenceIds=[],nodeIds=[],types=[];
+    [aEnt,bEnt].forEach(function(ent){
+      if(!ent)return;
+      labels.push(ent.name);aliases=aliases.concat(ent.aliases||[]);
+      evidenceIds=evidenceIds.concat(ent.evidenceIds||[]);
+      nodeIds=nodeIds.concat(ent.nodeIds||[]);types.push(ent.type);});
+    [aMen,bMen].forEach(function(m){
+      if(!m)return;
+      labels.push(m.label);
+      if(m.evidenceId)evidenceIds.push(m.evidenceId);
+      if(m.nodeId)nodeIds.push(m.nodeId);
+      types.push(m.type);});
+    var sharedKw=[];
+    var kwSets=[aEnt?entityKeywords(aEnt):aMen.keywords,
+                bEnt?entityKeywords(bEnt):bMen.keywords];
+    sharedKw=kwSets[0].filter(function(k){return kwSets[1].indexOf(k)>=0;});
+    var target=aEnt||bEnt;
+    var other=target===(aEnt||null)?bEnt:aEnt;
+    if(!target){
+      target={id:uid('ent'),name:displayNameFor(labels,sharedKw),aliases:[],
+        type:types.filter(function(t){return t&&t!=='topic';})[0]||'topic',
+        createdAt:now,updatedAt:now,status:'active',mergedInto:null,
+        evidenceIds:[],nodeIds:[],history:[]};
+      state.entities.push(target);
+    }
+    var snapshot={at:now,kind:'merge',
+      name:target.name,aliases:(target.aliases||[]).slice(),
+      evidenceIds:(target.evidenceIds||[]).slice(),
+      nodeIds:(target.nodeIds||[]).slice(),
+      mergedEntityId:other?other.id:null,createdEntity:!(aEnt||bEnt)};
+    labels.concat(aliases).forEach(function(a){
+      if(a&&a!==target.name&&(target.aliases||[]).indexOf(a)<0)
+        target.aliases.push(a);});
+    evidenceIds.forEach(function(id){
+      if(target.evidenceIds.indexOf(id)<0)target.evidenceIds.push(id);});
+    nodeIds.forEach(function(id){
+      if(target.nodeIds.indexOf(id)<0)target.nodeIds.push(id);});
+    if(target.type==='topic')
+      target.type=types.filter(function(t){return t&&t!=='topic';})[0]||'topic';
+    target.updatedAt=now;target.status='active';target.mergedInto=null;
+    target.history=(target.history||[]).concat([snapshot]);
+    if(other&&other.id!==target.id){
+      other.status='merged';other.mergedInto=target.id;other.updatedAt=now;
+      other.history=(other.history||[]).concat([{at:now,kind:'merged-into',
+        into:target.id}]);
+    }
+    target.evidenceIds.forEach(function(id){
+      linkEvidenceEntity(state,id,target.id);});
+    syncEntities(state);
+    return target;
+  }
+  function rejectMerge(state,aKey,bKey){
+    state.entityMergeRejections=state.entityMergeRejections||{};
+    state.entityMergeRejections[pairKey(aKey,bKey)]=
+      {a:aKey,b:bKey,at:new Date().toISOString()};
+    return state.entityMergeRejections;
+  }
+  /* Undo the last merge on an entity from its history snapshot. */
+  function undoMerge(state,entityId){
+    var ent=entityById(state,entityId);
+    if(!ent||!ent.history||!ent.history.length)return null;
+    var snap=null;
+    for(var i=ent.history.length-1;i>=0;i--)
+      if(ent.history[i].kind==='merge'){snap=ent.history[i];break;}
+    if(!snap)return null;
+    var now=new Date().toISOString();
+    (ent.evidenceIds||[]).forEach(function(id){
+      if(snap.evidenceIds.indexOf(id)<0){
+        var e=evidenceById(state,id);
+        if(e&&e.entityIds)
+          e.entityIds=e.entityIds.filter(function(x){return x!==ent.id;});}});
+    if(snap.mergedEntityId){
+      var other=entityById(state,snap.mergedEntityId);
+      if(other){other.status='active';other.mergedInto=null;other.updatedAt=now;
+        other.history=(other.history||[]).concat([{at:now,kind:'unmerged'}]);
+        (other.evidenceIds||[]).forEach(function(id){
+          linkEvidenceEntity(state,id,other.id);});}
+    }
+    ent.name=snap.name;ent.aliases=snap.aliases.slice();
+    ent.evidenceIds=snap.evidenceIds.slice();ent.nodeIds=snap.nodeIds.slice();
+    ent.updatedAt=now;
+    ent.history=ent.history.concat([{at:now,kind:'undo-merge'}]);
+    if(snap.createdEntity){
+      ent.status='merged';ent.mergedInto=null;
+      (ent.evidenceIds||[]).forEach(function(id){
+        var e=evidenceById(state,id);
+        if(e&&e.entityIds)
+          e.entityIds=e.entityIds.filter(function(x){return x!==ent.id;});});
+      ent.evidenceIds=[];ent.nodeIds=[];
+    }
+    return ent;
+  }
+  function entitiesForEvidence(state,evId){
+    var e=evidenceById(state,evId);
+    if(!e)return [];
+    return (e.entityIds||[]).map(function(id){return entityById(state,id);})
+      .filter(function(ent){return ent&&ent.status!=='merged';});
   }
 
   /* ---- Coverage & uncertainty per domain ---- */
@@ -490,7 +801,7 @@
       coverage:cov,values:state.values,
       evidence:state.evidence.filter(function(e){return e.status!=='deleted';}),
       nodes:state.nodes,links:state.links,hypotheses:state.hypotheses,
-      experiments:state.experiments,inferences:state.inferences||[],
+      experiments:state.experiments,inferences:state.inferences||[],entities:state.entities||[],
       unknowns:DOMAINS.filter(function(d){return cov[d].uncertainty>0.6;}).map(function(d){return {domain:d,uncertainty:cov[d].uncertainty};}),
       nextQuestions:rankedQuestions(state,questions,5).map(function(r){return {id:r.question.id,text:r.question.text,scoring:r.scoring};})};
   }
@@ -669,7 +980,12 @@
     addEvidence:addEvidence,updateEvidence:updateEvidence,deleteEvidence:deleteEvidence,
     createInference:createInference,addCounterEvidence:addCounterEvidence,
     inferenceEvidence:inferenceEvidence,reevaluateInference:reevaluateInference,
-    reevaluateDependents:reevaluateDependents,normalizeState:normalizeState};
+    reevaluateDependents:reevaluateDependents,normalizeState:normalizeState,
+    ENTITY_TYPE_AR:ENTITY_TYPE_AR,normalizeText:normalizeText,keywordsOf:keywordsOf,
+    entityMentions:entityMentions,mergeProposals:mergeProposals,
+    confirmMerge:confirmMerge,rejectMerge:rejectMerge,undoMerge:undoMerge,
+    syncEntities:syncEntities,entitiesForEvidence:entitiesForEvidence,
+    activeEntities:activeEntities,entityById:entityById};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.PLISCore=api;
 })(typeof window!=='undefined'?window:globalThis);

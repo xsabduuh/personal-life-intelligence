@@ -1,4 +1,4 @@
-/* Personal Life Intelligence System v10 — Dark Premium، هاتف أولاً، محرك عميق.
+/* Personal Life Intelligence System v11 — Dark Premium، هاتف أولاً، محرك عميق.
    خطوتك الآن: بطاقة واحدة. الاكتشاف بثلاثة أسطر، والدليل خلف زر.
    البيانات كما هي في v1: نفس IndexedDB ونفس شكل الحالة. */
 (function(){
@@ -311,6 +311,37 @@ function heroDiscoveryHTML(item){
        +'<button class="btn ghost" data-dismiss-local="'+esc(d.id)+'">ليس الآن</button>')
     +'</div>';
 }
+
+/* ---------- توحيد الكيانات: اقتراح فقط، والتأكيد لك ---------- */
+function mergeProposals(){try{return C.mergeProposals(state);}catch(e){return[];}}
+function mergeCardHTML(p){
+  return '<div class="card"><div class="step-label">يبدو أن هذين عن الشيء نفسه</div>'
+    +'<p class="b">«'+esc(p.aLabel)+'»</p>'
+    +'<p class="b">«'+esc(p.bLabel)+'»</p>'
+    +'<p class="muted">'+esc(p.reason)+'. لن أدمج شيئاً حتى تؤكد أنت، '
+    +'والدمج لا يحذف أي معلومة.</p>'
+    +'<div class="btn-row">'
+    +'<button class="btn" data-merge-yes="'+esc(p.key)+'">نعم، الشيء نفسه</button>'
+    +'<button class="btn ghost" data-merge-no="'+esc(p.key)+'">ليس نفسه</button>'
+    +'</div></div>';
+}
+function bindMergeActions(root){
+  root.querySelectorAll('[data-merge-yes]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var p=mergeProposals().filter(function(x){return x.key===b.dataset.mergeYes;})[0];
+      if(!p){render();return;}
+      var ent=C.confirmMerge(state,p.aKey,p.bKey);
+      save();
+      toast(ent?'وحّدتهما تحت «'+ent.name+'». كل كلامك محفوظ كما هو.'
+        :'تعذر الدمج، لم يتغير شيء.');
+      render();});});
+  root.querySelectorAll('[data-merge-no]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var p=mergeProposals().filter(function(x){return x.key===b.dataset.mergeNo;})[0];
+      if(!p){render();return;}
+      C.rejectMerge(state,p.aKey,p.bKey);save();
+      toast('حسناً، لن أقترح هذا الزوج مجدداً.');render();});});
+}
 function renderNow(){
   var el=$('#sec-now');
   var answered=Object.keys(state.answers).length;
@@ -407,6 +438,9 @@ function renderNow(){
   if(exp&&C.experimentDue(exp))attn.push({dot:'warn',t:'تجربة تحتاج مراجعة',
     b:exp.title+' — مر أسبوع، ماذا حدث؟',act:'exp'});
   else if(exp)attn.push({dot:'green',t:'تجربة جارية',b:exp.title+' · '+daysWord(C.experimentDays(exp)),act:'exp'});
+  var mprops=mergeProposals();
+  if(mprops.length)attn.push({dot:'',t:'معلومات قد تكون عن الشيء نفسه',
+    b:mprops.length+' اقتراح دمج ينتظر تأكيدك',act:'merge'});
   locals.filter(function(d){return d.kind==='contradiction'||d.kind==='value-conflict';})
     .forEach(function(d){attn.push({dot:'warn',t:'معلومات متعارضة تحتاج حسماً',b:d.title,act:'disc'});});
   h+='<div class="sec-label">يحتاج انتباهك</div>';
@@ -469,6 +503,9 @@ function renderNow(){
       var a=b.dataset.attn;
       if(a==='impq'){impqDismissed=false;homeMode='impq';render();window.scrollTo(0,0);}
       else if(a==='fu'){followupDismissed=false;homeMode='followup';render();window.scrollTo(0,0);}
+      else if(a==='merge'){show('memory');
+        var mp=document.getElementById('merge-proposals');
+        if(mp)mp.scrollIntoView({behavior:'smooth'});}
       else show('discoveries');});});
   el.querySelectorAll('[data-recent]').forEach(function(b){
     b.addEventListener('click',function(){
@@ -814,6 +851,9 @@ function memDetailHTML(e){
     +(e.validUntil?'<div class="kv"><span class="k">صالحة حتى</span><span class="v">'+fmtDate(e.validUntil)+'</span></div>':'')
     +(e.updatedAt?'<div class="kv"><span class="k">آخر تعديل</span><span class="v">'+fmtDate(e.updatedAt)+'</span></div>':'')
     +(C.DOMAIN_AR[e.domain]?'<div class="kv"><span class="k">المجال</span><span class="v">'+esc(C.DOMAIN_AR[e.domain])+'</span></div>':'')
+    +(function(){var ents2=C.entitiesForEvidence?C.entitiesForEvidence(state,e.id):[];
+      return ents2.length?'<div class="kv"><span class="k">الشيء نفسه</span><span class="v">'
+        +esc(ents2.map(function(x){return x.name;}).join('، '))+'</span></div>':'';})()
     +'<div class="kv"><span class="k">العلاقات</span><span class="v">'
     +(rels.length?esc(rels.join('، ')):'لا روابط مسجلة بعد')+'</span></div>'
     +'<div class="kv"><span class="k">استنتاجات تعتمد عليه</span><span class="v">'
@@ -849,6 +889,31 @@ function renderMemory(){
   h+='<div class="chips">'+filters.map(function(f){
     return '<button class="chip'+(memFilter===f[0]?' active':'')
       +'" data-mfilter="'+f[0]+'">'+f[1]+'</button>';}).join('')+'</div>';
+
+  var mprops2=mergeProposals();
+  if(mprops2.length&&!memSearch){
+    h+='<div class="sec-label" id="merge-proposals">قد تكون عن الشيء نفسه</div>';
+    mprops2.slice(0,5).forEach(function(p){h+=mergeCardHTML(p);});
+    if(mprops2.length>5)
+      h+='<p class="muted">وهناك '+(mprops2.length-5)+' اقتراحات أخرى بعد هذه.</p>';
+  }
+  var ents=C.activeEntities?C.activeEntities(state):[];
+  if(ents.length&&!memSearch){
+    h+='<div class="sec-label">أشياء وحّدتها بنفسك</div>';
+    ents.forEach(function(ent){
+      var live=(ent.evidenceIds||[]).filter(function(id){
+        return state.evidence.some(function(e){
+          return e.id===id&&e.status!=='deleted';});}).length;
+      h+='<div class="disc-card"><div class="disc-type">'
+        +esc(C.ENTITY_TYPE_AR[ent.type]||'موضوع')+'</div>'
+        +'<p class="disc-desc" style="-webkit-line-clamp:unset">'+esc(ent.name)+'</p>'
+        +((ent.aliases||[]).length
+          ?'<div class="meta-row"><span>قلته أيضاً: '
+            +esc(ent.aliases.join('؛ '))+'</span></div>':'')
+        +'<div class="meta-row"><span>'+live+' معلومة مرتبطة</span></div>'
+        +'<button class="btn ghost small" data-unmerge="'+esc(ent.id)+'">فكّ آخر دمج</button>'
+        +'</div>';});
+  }
 
   if(memFilter==='hypothesis'){
     var hyps=Object.keys(state.hypotheses).filter(function(id){return state.hypotheses[id].text;});
@@ -928,6 +993,12 @@ function renderMemory(){
     var pos=this.selectionStart;render();
     var inp=$('#mem-search');inp.focus();inp.setSelectionRange(pos,pos);});
   bindMemItemActions(el);
+  bindMergeActions(el);
+  el.querySelectorAll('[data-unmerge]').forEach(function(b){
+    b.addEventListener('click',function(){
+      if(!confirm('أفكّ آخر دمج لهذا الشيء؟ معلوماتك تبقى كلها.'))return;
+      C.undoMerge(state,b.dataset.unmerge);save();
+      toast('فككت الدمج، ولم يُحذف شيء.');render();});});
   bindExperimentOutcomes(el);
   function doImport(obj,errMsg){
     if(!obj){toast(errMsg);return;}
