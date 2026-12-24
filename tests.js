@@ -387,6 +387,103 @@ ok(appSrc.includes('يبدو أن هذين عن الشيء نفسه')
   && appSrc.includes('data-merge-yes') && appSrc.includes('data-merge-no'),
   'ER10 merge proposal UI with confirm/reject inside existing sections');
 
+
+// ---- Context Engine v12: right memory for one decision ----
+const sctx = C.normalizeState(C.emptyState());
+C.addEvidence(sctx,{type:'personal',body:'راتبي 3000 درهم في الشهر',domain:'money'});
+C.addEvidence(sctx,{type:'goal',body:'هدفي ادخار مبلغ للطوارئ',domain:'goals',tags:['goal']});
+C.addEvidence(sctx,{type:'decision',body:'عندي دين 1000 درهم يستحق آخر الشهر',domain:'money',tags:['debt']});
+C.addEvidence(sctx,{type:'personal',body:'الوقت ضيق والمال محدود هذا الشهر',domain:'money',tags:['constraint']});
+C.addEvidence(sctx,{type:'event',body:'نومي متقطع منذ أسبوع',domain:'health'});
+const ctxMoney = C.buildContext(sctx,{topic:'money',text:'هل أشتري هاتفاً جديداً الآن؟'});
+const ctxGroups = {}; ctxMoney.groups.forEach(g => ctxGroups[g.key] = g.items);
+ok(ctxMoney.query.topic === 'money' && ctxGroups.resources
+  && ctxGroups.goals && ctxGroups.commitments && ctxGroups.constraints
+  && ctxGroups.resources.some(i => i.body.includes('راتبي'))
+  && ctxGroups.goals.some(i => i.body.includes('ادخار'))
+  && ctxGroups.commitments.some(i => i.body.includes('دين'))
+  && ctxGroups.constraints.some(i => i.body.includes('محدود')),
+  'CTX1 financial decision extracts resources/goals/commitments/constraints');
+ok(!JSON.stringify(ctxMoney.groups).includes('نومي متقطع')
+  && ctxMoney.excluded.unrelated >= 1,
+  'CTX1 unrelated health information is not dragged in, exclusion counted');
+ok(ctxMoney.groups.every(g => g.items.every(i =>
+    i.source && i.recordedAt && i.epistemic && i.reasons.length)),
+  'CTX6 every context item carries source, date, class and inclusion reason');
+ok(ctxMoney.gaps.some(g => g.facet === 'time')
+  && ctxMoney.gaps.every(g => g.epistemic === 'UNKNOWN' && g.question),
+  'CTX5 missing facet is an explicit gap question, never a fact');
+// unified entity gathers mentions said differently
+const sent2 = C.normalizeState(C.emptyState());
+['أريد تعلم الإنجليزية','بدأت دراسة اللغة الإنجليزية',
+ 'أحتاج إلى تحسين مستواي في English'].forEach(b =>
+  C.addEvidence(sent2,{type:'goal',body:b,domain:'learning'}));
+let p2 = C.mergeProposals(sent2);
+C.confirmMerge(sent2, p2[0].aKey, p2[0].bKey);
+p2 = C.mergeProposals(sent2);
+if (p2.length) C.confirmMerge(sent2, p2[0].aKey, p2[0].bKey);
+const ctxEng = C.buildContext(sent2,{text:'قراري عن English هذا العام'});
+const engItems = ctxEng.groups.flatMap(g => g.items)
+  .filter(i => i.kind === 'evidence');
+ok(ctxEng.entities.length === 1 && ctxEng.entities[0].name === 'الإنجليزية'
+  && engItems.length === 3
+  && engItems.every(i => i.reasons.some(r => r.includes('وحّدته'))),
+  'CTX2 unified entity gathers its mentions under any alias');
+// expired + invalidated never valid context; contradicted shown as conflict
+const sval = C.normalizeState(C.emptyState());
+const evOld = C.addEvidence(sval,{type:'personal',
+  body:'عندي عرض شراء هاتف بسعر قديم',domain:'money',
+  validUntil:'2020-01-01'});
+const evA = C.addEvidence(sval,{type:'goal',body:'هدفي شراء هاتف للعمل',domain:'money',tags:['goal']});
+const evB = C.addEvidence(sval,{type:'event',body:'هاتفي الحالي يعمل جيداً ولا أحتاج جديداً',domain:'money'});
+const infCtx = C.createInference(sval,{title:'شراء هاتف الآن',
+  idea:'اشترِ هاتفاً الآن',evidenceIds:[evA.id]});
+C.addCounterEvidence(sval, infCtx.id, evB.id);
+const evC = C.addEvidence(sval,{type:'goal',body:'هدف مؤقت سيحذف',domain:'money',tags:['goal']});
+const infDead = C.createInference(sval,{title:'استنتاج سيموت',
+  idea:'فكرة بلا دليل حي',evidenceIds:[evC.id]});
+C.deleteEvidence(sval, evC.id);
+const ctxVal = C.buildContext(sval,{topic:'money',text:'هل أشتري هاتفاً؟'});
+const ctxValJson = JSON.stringify(ctxVal.groups);
+ok(infDead.status === 'INVALIDATED'
+  && !ctxValJson.includes('عرض شراء هاتف بسعر قديم')
+  && !ctxValJson.includes('استنتاج سيموت')
+  && ctxVal.excluded.expired >= 1 && ctxVal.excluded.invalidated >= 1,
+  'CTX3 expired info and INVALIDATED inference excluded, counted honestly');
+const contraItem = ctxVal.groups.flatMap(g => g.items)
+  .find(i => i.id === infCtx.id);
+ok(infCtx.status === 'CONTRADICTED' && contraItem
+  && contraItem.status === 'CONTRADICTED'
+  && contraItem.supportLabel === 'توجد أدلة متعارضة'
+  && ctxValJson.includes('هاتفي الحالي يعمل جيداً'),
+  'CTX4 contradicted inference appears with its conflict and opposing evidence');
+// empty memory: honest insufficiency, gaps only
+const ctxEmpty = C.buildContext(C.normalizeState(C.emptyState()),
+  {topic:'money',text:'هل أشتري؟'});
+ok(ctxEmpty.sufficient === false && ctxEmpty.total === 0
+  && ctxEmpty.gaps.length >= 4 && ctxEmpty.note.includes('لن أخترع'),
+  'CTX5 empty memory says what is missing and invents nothing');
+// topic detection from free text, declared words only
+ok(C.contextTopicOf('هل أترك وظيفتي؟') === 'work'
+  && C.contextTopicOf('أريد تعلم لغة جديدة') === 'learning',
+  'CTX7 decision topic detected from declared keywords');
+// context export for deep session carries only the package
+const ctxExp = C.contextExport(sctx,{topic:'money',text:'هل أشتري هاتفاً؟'});
+ok(ctxExp.kind === 'plis-context-session' && ctxExp.context.total > 0
+  && ctxExp.instructions.includes('لا تخترع حقائق عني'),
+  'CTX8 context export package for Muse bridge, user-sent only');
+// v11 backup (entities present, no context fields) imports losslessly
+const v11state = JSON.parse(JSON.stringify(sent2));
+const restoredV11 = C.normalizeState(Object.assign(C.emptyState(), v11state));
+ok(restoredV11.evidence.length === 3 && restoredV11.entities.length === 1
+  && C.buildContext(restoredV11,{text:'English'}).total >= 3,
+  'CTX9 v11 backup imports with zero loss, context works on it');
+// UI: decision entry inside existing sections, no new section
+ok(appSrc.includes('عندي قرار') && appSrc.includes('buildContext')
+  && appSrc.includes('data-ctx-topic'),
+  'CTX10 decision-context UI inside existing sections');
+
+
 // Backup round-trip (plain JSON state)
 const restored = JSON.parse(JSON.stringify({ kind: 'plis-backup', state: s3 }));
 ok(restored.state.evidence.length === s3.evidence.length && restored.state.nodes.length === s3.nodes.length,

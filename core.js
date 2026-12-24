@@ -3,7 +3,7 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v11'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v12'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
@@ -967,6 +967,350 @@
     return pos;
   }
 
+
+  /* ---- Context Engine v12: the right memory for one decision ----
+     Deterministic, explainable retrieval only. Given a decision
+     (free text and/or a declared topic) it gathers what is related
+     — by unified entity, valid relation, domain, declared tag or
+     declared keyword — grouped by role, each item with source,
+     dates, epistemic class and the reason it was included.
+     Expired information and INVALIDATED inferences are never
+     presented as valid context; CONTRADICTED ones appear with
+     their conflict. Gaps become questions, never inventions.
+     Internal ordering score is never displayed as a probability. */
+  var CONTEXT_TOPICS={
+    money:{label:'قرار مالي',domains:['money','goals','time','environment'],
+      tags:['goal','constraint','resource','resource-unused','skill','debt','commitment'],
+      words:'مال مالي راتب دين قرض شراء ثمن سعر مصروف ادخار توفير دخل ميزانية فلوس درهم دفع بيع مشروع'.split(' ')},
+    work:{label:'قرار عمل',domains:['work','money','time','goals','opportunities'],
+      tags:['goal','skill','resource','constraint','opportunity','commitment'],
+      words:'عمل عملي وظيفة وظيفتي شغل شغلي مدير زميل مهنة ترقية استقالة مقابلة حرفة'.split(' ')},
+    learning:{label:'قرار تعلم',domains:['learning','time','goals','work'],
+      tags:['goal','skill','constraint','resource'],
+      words:'تعلم دراسة لغة دورة مهارة قراءة كتاب تدريب شهادة'.split(' ')},
+    health:{label:'قرار صحة',domains:['health','time','environment'],
+      tags:['constraint','problem','behaviour-gap'],
+      words:'صحة نوم طبيب رياضة أكل تعب طاقة علاج وزن'.split(' ')},
+    relationships:{label:'قرار علاقات',domains:['relationships','time','thinking'],
+      tags:['goal','constraint','problem'],
+      words:'صديق عائلة أهل علاقة زواج شريك أخ أخت أم أب'.split(' ')},
+    general:{label:'قرار عام',domains:[],tags:[],words:[]}};
+  var CONTEXT_GROUPS=[
+    ['resources','مواردك'],['goals','أهدافك'],
+    ['commitments','التزاماتك وقراراتك'],['time','وقتك'],
+    ['constraints','قيودك'],['people','الأشخاص'],
+    ['experiments','تجارب سابقة'],['hypotheses','فرضيات واستنتاجات'],
+    ['unknowns','مجهولات تنتظر جوابك']];
+  /* Facets a decision of this topic usually needs; a missing facet
+     is an explicit gap turned into a question, not filled in. */
+  var CONTEXT_FACETS={
+    money:[['resources','ما دخلك أو مواردك المتاحة فعلاً لهذا القرار؟'],
+      ['commitments','ما التزاماتك أو ديونك القائمة ومواعيدها؟'],
+      ['goals','ما الهدف الذي يخدمه هذا القرار؟'],
+      ['time','ما الأجل الذي يجب أن يُحسم فيه؟'],
+      ['constraints','ما القيد الأكبر: مبلغ، وقت، أم شيء آخر؟']],
+    work:[['resources','ما مهاراتك أو مواردك التي تخدم هذا القرار؟'],
+      ['goals','ما هدفك المهني من هذا القرار؟'],
+      ['constraints','ما القيد الأكبر في عملك الآن؟'],
+      ['time','كم وقتاً عندك فعلاً لهذا؟']],
+    learning:[['goals','ما هدفك من هذا التعلم تحديداً؟'],
+      ['time','كم وقتاً تستطيع حمايته أسبوعياً؟'],
+      ['resources','ما الذي تعرفه أصلاً وتبني عليه؟'],
+      ['constraints','ما الذي يعيق تعلمك عادة؟']],
+    health:[['constraints','ما الذي يقيّد صحتك أو طاقتك الآن؟'],
+      ['time','كيف يبدو نومك ووقتك فعلاً؟'],
+      ['goals','ما التحسن الصحي الذي تريده أولاً؟']],
+    relationships:[['people','من الشخص المعني وما علاقتك به الآن؟'],
+      ['goals','ما الذي تريده من هذه العلاقة؟'],
+      ['constraints','ما القيد أو الخلاف القائم؟']],
+    general:[['goals','ما الهدف الذي يخدمه هذا القرار؟'],
+      ['constraints','ما القيد الأكبر أمامك؟'],
+      ['time','ما الأجل الذي يجب أن يُحسم فيه؟']]};
+  function contextTopicOf(text,topic){
+    if(topic&&CONTEXT_TOPICS[topic])return topic;
+    /* declared words matched on normalized text (some, like تعلم,
+       are stopwords for entity keywords but signal a topic) */
+    var norm=' '+normalizeText(text||'')+' ',best='general',bestHits=0;
+    Object.keys(CONTEXT_TOPICS).forEach(function(t){
+      if(t==='general')return;
+      var hits=CONTEXT_TOPICS[t].words.filter(function(w){
+        return norm.indexOf(normalizeText(w))>=0;}).length;
+      if(hits>bestHits){bestHits=hits;best=t;}
+    });
+    return best;
+  }
+  function contextGroupOf(e){
+    var tags=e.tags||[];
+    if(e.type==='goal'||tags.indexOf('goal')>=0)return 'goals';
+    if(e.type==='decision'||tags.indexOf('commitment')>=0
+      ||tags.indexOf('debt')>=0)return 'commitments';
+    if(tags.indexOf('constraint')>=0||tags.indexOf('problem')>=0
+      ||tags.indexOf('behaviour-gap')>=0)return 'constraints';
+    if(e.type==='experiment'||tags.indexOf('experiment-result')>=0
+      ||tags.indexOf('lesson')>=0)return 'experiments';
+    if(e.domain==='time')return 'time';
+    if(e.domain==='relationships')return 'people';
+    if(e.domain==='goals')return 'goals';
+    if(e.domain==='environment')return 'constraints';
+    return 'resources';
+  }
+  function buildContext(state,query,nowIso){
+    query=query||{};
+    var text=String(query.text||'').trim();
+    var topic=contextTopicOf(text,query.topic);
+    var spec=CONTEXT_TOPICS[topic];
+    var now=nowIso?new Date(nowIso).getTime():Date.now();
+    var qkw=keywordsOf(text);
+    /* unified entities named in the question, by any alias */
+    var matchedEntities=activeEntities(state).filter(function(ent){
+      var ek=entityKeywords(ent);
+      return qkw.some(function(k){return ek.indexOf(k)>=0;});});
+    var matchedEntityIds={};
+    matchedEntities.forEach(function(ent){matchedEntityIds[ent.id]=1;});
+    var excluded={deleted:0,expired:0,invalidated:0,duplicate:0,unrelated:0};
+    var items={},seenBody={};
+    function addItem(item,score,reason){
+      var key=item.kind+':'+item.id;
+      if(items[key]){
+        if(items[key].reasons.indexOf(reason)<0)items[key].reasons.push(reason);
+        items[key]._score=Math.max(items[key]._score,score);
+        return;
+      }
+      item.reasons=[reason];item._score=score;items[key]=item;
+    }
+    function evidenceItem(e,group){
+      return {kind:'evidence',id:e.id,group:group||contextGroupOf(e),
+        title:e.title||'',body:e.body||'',type:e.type||'personal',
+        epistemic:classifyEvidence(e),source:e.source||'user',
+        recordedAt:e.recordedAt||e.date||null,occurredAt:e.occurredAt||null,
+        validUntil:e.validUntil||null,
+        domain:e.domain||null,domainLabel:DOMAIN_AR[e.domain]||null,
+        status:e.status||'active',
+        entities:(e.entityIds||[]).map(function(id){
+          var ent=entityById(state,id);
+          return ent&&ent.status!=='merged'?ent.name:null;}).filter(Boolean)};
+    }
+    /* pass 1: direct relevance */
+    var relevantEv={};
+    (state.evidence||[]).forEach(function(e){
+      if(e.status==='deleted'){excluded.deleted++;return;}
+      var isPendingQ=e.tags&&e.tags.indexOf('imported-question')>=0
+        &&e.status!=='answered';
+      if(e.validUntil&&new Date(e.validUntil).getTime()<now){
+        excluded.expired++;return;}
+      var reasons=[],score=0;
+      var ekw=keywordsOf((e.title||'')+' '+(e.body||''));
+      var shared=qkw.filter(function(k){return ekw.indexOf(k)>=0;});
+      if(shared.length){score+=shared.length*3;
+        reasons.push('كلمات من سؤالك: '+shared.map(function(k){
+          return SYNONYM_DISPLAY[k]||k;}).join('، '));}
+      var entHit=(e.entityIds||[]).filter(function(id){
+        return matchedEntityIds[id];});
+      if(entHit.length){score+=5;
+        reasons.push('عن «'+entityById(state,entHit[0]).name
+          +'» الذي وحّدته بنفسك');}
+      if(spec.domains.indexOf(e.domain)>=0){score+=2;
+        reasons.push('من مجال '+(DOMAIN_AR[e.domain]||e.domain)
+          +' المرتبط بـ'+spec.label);}
+      var tagHit=(e.tags||[]).filter(function(t){
+        return spec.tags.indexOf(t)>=0;});
+      if(tagHit.length){score+=2;
+        reasons.push('موسوم بما يرتبط بهذا النوع من القرارات');}
+      if(isPendingQ){
+        if(reasons.length){score+=1;
+          addItem(evidenceItem(e,'unknowns'),score,
+            'سؤال مفتوح مرتبط، ينتظر جوابك');
+          relevantEv[e.id]=1;}
+        else excluded.unrelated++;
+        return;
+      }
+      if(!reasons.length){excluded.unrelated++;return;}
+      var bodyKey=normalizeText(e.body||'');
+      if(bodyKey&&seenBody[bodyKey]){excluded.duplicate++;return;}
+      if(bodyKey)seenBody[bodyKey]=e.id;
+      relevantEv[e.id]=1;
+      reasons.forEach(function(r){addItem(evidenceItem(e),score,r);});
+    });
+    /* pass 2: one relation hop from relevant evidence, valid links
+       only; chronology is never treated as causation */
+    var nodeEv={};
+    (state.nodes||[]).forEach(function(n){
+      if(n.evidenceId)nodeEv[n.id]=n.evidenceId;});
+    var relNodes={};
+    Object.keys(relevantEv).forEach(function(eid){
+      (state.nodes||[]).forEach(function(n){
+        if(n.evidenceId===eid)relNodes[n.id]=1;});});
+    (state.links||[]).forEach(function(l){
+      if(l.status==='invalidated')return;
+      var otherId=null;
+      if(relNodes[l.from])otherId=l.to;
+      else if(relNodes[l.to])otherId=l.from;
+      if(!otherId)return;
+      var other=(state.nodes||[]).filter(function(n){
+        return n.id===otherId;})[0];
+      if(!other||other.type==='domain'||other.status==='invalidated')return;
+      var eid=other.evidenceId||nodeEv[otherId];
+      var e=eid?liveEvidence(state,eid):null;
+      if(e&&!relevantEv[e.id]
+        &&!(e.validUntil&&new Date(e.validUntil).getTime()<now)){
+        relevantEv[e.id]=1;
+        addItem(evidenceItem(e),1,
+          'مرتبط بعلاقة «'+(l.kind||'يرتبط بـ')+'» مع معلومة في سياقك');
+      }else if(other.type==='person'){
+        addItem({kind:'person',id:other.id,group:'people',
+          title:other.label,body:other.label,type:'person',
+          epistemic:'FACT',source:other.source||'user',
+          recordedAt:other.recordedAt||other.date||null,occurredAt:null,
+          validUntil:null,domain:other.domain||null,
+          domainLabel:DOMAIN_AR[other.domain]||null,status:'active',
+          entities:[]},1,'شخص مرتبط بعلاقة مع معلومة في سياقك');
+      }
+    });
+    /* people entities named in the question */
+    matchedEntities.forEach(function(ent){
+      if(ent.type!=='person')return;
+      addItem({kind:'entity',id:ent.id,group:'people',title:ent.name,
+        body:ent.name+(ent.aliases&&ent.aliases.length
+          ?' — قلته أيضاً: '+ent.aliases.join('؛ '):''),
+        type:'person',epistemic:'FACT',source:'user',
+        recordedAt:ent.createdAt||null,occurredAt:null,validUntil:null,
+        domain:null,domainLabel:null,status:'active',entities:[ent.name]},
+        5,'شخص وحّدته بنفسك وذكرته في سؤالك');
+    });
+    /* experiments: past outcomes are context, never predictions */
+    (state.experiments||[]).forEach(function(x){
+      var xkw=keywordsOf((x.title||'')+' '+(x.hypothesis||''));
+      var shared=qkw.filter(function(k){return xkw.indexOf(k)>=0;});
+      var linked=x.discoveryId&&allInferences(state).some(function(inf){
+        return inf.id===x.discoveryId&&inferenceRefs(inf).some(function(r){
+          return relevantEv[r.evidenceId];});});
+      if(!shared.length&&!linked&&topic==='general')return;
+      if(!shared.length&&!linked
+        &&spec.domains.indexOf('opportunities')<0
+        &&topic!=='money'&&topic!=='work')return;
+      addItem({kind:'experiment',id:x.id,group:'experiments',
+        title:x.title||'',type:'experiment',epistemic:'FACT',
+        body:(x.status==='done'
+          ?'نتيجتها: '+(x.actual||x.outcomeLabel||'مسجلة')
+            +(x.lesson?' · الدرس: '+x.lesson:'')
+          :'جارية'+(x.hypothesis?' · فرضيتها: '+x.hypothesis:'')),
+        source:'user',recordedAt:x.date||null,occurredAt:null,
+        validUntil:null,domain:null,domainLabel:null,
+        status:x.status||'running',supportLabel:x.outcomeLabel||null,
+        entities:[]},shared.length?4:2,
+        shared.length?'تجربة عن كلمات من سؤالك'
+          :'تجربة سابقة مرتبطة بهذا النوع من القرارات');
+    });
+    /* hypotheses + inferences: status respected, conflict shown */
+    Object.keys(state.hypotheses||{}).forEach(function(id){
+      var h=state.hypotheses[id];
+      if(!h.text)return;
+      var hkw=keywordsOf(h.text);
+      var shared=qkw.filter(function(k){return hkw.indexOf(k)>=0;});
+      var evHit=(h.evidence||[]).some(function(eid){
+        return relevantEv[eid];});
+      if(!shared.length&&!evHit)return;
+      if(h.inferenceStatus==='INVALIDATED'){excluded.invalidated++;return;}
+      addItem({kind:'hypothesis',id:h.id,group:'hypotheses',
+        title:h.text,body:h.text,type:'hypothesis',epistemic:'HYPOTHESIS',
+        source:h.source||'system',recordedAt:h.createdAt||h.date||null,
+        occurredAt:null,validUntil:null,domain:null,domainLabel:null,
+        status:h.inferenceStatus||'NEEDS_REVIEW',
+        supportLabel:h.supportLabel||'يحتاج إلى تحقق',entities:[]},
+        3,evHit?'فرضية تعتمد على معلومة في سياقك'
+          :'فرضية عن كلمات من سؤالك');
+    });
+    allInferences(state).forEach(function(inf){
+      var refs=inferenceRefs(inf);
+      var supHit=refs.some(function(r){
+        return r.relation!=='opposes'&&relevantEv[r.evidenceId];});
+      var oppHit=refs.some(function(r){
+        return r.relation==='opposes'&&relevantEv[r.evidenceId];});
+      var ikw=keywordsOf((inf.title||'')+' '+(inf.idea||''));
+      var shared=qkw.filter(function(k){return ikw.indexOf(k)>=0;});
+      if(inf.status==='INVALIDATED'){
+        var refDomainHit=refs.some(function(r){
+          var e=evidenceById(state,r.evidenceId);
+          return e&&spec.domains.indexOf(e.domain)>=0;});
+        if(supHit||oppHit||shared.length||refDomainHit)
+          excluded.invalidated++;
+        return;}
+      if(!supHit&&!oppHit&&!shared.length)return;
+      addItem({kind:'inference',id:inf.id,group:'hypotheses',
+        title:inf.title||'',body:inf.idea||'',type:'inference',
+        epistemic:'INFERENCE',source:inf.source||'system',
+        recordedAt:inf.createdAt||inf.date||null,occurredAt:null,
+        validUntil:null,domain:null,domainLabel:null,
+        status:inf.status||'NEEDS_REVIEW',
+        supportLabel:inf.supportLabel
+          ||supportLabel(inf.supportCount,inf.opposeCount,inf.status),
+        entities:[]},3,
+        inf.status==='CONTRADICTED'
+          ?'استنتاج متعارض مع أدلته — يظهر مع تعارضه لا كحقيقة'
+          :(supHit?'استنتاج يعتمد على معلومة في سياقك'
+            :'استنتاج عن كلمات من سؤالك'));
+      /* opposing evidence of a contradicted inference joins the
+         context explicitly, labelled as opposing */
+      if(inf.status==='CONTRADICTED'){
+        refs.filter(function(r){return r.relation==='opposes';})
+          .forEach(function(r){
+            var e=liveEvidence(state,r.evidenceId);
+            if(e&&!(e.validUntil
+              &&new Date(e.validUntil).getTime()<now))
+              addItem(evidenceItem(e),3,
+                'دليل يعارض استنتاجاً في سياقك');
+          });
+      }
+    });
+    /* group, order deterministically: reason strength, then recency */
+    var groups=CONTEXT_GROUPS.map(function(g){
+      var list=Object.keys(items).map(function(k){return items[k];})
+        .filter(function(it){return it.group===g[0];})
+        .sort(function(a,b){
+          if(b._score!==a._score)return b._score-a._score;
+          return String(b.recordedAt||'').localeCompare(
+            String(a.recordedAt||''));})
+        .slice(0,8)
+        .map(function(it){var c={};Object.keys(it).forEach(function(k){
+          if(k!=='_score')c[k]=it[k];});return c;});
+      return {key:g[0],label:g[1],items:list};
+    }).filter(function(g){return g.items.length;});
+    var present={};
+    groups.forEach(function(g){present[g.key]=g.items.length;});
+    var gaps=(CONTEXT_FACETS[topic]||CONTEXT_FACETS.general)
+      .filter(function(f){return !present[f[0]];})
+      .map(function(f){return {facet:f[0],question:f[1],
+        epistemic:'UNKNOWN'};});
+    var total=groups.reduce(function(s,g){return s+g.items.length;},0);
+    return {kind:'plis-context',version:1,
+      generatedAt:new Date(now).toISOString(),
+      query:{text:text,topic:topic,topicLabel:spec.label},
+      entities:matchedEntities.map(function(ent){
+        return {id:ent.id,name:ent.name,aliases:ent.aliases||[],
+          type:ent.type};}),
+      groups:groups,gaps:gaps,excluded:excluded,total:total,
+      sufficient:total>0,
+      note:total?'جمعت ما يرتبط بقرارك فقط، كل عنصر بمصدره وسبب إدراجه.'
+        :'لا سياق كافياً عندي لهذا القرار بعد. أجب عن الفجوات أسفله وسأبني عليها، ولن أخترع شيئاً.'};
+  }
+  /* Context package for a deep session: only what the user chooses
+     to copy/send. Same bridge shape family as exportPackage. */
+  function contextExport(state,query,nowIso){
+    var ctx=buildContext(state,query,nowIso);
+    return {kind:'plis-context-session',version:1,
+      exportedAt:new Date().toISOString(),
+      instructions:'هذا سياق قرار واحد من ذاكرتي، جمعته أنا وأرسلته بنفسي. '
+        +'حلّل القرار في ضوء هذه العناصر فقط، بمصادرها وتصنيفها '
+        +'(حقيقة/استنتاج/فرضية/مجهول)، وانتبه للمتعارض منها وللفجوات. '
+        +'لا تخترع حقائق عني. أعد JSON فقط بالشكل: '
+        +'{"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"",'
+        +'"alternatives":[],"unknowns":[]}],"questions":[{"text":"","domain":"goals",'
+        +'"options":["",""]}],"hypotheses":[{"text":"","confidence":0.5}]}. '
+        +'سألصق ردك كما هو في التطبيق.',
+      context:ctx};
+  }
+
+
   var api={APP_VERSION:APP_VERSION,DOMAINS:DOMAINS,DOMAIN_AR:DOMAIN_AR,emptyState:emptyState,coverage:coverage,
     parseImportText:parseImportText,experimentDays:experimentDays,experimentDue:experimentDue,
     scoreQuestion:scoreQuestion,selectNextQuestion:selectNextQuestion,rankedQuestions:rankedQuestions,
@@ -985,7 +1329,9 @@
     entityMentions:entityMentions,mergeProposals:mergeProposals,
     confirmMerge:confirmMerge,rejectMerge:rejectMerge,undoMerge:undoMerge,
     syncEntities:syncEntities,entitiesForEvidence:entitiesForEvidence,
-    activeEntities:activeEntities,entityById:entityById};
+    activeEntities:activeEntities,entityById:entityById,
+    CONTEXT_TOPICS:CONTEXT_TOPICS,contextTopicOf:contextTopicOf,
+    buildContext:buildContext,contextExport:contextExport};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.PLISCore=api;
 })(typeof window!=='undefined'?window:globalThis);

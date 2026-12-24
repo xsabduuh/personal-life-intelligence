@@ -1,4 +1,4 @@
-/* Personal Life Intelligence System v11 — Dark Premium، هاتف أولاً، محرك عميق.
+/* Personal Life Intelligence System v12 — Dark Premium، هاتف أولاً، محرك عميق.
    خطوتك الآن: بطاقة واحدة. الاكتشاف بثلاثة أسطر، والدليل خلف زر.
    البيانات كما هي في v1: نفس IndexedDB ونفس شكل الحالة. */
 (function(){
@@ -342,6 +342,110 @@ function bindMergeActions(root){
       C.rejectMerge(state,p.aKey,p.bKey);save();
       toast('حسناً، لن أقترح هذا الزوج مجدداً.');render();});});
 }
+
+/* ---------- محرك السياق: عندي قرار ---------- */
+var ctxTopic='money', ctxText='', ctxResult=null;
+var CTX_TOPICS=[['money','مالي'],['work','عمل'],['learning','تعلم'],
+  ['health','صحة'],['relationships','علاقات'],['general','عام']];
+var CTX_DOMAIN={money:'money',work:'work',learning:'learning',
+  health:'health',relationships:'relationships',general:'thinking'};
+function contextHTML(){
+  var h='<div class="card"><div class="step-label">عندي قرار</div>'
+    +'<p class="step-title">ما القرار الذي تفكر فيه؟</p>'
+    +'<p class="muted">سأجمع من ذاكرتك ما يرتبط بهذا القرار فقط: '
+    +'مواردك وأهدافك والتزاماتك ووقتك وقيودك، كل عنصر بمصدره وسبب إدراجه. '
+    +'وما لا أعرفه سأقوله لك كسؤال، لا أخترعه.</p>'
+    +'<div class="chips">'+CTX_TOPICS.map(function(t){
+      return '<button class="chip'+(ctxTopic===t[0]?' active':'')
+        +'" data-ctx-topic="'+t[0]+'">'+t[1]+'</button>';}).join('')+'</div>'
+    +'<textarea id="ctx-text" placeholder="اكتب قرارك بكلماتك…">'
+    +esc(ctxText)+'</textarea>'
+    +'<button class="btn" id="ctx-build">اجمع ما يرتبط بهذا القرار</button>'
+    +'<button class="btn ghost" id="ctx-back">رجوع</button></div>';
+  if(!ctxResult)return h;
+  var r=ctxResult;
+  h+='<div class="card"><div class="step-label">سياق قرارك · '
+    +esc(r.query.topicLabel)+'</div>'
+    +'<p>'+esc(r.note)+'</p>'
+    +(r.entities.length?'<p class="muted">عن: '
+      +esc(r.entities.map(function(e){return e.name;}).join('، '))+'</p>':'')
+    +'</div>';
+  r.groups.forEach(function(g){
+    h+='<div class="sec-label">'+esc(g.label)+'</div>';
+    g.items.forEach(function(it){
+      var meta=[C.EPISTEMIC_AR[it.epistemic]||'',
+        it.source==='imported'?'جاء من جلسة عميقة':'قلته أنت',
+        it.recordedAt?fmtDate(it.recordedAt):'',
+        it.supportLabel||'',
+        it.status==='CONTRADICTED'?'متعارض مع أدلته':'',
+        it.status==='NEEDS_REVIEW'?'يحتاج إلى تحقق':'']
+        .filter(Boolean).join(' · ');
+      var inner='<span class="grow"><span class="t">'+esc(it.title)+'</span><br>'
+        +'<span class="b" style="white-space:normal">'+esc(it.body)+'</span><br>'
+        +'<span class="b">'+esc(meta)+'</span><br>'
+        +'<span class="b">لماذا هنا؟ '+esc(it.reasons.join('؛ '))+'</span></span>';
+      if(it.kind==='evidence')
+        h+='<button class="list-item" data-ctx-ev="'+esc(it.id)+'">'+inner
+          +'<span class="chev">'+ICON.chev+'</span></button>';
+      else
+        h+='<div class="list-item" style="cursor:default">'+inner+'</div>';
+    });
+  });
+  if(r.gaps.length){
+    h+='<div class="sec-label">ما لا أعرفه بعد عن هذا القرار</div>';
+    r.gaps.forEach(function(gap,i){
+      h+='<div class="card"><p class="b">'+esc(gap.question)+'</p>'
+        +'<textarea id="ctx-gap-'+i+'" placeholder="جوابك بكلماتك…"></textarea>'
+        +'<button class="btn ghost" data-ctx-gap="'+i+'">احفظ جوابي</button></div>';
+    });
+  }
+  var ex=r.excluded,exParts=[];
+  if(ex.unrelated)exParts.push(ex.unrelated+' معلومة لا ترتبط بهذا القرار');
+  if(ex.expired)exParts.push(ex.expired+' انتهت صلاحيتها');
+  if(ex.invalidated)exParts.push(ex.invalidated+' استنتاج بلا دليل حي');
+  if(ex.duplicate)exParts.push(ex.duplicate+' مكررة لا تضيف دليلاً');
+  if(exParts.length)
+    h+='<p class="muted">استبعدت: '+esc(exParts.join('، '))+'.</p>';
+  h+='<div class="card"><p class="muted">تريد نظرة أعمق في هذا القرار؟ '
+    +'انسخ حزمة السياق والصقها عند Muse. بياناتك لا تخرج إلا بفعلك.</p>'
+    +'<button class="btn" id="ctx-copy">انسخ حزمة السياق لـ Muse</button></div>';
+  return h;
+}
+function bindContext(el){
+  el.querySelectorAll('[data-ctx-topic]').forEach(function(b){
+    b.addEventListener('click',function(){
+      ctxTopic=b.dataset.ctxTopic;render();});});
+  var back=$('#ctx-back');
+  if(back)back.addEventListener('click',function(){
+    homeMode=null;ctxResult=null;render();window.scrollTo(0,0);});
+  var build=$('#ctx-build');
+  if(build)build.addEventListener('click',function(){
+    ctxText=$('#ctx-text').value.trim();
+    ctxResult=C.buildContext(state,{text:ctxText,topic:ctxTopic});
+    render();});
+  el.querySelectorAll('[data-ctx-ev]').forEach(function(b){
+    b.addEventListener('click',function(){
+      memDetail=b.dataset.ctxEv;show('memory');});});
+  el.querySelectorAll('[data-ctx-gap]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var i=Number(b.dataset.ctxGap);
+      var gap=ctxResult&&ctxResult.gaps[i];if(!gap)return;
+      var txt=$('#ctx-gap-'+i).value.trim();
+      if(!txt){toast('اكتب جوابك أولاً');return;}
+      C.addEvidence(state,{type:'personal',title:gap.question,body:txt,
+        source:'user',epistemic:'FACT',
+        domain:CTX_DOMAIN[ctxTopic]||'thinking',
+        tags:['context-gap',gap.facet]});
+      save();toast('حفظته. صار جزءاً من سياق قرارك.');
+      ctxResult=C.buildContext(state,{text:ctxText,topic:ctxTopic});
+      render();});});
+  var copy=$('#ctx-copy');
+  if(copy)copy.addEventListener('click',function(){
+    copyText(JSON.stringify(
+      C.contextExport(state,{text:ctxText,topic:ctxTopic}),null,2),
+      'نسخت حزمة السياق. الصقها الآن عند Muse.');});
+}
+
 function renderNow(){
   var el=$('#sec-now');
   var answered=Object.keys(state.answers).length;
@@ -358,6 +462,16 @@ function renderNow(){
   var openQuestions=impq.length+(QUESTIONS.length-answered);
   var h=screenHead('Personal Life Intelligence System','نظرة على حياتك',
     'ما يستحق انتباهك الآن',true);
+
+  if(homeMode==='context'){
+    el.innerHTML=h+contextHTML();
+    bindContext(el);
+    var gs=$('#go-settings');
+    if(gs)gs.addEventListener('click',function(){show('memory');
+      var t=document.getElementById('tools');
+      if(t)t.scrollIntoView({behavior:'smooth'});});
+    return;
+  }
 
   var heroShown=false;
   if(homeMode==='impq'&&impq.length){
@@ -421,6 +535,7 @@ function renderNow(){
         ?'<button class="link-btn" id="home-fu">سؤال أعمق</button>':'')
       +(sel&&homeMode!=='question'&&answered>0?'<button class="link-btn" id="home-q">سؤال جديد</button>':'')
       +'<button class="link-btn" id="home-cap">اكتب شيئاً حدث</button>'
+      +'<button class="link-btn" id="home-ctx">عندي قرار</button>'
       +'<button class="link-btn" id="home-disc">اكتشافاتي</button>'
       +'</div>';
   }
@@ -477,6 +592,7 @@ function renderNow(){
   bind('#home-fu',function(){followupDismissed=false;homeMode='followup';render();});
   bind('#home-q',function(){homeMode='question';render();});
   bind('#home-cap',function(){homeMode='capture';render();});
+  bind('#home-ctx',function(){homeMode='context';render();window.scrollTo(0,0);});
   bind('#home-disc',function(){show('discoveries');});
   bind('#go-disc',function(){show('discoveries');});
   bind('#go-exp',function(){show('discoveries');});
