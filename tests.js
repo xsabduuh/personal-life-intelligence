@@ -72,7 +72,7 @@ const good = { discoveries: [{ title: 'ربط', idea: 'فكرة', experiment: '�
   questions: [{ text: 'سؤال؟', domain: 'goals' }], hypotheses: [{ text: 'فرضية', confidence: 0.6 }] };
 ok(C.validateImport(good).ok, 'valid import accepted');
 const added = C.applyImport(s3, good);
-ok(added.discoveries === 1 && s3.imported[0].source === 'imported' && s3.imported[0].status === 'unverified',
+ok(added.discoveries === 1 && s3.imported[0].source === 'imported' && s3.imported[0].status === 'NEEDS_REVIEW' && s3.imported[0].epistemic === 'INFERENCE',
   'imported discovery marked imported/unverified, never user fact');
 ok(s3.evidence[s3.evidence.length - 1].source === 'imported', 'imported question marked imported');
 
@@ -190,6 +190,129 @@ ok(C.pendingFollowup(sf2) && C.pendingFollowup(sf2).id === 'ev-m',
 C.skipFollowup(sf2, 'ev-m');
 ok(C.pendingFollowup(sf2) === null, 'skipped followup stays skipped');
 ok(C.answerFollowup(sf2, 'ev-m', '   ') === null, 'empty followup answer rejected');
+
+
+// ---- Foundations v10: classification, dates, evidence, relations ----
+const sf10 = C.emptyState();
+// 1. recorded date differs from occurred date
+const evWork = C.addEvidence(sf10, { type:'event', body:'بدأت العمل الجديد',
+  occurredAt:'2026-12-10', domain:'work' });
+ok(evWork.occurredAt === '2026-12-10' && evWork.recordedAt !== evWork.occurredAt
+  && evWork.epistemic === 'FACT' && evWork.type === 'event',
+  'F1 recordedAt and occurredAt kept separate, FACT + content type');
+// 2. unknown occurred date stays unknown, never invented
+const evGoal = C.addEvidence(sf10, { type:'goal', body:'أريد تعلم الإنجليزية', domain:'learning' });
+ok(evGoal.occurredAt === null && evGoal.validUntil === null && !!evGoal.recordedAt,
+  'F2 unknown occurredAt/validUntil stay null');
+// 9 (early, needed below). duplicate is not new evidence
+const evDup = C.addEvidence(sf10, { type:'goal', body:'أريد تعلم الإنجليزية', domain:'learning' });
+ok(evDup.id === evGoal.id && sf10.evidence.length === 2,
+  'F9 duplicate information is not counted as new evidence');
+const evSkill = C.addEvidence(sf10, { type:'knowledge', body:'أعرف تطوير تطبيقات الويب', domain:'work' });
+// 4+5. inference from two facts, knows its evidence + relation types
+const inf = C.createInference(sf10, { title:'تطبيق لتعلم الإنجليزية',
+  idea:'يمكن اختبار بناء تطبيق لتعلم الإنجليزية بمهاراته التقنية',
+  evidenceIds:[evGoal.id, evSkill.id] });
+ok(inf.epistemic === 'INFERENCE' && inf.status === 'ACTIVE'
+  && inf.supportLabel === 'مدعوم بالأدلة' && !!inf.id && !!inf.createdAt,
+  'F4 inference created from two facts, ACTIVE, word label not probability');
+const infEv = C.inferenceEvidence(sf10, inf);
+ok(infEv.length === 2 && infEv.every(x => x.relation === 'supports' && x.evidence),
+  'F5 inference knows exactly which evidence it relied on');
+const infDup = C.createInference(sf10, { title:inf.title, idea:inf.idea,
+  evidenceIds:[evGoal.id, evSkill.id, evGoal.id] });
+ok(infDup.id === inf.id && sf10.inferences.length === 1,
+  'F9 same conclusion + same evidence is not a second inference');
+// 3. updating a goal keeps previous value, edit date, correction vs change
+C.updateEvidence(sf10, evGoal.id, 'أريد تعلم الإنجليزية والفرنسية', { kind:'change' });
+ok(evGoal.body.includes('الفرنسية') && evGoal.history.length === 1
+  && evGoal.history[0].body === 'أريد تعلم الإنجليزية'
+  && evGoal.history[0].kind === 'change' && !!evGoal.history[0].editedAt
+  && !!evGoal.updatedAt,
+  'F3 goal update keeps previous value, edit date, change-vs-correction');
+// 6. changing one supporting fact flags the inference for review
+ok(inf.status === 'NEEDS_REVIEW' && inf.supportLabel === 'يحتاج إلى تحقق',
+  'F6 changed evidence -> dependent inference NEEDS_REVIEW');
+// 8. counter-evidence contradicts, label says so in words
+const evAgainst = C.addEvidence(sf10, { type:'event', body:'لا وقت عندي لبناء أي تطبيق هذا الشهر', domain:'time' });
+C.addCounterEvidence(sf10, inf.id, evAgainst.id);
+ok(inf.status === 'CONTRADICTED' && inf.supportLabel === 'توجد أدلة متعارضة',
+  'F8 counter-evidence -> CONTRADICTED with word label');
+// 7. deleting supporting evidence re-evaluates; deleting all invalidates
+C.deleteEvidence(sf10, evSkill.id);
+ok(evSkill.status === 'deleted' && !!evSkill.deletedAt
+  && sf10.evidence.some(e => e.id === evSkill.id),
+  'F7 deleted evidence kept as tombstone history, not erased');
+C.deleteEvidence(sf10, evGoal.id);
+ok(inf.status === 'INVALIDATED' && inf.supportLabel === 'غير كافٍ للحكم'
+  && inf.history.length >= 3,
+  'F7 inference with no live support INVALIDATED, history preserved');
+// relations integrity: id, endpoints, kind, evidence, createdAt, status;
+// repeated link with same evidence does not inflate; deletion invalidates
+const sr = C.emptyState();
+const nA = C.upsertNode(sr, 'إنجليزية', 'goal', 'learning', 'user');
+const nB = C.upsertNode(sr, 'تطبيقات ويب', 'skill', 'work', 'user');
+const evR = C.addEvidence(sr, { type:'goal', body:'هدف لغة', domain:'learning' });
+nA.evidenceId = evR.id;
+const link1 = C.addLink(sr, nA.id, nB.id, 'يدعم', [evR.id]);
+const link2 = C.addLink(sr, nA.id, nB.id, 'يدعم', [evR.id]);
+ok(link1.id && link1.from === nA.id && link1.to === nB.id && link1.kind === 'يدعم'
+  && link1.evidenceIds.length === 1 && !!link1.createdAt && link1.status === 'active'
+  && link2 === link1 && sr.links.length === 1,
+  'F-rel relation has id/endpoints/kind/evidence/date/status, no duplicate inflation');
+C.deleteEvidence(sr, evR.id);
+ok(link1.status === 'invalidated',
+  'F-rel deleting evidence invalidates its relations, none orphaned');
+// classification never promotes: imported = INFERENCE, hypothesis stays hypothesis
+ok(C.classifyEvidence({ source:'imported', type:'knowledge', tags:[] }) === 'INFERENCE'
+  && C.classifyEvidence({ source:'user', type:'goal', tags:[] }) === 'FACT'
+  && C.classifyEvidence({ type:'hypothesis', tags:[] }) === 'HYPOTHESIS'
+  && C.classifyEvidence({ source:'imported', type:'knowledge', tags:['imported-question'], status:'unverified' }) === 'UNKNOWN',
+  'F-class FACT/INFERENCE/HYPOTHESIS/UNKNOWN distinguished');
+// 10. old backup (v9 shape: no inferences, no epistemic/dates on items,
+// links without id/status) imports with zero loss via normalizeState
+const oldBackup = { kind:'plis-backup', version:1, state:{
+  version:1, createdAt:'2026-12-23T00:00:00Z',
+  answers:{ q01:{ optionId:'a', label:'جواب', ts:'2026-12-23T01:00:00Z', follow:[], history:[] } },
+  skipped:{},
+  evidence:[
+    { id:'ev-old-1', type:'personal', title:'سؤال', body:'جوابي القديم', source:'user',
+      date:'2026-12-23T01:00:00Z', confidence:0.95, status:'active', domain:'goals', tags:['goal'] },
+    { id:'ev-old-2', type:'knowledge', title:'سؤال مقترح من جلسة عميقة', body:'سؤال؟',
+      source:'imported', date:'2026-12-23T02:00:00Z', confidence:0.5, status:'unverified',
+      domain:'thinking', tags:['imported-question'] }],
+  nodes:[{ id:'n-old', label:'هدف', type:'goal', domain:'goals', weight:2, source:'user', date:'2026-12-23T01:00:00Z' }],
+  links:[{ from:'n-old', to:'n-old2', kind:'ينتمي إلى', weight:3 }],
+  hypotheses:{ h1:{ id:'h1', text:'فرضية قديمة', confidence:0.6, evidence:['ev-old-1'], status:'unverified', source:'imported', date:'2026-12-23T02:00:00Z' } },
+  values:{}, discoveries:{ dismissed:{}, accepted:{} },
+  experiments:[{ id:'exp-old', title:'تجربة جارية', status:'running', date:'2026-12-23T03:00:00Z', confidence:0.55 }],
+  imported:[{ id:'imp-old', kind:'discovery', title:'اكتشاف مستورد', idea:'فكرة',
+    evidenceIds:['ev-old-1'], source:'imported', date:'2026-12-23T02:00:00Z', status:'unverified' }],
+  followupSkipped:{} } };
+const restoredOld = C.normalizeState(Object.assign(C.emptyState(),
+  JSON.parse(JSON.stringify(oldBackup.state))));
+ok(restoredOld.evidence.length === 2 && restoredOld.answers.q01.label === 'جواب'
+  && restoredOld.experiments[0].status === 'running'
+  && restoredOld.imported.length === 1 && restoredOld.nodes.length === 1,
+  'F10 old backup imports with zero data loss');
+ok(restoredOld.evidence[0].epistemic === 'FACT'
+  && restoredOld.evidence[0].recordedAt === '2026-12-23T01:00:00Z'
+  && restoredOld.evidence[0].occurredAt === null
+  && restoredOld.evidence[1].epistemic === 'UNKNOWN'
+  && restoredOld.links[0].id && restoredOld.links[0].status === 'active'
+  && restoredOld.hypotheses.h1.epistemic === 'HYPOTHESIS'
+  && restoredOld.imported[0].epistemic === 'INFERENCE'
+  && restoredOld.imported[0].status === 'NEEDS_REVIEW',
+  'F10 migration classifies old items without promoting any to fact');
+const againNorm = JSON.stringify(C.normalizeState(JSON.parse(JSON.stringify(restoredOld))));
+ok(JSON.parse(againNorm).evidence.length === 2,
+  'F10 normalizeState is idempotent-safe on re-run');
+// UI shows words, not displayed probabilities/formulas
+const appSrc = require('fs').readFileSync(__dirname + '/app.js', 'utf8');
+ok(!appSrc.includes('٪') && !appSrc.includes('bayesianUpdate')
+  && !appSrc.includes('ranking.formula'),
+  'F-conf no displayed percentages or bayesian/ranking formulas in UI');
+
 
 // Backup round-trip (plain JSON state)
 const restored = JSON.parse(JSON.stringify({ kind: 'plis-backup', state: s3 }));

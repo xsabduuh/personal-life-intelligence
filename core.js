@@ -3,15 +3,252 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v9'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v10'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],followupSkipped:{}};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{}};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
   function round(x){return Math.round(x*1000)/1000;}
+
+
+  /* ---- Foundations v10: classification, dates, evidence, relations ----
+     Epistemic class is explicit and never upgrades itself:
+     FACT (user stated / named source), INFERENCE (system conclusion),
+     HYPOTHESIS (needs verification), UNKNOWN (not available).
+     Content type (goal/event/decision/...) stays separate. */
+  var EPISTEMIC_AR={FACT:'حقيقة صرّحت بها',INFERENCE:'استنتاج من النظام',
+    HYPOTHESIS:'فرضية تحتاج إلى تحقق',UNKNOWN:'غير متوفرة بعد'};
+  function classifyEvidence(e){
+    if(!e)return 'UNKNOWN';
+    if(e.epistemic&&EPISTEMIC_AR[e.epistemic])return e.epistemic;
+    if(e.type==='hypothesis')return 'HYPOTHESIS';
+    if(e.tags&&e.tags.indexOf('imported-question')>=0&&e.status!=='answered')return 'UNKNOWN';
+    if(e.source==='user')return 'FACT';
+    if(e.source==='imported')return 'INFERENCE';
+    return 'UNKNOWN';
+  }
+  function supportLabel(supports,opposes,status){
+    if(status==='INVALIDATED'||!supports)return 'غير كافٍ للحكم';
+    if(opposes)return 'توجد أدلة متعارضة';
+    if(status==='NEEDS_REVIEW')return 'يحتاج إلى تحقق';
+    return supports>=2?'مدعوم بالأدلة':'دعم جزئي';
+  }
+  function evidenceById(state,id){
+    return (state.evidence||[]).filter(function(e){return e.id===id;})[0]||null;}
+  function liveEvidence(state,id){
+    var e=evidenceById(state,id);
+    return (e&&e.status!=='deleted')?e:null;}
+  /* One inference record shape, wherever it lives (state.inferences
+     or an imported discovery): id, evidence refs with relation type,
+     createdAt, status ACTIVE/NEEDS_REVIEW/CONTRADICTED/INVALIDATED,
+     supportLabel in words (never a displayed probability), history. */
+  function inferenceRefs(inf){
+    if(inf.evidence&&inf.evidence.length&&inf.evidence[0]&&inf.evidence[0].evidenceId)
+      return inf.evidence;
+    return (inf.evidenceIds||[]).map(function(id){
+      return {evidenceId:id,relation:'supports'};});
+  }
+  function reevaluateInference(state,inf,reason){
+    if(!inf)return inf;
+    var refs=inferenceRefs(inf),supports=0,opposes=0,missing=0;
+    var seen={};
+    refs.forEach(function(r){
+      if(seen[r.evidenceId+'|'+r.relation])return; /* duplicate is not new evidence */
+      seen[r.evidenceId+'|'+r.relation]=1;
+      if(!liveEvidence(state,r.evidenceId)){missing++;return;}
+      if(r.relation==='opposes')opposes++;else supports++;
+    });
+    var prev=inf.status;
+    if(!refs.length)inf.status='NEEDS_REVIEW'; /* no evidence cited: unverified, not yet invalid */
+    else if(!supports)inf.status='INVALIDATED';
+    else if(opposes)inf.status='CONTRADICTED';
+    else if(missing||reason==='evidence-changed')inf.status='NEEDS_REVIEW';
+    else if(inf.status==='INVALIDATED'||inf.status==='CONTRADICTED')inf.status='NEEDS_REVIEW';
+    else if(!inf.status)inf.status='ACTIVE';
+    inf.supportCount=supports;inf.opposeCount=opposes;inf.missingCount=missing;
+    inf.supportLabel=supportLabel(supports,opposes,inf.status);
+    inf.epistemic='INFERENCE';
+    if(prev!==inf.status||reason){
+      inf.history=(inf.history||[]).concat([{at:new Date().toISOString(),
+        from:prev||null,to:inf.status,reason:reason||'reevaluated'}]);
+    }
+    return inf;
+  }
+  function allInferences(state){
+    var out=(state.inferences||[]).slice();
+    (state.imported||[]).forEach(function(d){
+      if(d.kind==='discovery')out.push(d);});
+    return out;
+  }
+  function reevaluateDependents(state,evidenceId,reason){
+    var touched=[];
+    allInferences(state).forEach(function(inf){
+      var depends=inferenceRefs(inf).some(function(r){return r.evidenceId===evidenceId;});
+      if(depends){reevaluateInference(state,inf,reason);touched.push(inf);}
+    });
+    Object.keys(state.hypotheses||{}).forEach(function(id){
+      var h=state.hypotheses[id];
+      if((h.evidence||[]).indexOf(evidenceId)>=0){
+        h.epistemic='HYPOTHESIS';
+        h.inferenceStatus=liveEvidence(state,evidenceId)?'NEEDS_REVIEW':'INVALIDATED';
+        h.supportLabel=h.inferenceStatus==='INVALIDATED'?'غير كافٍ للحكم':'يحتاج إلى تحقق';
+      }
+    });
+    return touched;
+  }
+  function createInference(state,opts){
+    opts=opts||{};
+    var seen={},refs=[];
+    (opts.evidence||[]).forEach(function(r){
+      var id=typeof r==='string'?r:r.evidenceId;
+      var rel=(typeof r==='object'&&r.relation)||'supports';
+      if(!id||seen[id+'|'+rel])return;seen[id+'|'+rel]=1;
+      refs.push({evidenceId:id,relation:rel});
+    });
+    (opts.evidenceIds||[]).forEach(function(id){
+      if(seen[id+'|supports'])return;seen[id+'|supports']=1;
+      refs.push({evidenceId:id,relation:'supports'});
+    });
+    state.inferences=state.inferences||[];
+    var dup=state.inferences.filter(function(x){
+      return x.title===opts.title&&x.idea===opts.idea&&x.status!=='INVALIDATED'
+        &&JSON.stringify(inferenceRefs(x))===JSON.stringify(refs);})[0];
+    if(dup)return dup; /* same conclusion + same evidence: not a new inference */
+    var inf={id:uid('inf'),kind:'inference',epistemic:'INFERENCE',
+      title:opts.title||'',idea:opts.idea||'',evidence:refs,
+      evidenceIds:refs.filter(function(r){return r.relation==='supports';})
+        .map(function(r){return r.evidenceId;}),
+      unknowns:opts.unknowns||[],experiment:opts.experiment||'',
+      source:opts.source||'system',createdAt:new Date().toISOString(),
+      status:'ACTIVE',history:[]};
+    state.inferences.push(inf);
+    return reevaluateInference(state,inf,null);
+  }
+  function addCounterEvidence(state,inferenceId,evidenceId){
+    var inf=allInferences(state).filter(function(x){return x.id===inferenceId;})[0];
+    if(!inf||!liveEvidence(state,evidenceId))return null;
+    inf.evidence=inferenceRefs(inf);
+    if(!inf.evidence.some(function(r){
+      return r.evidenceId===evidenceId&&r.relation==='opposes';}))
+      inf.evidence.push({evidenceId:evidenceId,relation:'opposes'});
+    return reevaluateInference(state,inf,'counter-evidence');
+  }
+  function inferenceEvidence(state,inf){
+    return inferenceRefs(inf).map(function(r){
+      return {relation:r.relation,evidence:liveEvidence(state,r.evidenceId),
+        evidenceId:r.evidenceId};});
+  }
+  /* Add one information item. Exact duplicate (same type+body+source,
+     still live) returns the existing item: repetition is not new
+     evidence. Dates stay separate: recordedAt / occurredAt / validUntil. */
+  function addEvidence(state,fields){
+    fields=fields||{};
+    var body=String(fields.body||'').trim();
+    if(!body)return null;
+    var dup=(state.evidence||[]).filter(function(e){
+      return e.status!=='deleted'&&e.body===body
+        &&e.type===(fields.type||'personal')
+        &&e.source===(fields.source||'user');})[0];
+    if(dup)return dup;
+    var now=new Date().toISOString();
+    var ev={id:uid('ev'),type:fields.type||'personal',
+      title:fields.title||body.slice(0,80),body:body,
+      source:fields.source||'user',date:now,recordedAt:now,
+      occurredAt:fields.occurredAt||null,validUntil:fields.validUntil||null,
+      epistemic:fields.epistemic||(fields.source==='imported'?'INFERENCE':'FACT'),
+      confidence:fields.confidence, /* internal only, never displayed */
+      status:fields.status||'active',domain:fields.domain||'thinking',
+      tags:(fields.tags||['manual']).slice(),history:[]};
+    state.evidence.push(ev);
+    return ev;
+  }
+  /* Edit keeps the previous value + edit date, and says whether it was
+     a correction of wrong information or a real change in his life. */
+  function updateEvidence(state,id,newBody,opts){
+    opts=opts||{};
+    var e=evidenceById(state,id);
+    if(!e||e.status==='deleted'||!String(newBody||'').trim())return null;
+    var now=new Date().toISOString();
+    e.history=(e.history||[]).concat([{body:e.body,date:e.recordedAt||e.date,
+      editedAt:now,kind:opts.kind==='change'?'change':'correction'}]);
+    e.body=String(newBody).trim();
+    e.updatedAt=now;
+    if(opts.occurredAt!==undefined)e.occurredAt=opts.occurredAt;
+    if(opts.validUntil!==undefined)e.validUntil=opts.validUntil;
+    e.recordedAt=e.recordedAt||e.date;
+    reevaluateDependents(state,id,'evidence-changed');
+    return e;
+  }
+  /* Delete is a tombstone: history and dependent inferences stay
+     traceable, relations touching its nodes are invalidated, never
+     left orphaned and never silently presented as still valid. */
+  function deleteEvidence(state,id){
+    var e=evidenceById(state,id);
+    if(!e||e.status==='deleted')return null;
+    e.status='deleted';e.deletedAt=new Date().toISOString();
+    var nodeIds=(state.nodes||[]).filter(function(n){return n.evidenceId===id;})
+      .map(function(n){return n.id;});
+    (state.links||[]).forEach(function(l){
+      var touches=nodeIds.indexOf(l.from)>=0||nodeIds.indexOf(l.to)>=0
+        ||(l.evidenceIds&&l.evidenceIds.indexOf(id)>=0);
+      if(touches&&l.status!=='invalidated'){
+        l.status='invalidated';l.invalidatedAt=e.deletedAt;
+        l.invalidReason='evidence-deleted';}
+    });
+    reevaluateDependents(state,id,'evidence-deleted');
+    return e;
+  }
+  /* Additive, backward-compatible migration. Old states and old
+     backups gain the new fields in place; nothing is dropped and
+     no inference is promoted to fact. Safe to run repeatedly. */
+  function normalizeState(state){
+    var base=emptyState();
+    Object.keys(base).forEach(function(k){
+      if(state[k]===undefined)state[k]=base[k];});
+    state.evidence.forEach(function(e){
+      e.recordedAt=e.recordedAt||e.date||null;
+      if(e.occurredAt===undefined)e.occurredAt=e.eventDate||null;
+      if(e.validUntil===undefined)e.validUntil=null;
+      e.epistemic=classifyEvidence(e);
+      e.history=e.history||[];
+    });
+    state.nodes.forEach(function(n){
+      n.recordedAt=n.recordedAt||n.date||null;
+      n.status=n.status||'active';});
+    state.links.forEach(function(l){
+      l.id=l.id||('lnk-'+hash(l.from+'|'+l.to+'|'+l.kind));
+      l.evidenceIds=l.evidenceIds||[];
+      l.createdAt=l.createdAt||null;
+      l.status=l.status||'active';});
+    Object.keys(state.hypotheses||{}).forEach(function(id){
+      var h=state.hypotheses[id];
+      h.epistemic='HYPOTHESIS';
+      h.createdAt=h.createdAt||h.date||null;
+      h.evidence=h.evidence||[];
+      if(!h.inferenceStatus)
+        h.inferenceStatus=h.evidence.length&&h.evidence.every(function(eid){
+          return !!liveEvidence(state,eid);})?'NEEDS_REVIEW':'NEEDS_REVIEW';
+      h.supportLabel=h.supportLabel||'يحتاج إلى تحقق';
+    });
+    (state.imported||[]).forEach(function(d){
+      if(d.kind!=='discovery')return;
+      d.epistemic='INFERENCE';
+      d.createdAt=d.createdAt||d.date||null;
+      d.evidence=inferenceRefs(d);
+      if(!d.status||d.status==='unverified')d.status='NEEDS_REVIEW';
+      reevaluateInference(state,d,null);
+      /* unverified import stays NEEDS_REVIEW until tested */
+      if(d.status==='ACTIVE')d.status='NEEDS_REVIEW';
+      d.supportLabel=supportLabel(d.supportCount,d.opposeCount,d.status);
+    });
+    (state.inferences||[]).forEach(function(inf){
+      inf.createdAt=inf.createdAt||null;
+      reevaluateInference(state,inf,null);});
+    return state;
+  }
 
   /* ---- Coverage & uncertainty per domain ---- */
   function coverage(state,questions){
@@ -59,14 +296,29 @@
   function upsertNode(state,label,type,domain,source){
     var id='n-'+hash(label+'|'+type);
     var node=state.nodes.filter(function(n){return n.id===id;})[0];
-    if(!node){node={id:id,label:label,type:type||'knowledge',domain:domain||null,weight:1,source:source||'user',date:new Date().toISOString()};state.nodes.push(node);}
+    if(!node){node={id:id,label:label,type:type||'knowledge',domain:domain||null,weight:1,source:source||'user',date:new Date().toISOString(),recordedAt:new Date().toISOString(),status:'active'};state.nodes.push(node);}
     else node.weight+=1;
     return node;
   }
-  function addLink(state,from,to,kind){
-    if(from===to)return;
-    var ex=state.links.filter(function(l){return l.from===from&&l.to===to&&l.kind===kind;})[0];
-    if(ex)ex.weight+=1; else state.links.push({from:from,to:to,kind:kind,weight:1});
+  function addLink(state,from,to,kind,evidenceIds){
+    if(from===to)return null;
+    var ids=(evidenceIds||[]).filter(function(x,i,a){return a.indexOf(x)===i;});
+    var ex=state.links.filter(function(l){
+      return l.from===from&&l.to===to&&l.kind===kind&&l.status!=='invalidated';})[0];
+    if(ex){
+      ex.id=ex.id||('lnk-'+hash(from+'|'+to+'|'+kind));
+      ex.evidenceIds=ex.evidenceIds||[];
+      ids.forEach(function(id){
+        if(ex.evidenceIds.indexOf(id)<0)ex.evidenceIds.push(id);});
+      ex.weight=ex.evidenceIds.length||ex.weight||1;
+      ex.createdAt=ex.createdAt||null;ex.status=ex.status||'active';
+      return ex;
+    }
+    var link={id:'lnk-'+hash(from+'|'+to+'|'+kind),from:from,to:to,kind:kind,
+      weight:ids.length||1,evidenceIds:ids,createdAt:new Date().toISOString(),
+      status:'active'};
+    state.links.push(link);
+    return link;
   }
   function applyAnswer(state,q,option,freeText){
     var now=new Date().toISOString();
@@ -76,7 +328,7 @@
       history:prev?prev.history.concat([{optionId:prev.optionId,label:prev.label,ts:prev.ts}]):[]};
     state.answers[q.id]=rec;
     delete state.skipped[q.id];
-    var ev={id:uid('ev'),type:'personal',title:q.text,body:label,source:'user',date:now,confidence:0.95,status:'active',
+    var ev={id:uid('ev'),type:'personal',title:q.text,body:label,source:'user',date:now,recordedAt:now,occurredAt:null,validUntil:null,epistemic:'FACT',history:[],confidence:0.95,status:'active',
       domain:q.domain,domains:q.domains.slice(),tags:option?(option.tags||[]).slice():['free-answer'],questionId:q.id};
     state.evidence.push(ev);
     var qNode=upsertNode(state,DOMAIN_AR[q.domain]||q.domain,'domain',q.domain,'system');
@@ -86,16 +338,16 @@
       });
       (option.nodes||[]).forEach(function(n){
         var node=upsertNode(state,n.label,n.type,q.domain,'user');
-        addLink(state,qNode.id,node.id,'ينتمي إلى');
+        addLink(state,qNode.id,node.id,'ينتمي إلى',[ev.id]);
         node.evidenceId=ev.id;
       });
       (option.tags||[]).forEach(function(t){
         if(t.indexOf('value-')===0){var v=t.slice(6);state.values['value:'+v]=round((state.values['value:'+v]||0)+1);}
       });
       if(option.hyp){
-        var h=state.hypotheses[option.hyp.id]||{id:option.hyp.id,confidence:0.5,evidence:[],status:'unverified',date:now};
+        var h=state.hypotheses[option.hyp.id]||{id:option.hyp.id,confidence:0.5,evidence:[],status:'unverified',date:now,createdAt:now,epistemic:'HYPOTHESIS',inferenceStatus:'NEEDS_REVIEW',supportLabel:'يحتاج إلى تحقق'};
         h.confidence=round(clamp(h.confidence+option.hyp.delta*0.5,0.02,0.98));
-        h.evidence.push(ev.id);state.hypotheses[option.hyp.id]=h;
+        if(h.evidence.indexOf(ev.id)<0)h.evidence.push(ev.id);state.hypotheses[option.hyp.id]=h;
       }
     }
     return {evidence:ev,record:rec,changed:!!prev};
@@ -134,18 +386,18 @@
   function mkDiscovery(state,kind,title,idea,evidence,nodeLabels,impact,confidence,novelty,cost,experiment,alternatives,unknowns){
     var id='d-'+hash(kind+'|'+title+'|'+evidence.map(function(e){return e.id;}).join(','));
     if(state.discoveries.dismissed[id])return null;
-    return {id:id,kind:kind,title:title,idea:idea,
+    return {id:id,kind:kind,epistemic:'INFERENCE',status:'ACTIVE',createdAt:null,title:title,idea:idea,evidenceRefs:evidence.map(function(e){return {evidenceId:e.id,relation:'supports'};}),supportLabel:supportLabel(new Set(evidence.map(function(e){return e.body;})).size,0,'ACTIVE'),
       evidence:evidence.map(function(e){return {id:e.id,title:e.title,body:e.body,source:e.source,date:e.date,domain:e.domain};}),
       nodes:nodeLabels,ranking:rankDiscovery(impact,confidence,novelty,cost),
       experiment:experiment,alternatives:alternatives||[],unknowns:unknowns||[],
       stages:{
         evidence:'جُمعت '+evidence.length+' قطعة دليل من ذاكرتك، كلها بمصدر وتاريخ.',
         logic:'فحص منطقي: لا تناقض مباشراً بين الأدلة المستخدمة؛ الربط فرضية قابلة للاختبار لا حقيقة.',
-        uncertainty:'الثقة الحالية '+Math.round(confidence*100)+'٪ — ترتفع أو تنخفض بنتيجة التجربة.',
+        uncertainty:'هذا استنتاج لا حقيقة: '+supportLabel(new Set(evidence.map(function(e){return e.body;})).size,0,'ACTIVE')+'، والتجربة الصغيرة هي الحكم.',
         graph:'الروابط: '+nodeLabels.join(' ←→ '),
         ideas:'وُلّدت الفكرة من تقاطع هذه العقد، لا من مجال واحد.',
         constraints:'مخاطرة محسوبة: التجربة المقترحة صغيرة وقابلة للتراجع.',
-        ranking:'الترتيب بصيغة معلنة، لا بذوق خفي.'
+        ranking:'رتّبتها بقوة أدلتها وأثرها وكلفتها، لا بذوق خفي، وبلا أرقام احتمال مضللة.'
       }};
   }
   function generateDiscoveries(state,questions){
@@ -238,7 +490,7 @@
       coverage:cov,values:state.values,
       evidence:state.evidence.filter(function(e){return e.status!=='deleted';}),
       nodes:state.nodes,links:state.links,hypotheses:state.hypotheses,
-      experiments:state.experiments,
+      experiments:state.experiments,inferences:state.inferences||[],
       unknowns:DOMAINS.filter(function(d){return cov[d].uncertainty>0.6;}).map(function(d){return {domain:d,uncertainty:cov[d].uncertainty};}),
       nextQuestions:rankedQuestions(state,questions,5).map(function(r){return {id:r.question.id,text:r.question.text,scoring:r.scoring};})};
   }
@@ -258,9 +510,14 @@
     (obj.discoveries||[]).forEach(function(d){
       var dup=state.imported.some(function(x){return x.kind==='discovery'&&x.title===d.title&&x.idea===d.idea;});
       if(dup){added.duplicates++;return;}
-      state.imported.push({id:uid('imp'),kind:'discovery',title:d.title,idea:d.idea,experiment:d.experiment||'',
+      var imp={id:uid('imp'),kind:'discovery',epistemic:'INFERENCE',title:d.title,idea:d.idea,experiment:d.experiment||'',
         alternatives:d.alternatives||[],unknowns:d.unknowns||[],evidenceIds:d.evidenceIds||[],
-        source:'imported',date:now,status:'unverified'});added.discoveries++;
+        evidence:(d.evidenceIds||[]).map(function(eid){return {evidenceId:eid,relation:'supports'};}),
+        source:'imported',date:now,createdAt:now,status:'NEEDS_REVIEW',history:[]};
+      state.imported.push(imp);reevaluateInference(state,imp,null);
+      if(imp.status==='ACTIVE')imp.status='NEEDS_REVIEW';
+      imp.supportLabel=supportLabel(imp.supportCount,imp.opposeCount,imp.status);
+      added.discoveries++;
     });
     (obj.questions||[]).forEach(function(q){
       var dup=state.evidence.some(function(e){return e.tags&&e.tags.indexOf('imported-question')>=0&&e.body===q.text;});
@@ -268,14 +525,16 @@
       var opts=(q.options||[]).map(function(o){return typeof o==='string'?o:(o&&o.label)||'';})
         .filter(function(o){return !!o;});
       state.evidence.push({id:uid('ev'),type:'knowledge',title:'سؤال مقترح من جلسة عميقة',body:q.text,
-        options:opts,source:'imported',date:now,confidence:0.5,status:'unverified',
+        options:opts,source:'imported',date:now,recordedAt:now,occurredAt:null,validUntil:null,
+        epistemic:'UNKNOWN',history:[],confidence:0.5,status:'unverified',
         domain:q.domain||'thinking',tags:['imported-question']});
       added.questions++;
     });
     (obj.hypotheses||[]).forEach(function(h){
       var id='h-imp-'+hash(h.text||'');
       state.hypotheses[id]={id:id,text:h.text,confidence:clamp(h.confidence||0.5,0.02,0.98),
-        evidence:[],status:'unverified',source:'imported',date:now};added.hypotheses++;
+        evidence:[],status:'unverified',source:'imported',date:now,createdAt:now,
+        epistemic:'HYPOTHESIS',inferenceStatus:'NEEDS_REVIEW',supportLabel:'يحتاج إلى تحقق'};added.hypotheses++;
     });
     return added;
   }
@@ -293,7 +552,7 @@
     if(!q||!label||!String(label).trim())return null;
     var now=new Date().toISOString();
     q.status='answered';q.answer=String(label).trim();q.answeredAt=now;
-    var ev={id:uid('ev'),type:'personal',title:q.body,body:q.answer,source:'user',date:now,
+    var ev={id:uid('ev'),type:'personal',title:q.body,body:q.answer,source:'user',date:now,recordedAt:now,occurredAt:null,validUntil:null,epistemic:'FACT',history:[],
       confidence:0.95,status:'active',domain:q.domain||'thinking',
       tags:['deep-answer'],questionId:q.id};
     state.evidence.push(ev);
@@ -323,7 +582,7 @@
     var orig=state.evidence.filter(function(e){return e.id===evId;})[0];
     if(!orig||!label||!String(label).trim())return null;
     var ev={id:uid('ev'),type:'personal',title:'لماذا؟ — '+(orig.title||''),
-      body:String(label).trim(),source:'user',date:new Date().toISOString(),
+      body:String(label).trim(),source:'user',date:new Date().toISOString(),recordedAt:new Date().toISOString(),occurredAt:null,validUntil:null,epistemic:'FACT',history:[],
       confidence:0.95,status:'active',domain:orig.domain||'thinking',
       tags:['followup-answer'],questionId:orig.id};
     state.evidence.push(ev);
@@ -405,7 +664,12 @@
     applyImport:applyImport,pendingImportedQuestions:pendingImportedQuestions,
     answerImportedQuestion:answerImportedQuestion,quote:quote,
     pendingFollowup:pendingFollowup,answerFollowup:answerFollowup,skipFollowup:skipFollowup,
-    upsertNode:upsertNode,addLink:addLink,graphLayout:graphLayout,uid:uid,hash:hash,clamp:clamp};
+    upsertNode:upsertNode,addLink:addLink,graphLayout:graphLayout,uid:uid,hash:hash,clamp:clamp,
+    EPISTEMIC_AR:EPISTEMIC_AR,classifyEvidence:classifyEvidence,supportLabel:supportLabel,
+    addEvidence:addEvidence,updateEvidence:updateEvidence,deleteEvidence:deleteEvidence,
+    createInference:createInference,addCounterEvidence:addCounterEvidence,
+    inferenceEvidence:inferenceEvidence,reevaluateInference:reevaluateInference,
+    reevaluateDependents:reevaluateDependents,normalizeState:normalizeState};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.PLISCore=api;
 })(typeof window!=='undefined'?window:globalThis);
