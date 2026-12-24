@@ -701,6 +701,87 @@ ok(appSrc.includes('تحليل عميق') && appSrc.includes('analysisHTML')
   'SIG14 UI phase 5: deep analysis inside existing sections');
 
 
+// ---- Reasoning Engine v15 + UI phase 6 smart dialogue ----
+const rs = C.normalizeState(C.emptyState());
+const rGoal = C.addEvidence(rs,{type:'goal',body:'أريد تعلم الإنجليزية للعمل',domain:'learning',tags:['goal']});
+const rTime = C.addEvidence(rs,{type:'personal',body:'لا وقت ثابت عندي للدراسة بعد العمل',domain:'time',tags:['constraint']});
+const rMoney = C.addEvidence(rs,{type:'personal',body:'المال ضيق والمصاريف تضغط علي',domain:'money',tags:['constraint','problem']});
+const rHyp = {id:'h-rea',text:'قيد الوقت هو سبب تأجيل الإنجليزية',evidence:[rGoal.id,rTime.id],
+  opposingEvidence:[],epistemic:'HYPOTHESIS',inferenceStatus:'NEEDS_REVIEW',
+  supportLabel:'يحتاج إلى تحقق',createdAt:new Date().toISOString(),history:[]};
+rs.hypotheses['h-rea']=rHyp;
+const rFile = C.reasoningFile(rs,{kind:'hypothesis',id:'h-rea'});
+ok(rFile.known.length===2 && rFile.known.every(r=>r.epistemic==='FACT'&&r.source&&r.recordedAt)
+  && Array.isArray(rFile.inferred) && Array.isArray(rFile.unknown)
+  && rFile.subject.epistemic==='HYPOTHESIS',
+  'REA1 reasoning file separates known / inferred / unknown with sources');
+ok(rFile.alternatives.length>=1
+  && rFile.alternatives.every(a=>a.evidence.length>=1&&a.missing&&a.falsifier)
+  && !JSON.stringify(rFile).match(/٪|%/),
+  'REA2 alternative explanations carry evidence, missing piece, falsifier, no percents');
+// counter-evidence changes status and records the reason
+const rCounter = C.addEvidence(rs,{type:'personal',body:'وجدت ربع ساعة ثابتة كل صباح للدراسة',domain:'time'});
+C.testHypothesis(rs,{hypothesisId:'h-rea',evidenceId:rCounter.id,relation:'opposes'});
+ok(rs.hypotheses['h-rea'].inferenceStatus==='CONTRADICTED'
+  && rs.hypotheses['h-rea'].supportLabel==='توجد أدلة متعارضة'
+  && rs.hypotheses['h-rea'].history.some(h=>h.reason==='counter-evidence')
+  && rs.hypotheses['h-rea'].epistemic==='HYPOTHESIS',
+  'REA3 counter-evidence contradicts hypothesis, reason recorded, never promoted');
+// experiment outcome reviews the linked hypothesis
+rs.experiments.push({id:'exp-rea',title:'ربع ساعة إنجليزية صباحاً',status:'running',
+  date:daysAgo(8),hypothesisId:'h-rea',hypothesis:'سأثبت على ربع ساعة'});
+const rExp = C.recordExperimentOutcome(rs,'exp-rea','failure',
+  'لم أثبت ولا يوماً واحداً هذا الأسبوع','الصباح ليس وقتي');
+ok(rExp.status==='done' && rExp.outcomeLabel==='لم تدعمه التجربة'
+  && rs.hypotheses['h-rea'].history.some(h=>h.reason==='experiment-failure')
+  && rs.evidence.some(e=>e.tags.includes('experiment-result')&&e.epistemic==='FACT'),
+  'REA4 experiment outcome reviews hypothesis and saves classified result');
+// repetition does not strengthen
+const beforeSup = C.reasoningFile(rs,{kind:'hypothesis',id:'h-rea'}).supporting.length;
+C.testHypothesis(rs,{hypothesisId:'h-rea',evidenceId:rGoal.id,relation:'supports'});
+const dupEv = C.addEvidence(rs,{type:'goal',body:'أريد تعلم الإنجليزية للعمل',domain:'learning',tags:['goal']});
+ok(dupEv.id===rGoal.id
+  && C.reasoningFile(rs,{kind:'hypothesis',id:'h-rea'}).supporting.length===beforeSup,
+  'REA5 repetition is not independent evidence and does not strengthen');
+// too little data: insufficient, no invented alternatives
+const rLittle = C.normalizeState(C.emptyState());
+C.addEvidence(rLittle,{type:'personal',body:'معلومة وحيدة',domain:'money'});
+const littleFile = C.reasoningFile(rLittle,{kind:'decision',text:'قرار مالي',topic:'money'});
+ok(littleFile.insufficient && littleFile.supportLabel==='غير كافٍ للحكم'
+  && littleFile.alternatives.length===0,
+  'REA6 too little data: insufficient, no invented explanation');
+// dialogue saves classified evidence and a reasoning reply
+const dlg = C.dialogueTurn(rs,{text:'قررت أبدأ ادخار مبلغ صغير كل أسبوع',type:'decision',topic:'money'});
+ok(dlg.evidence.epistemic==='FACT' && dlg.evidence.tags.includes('dialogue')
+  && rs.dialogue.length===2 && rs.dialogue[1].role==='system'
+  && rs.dialogue[1].epistemic==='INFERENCE' && !!dlg.question
+  && C.dialogueExport(rs).kind==='plis-dialogue-session',
+  'REA7 dialogue turn saves classified evidence, system reply is inference');
+// consumers: discovery detail + context carry reasoning
+const rInf = C.createInference(rs,{title:'القيود تفسر التأجيل',idea:'الوقت والمال معاً',
+  evidence:[rTime.id,rMoney.id],unknowns:['أيهما أثقل؟']});
+const discFile = C.reasoningFile(rs,{kind:'discovery',id:rInf.id});
+const ctxRea = C.buildContext(rs,{text:'قرار مالي عن الادخار',topic:'money'});
+ok(discFile.alternatives.some(a=>a.key==='single-constraint')
+  && ctxRea.reasoning && Array.isArray(ctxRea.reasoning.alternatives)
+  && appSrc.includes('reasoningHTML') && appSrc.includes('ملف الاستدلال'),
+  'REA8 discovery and context consumers use the reasoning engine');
+// v14 backup (no dialogue) imports losslessly
+const v14state = JSON.parse(JSON.stringify(rs));
+delete v14state.dialogue;
+const restoredV14 = C.normalizeState(Object.assign(C.emptyState(),v14state));
+ok(restoredV14.evidence.length===rs.evidence.length
+  && Array.isArray(restoredV14.dialogue)
+  && C.reasoningFile(restoredV14,{kind:'hypothesis',id:'h-rea'}).known.length>=2,
+  'REA9 v14 backup imports with zero loss, reasoning works on it');
+// UI phase 6 smart dialogue inside existing sections
+ok(appSrc.includes('حوار ذكي') && appSrc.includes('dialogueHTML')
+  && appSrc.includes('data-dlg-act') && appSrc.includes('dialogueTurn')
+  && appSrc.includes('انسخ ملخص الحوار لـ Muse')
+  && appSrc.includes('recordExperimentOutcome'),
+  'REA10 UI phase 6: smart dialogue inside existing sections');
+
+
 // Backup round-trip (plain JSON state)
 const restored = JSON.parse(JSON.stringify({ kind: 'plis-backup', state: s3 }));
 ok(restored.state.evidence.length === s3.evidence.length && restored.state.nodes.length === s3.nodes.length,

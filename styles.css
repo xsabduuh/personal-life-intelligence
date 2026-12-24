@@ -286,3 +286,11 @@ summary::-webkit-details-marker{display:none}
 }
 body.no-composer #toast{bottom:calc(var(--dock-h) + env(safe-area-inset-bottom) + 12px)}
 #toast.show{opacity:1;transform:none}
+
+/* ---------- الحوار الذكي v15 ---------- */
+.dlg-turn{border:1px solid var(--border);border-radius:18px;padding:14px 16px;margin:10px 0;background:var(--card)}
+.dlg-turn.me{margin-inline-start:36px;border-color:rgba(139,131,255,.45)}
+.dlg-turn.sys{margin-inline-end:36px;background:var(--card2)}
+.dlg-turn p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.dlg-who{font-size:12.5px;font-weight:700;color:var(--primary)}
+.dlg-turn.me .dlg-who{color:#56C9A5}

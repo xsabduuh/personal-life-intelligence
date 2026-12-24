@@ -1,4 +1,4 @@
-/* Personal Life Intelligence System v14 — Dark Premium، هاتف أولاً، محرك عميق.
+/* Personal Life Intelligence System v15 — Dark Premium، هاتف أولاً، محرك عميق.
    خطوتك الآن: بطاقة واحدة. الاكتشاف بثلاثة أسطر، والدليل خلف زر.
    البيانات كما هي في v1: نفس IndexedDB ونفس شكل الحالة. */
 (function(){
@@ -407,6 +407,7 @@ function contextHTML(){
         +esc(sig.typeLabel)+'</div><p class="b">'+esc(sig.title)+'</p>'
         +'<p class="muted">'+esc(sig.reason)+'</p></div>';});
   }
+  if(r.reasoning)h+=reasoningHTML(r.reasoning);
   var ex=r.excluded,exParts=[];
   if(ex.unrelated)exParts.push(ex.unrelated+' معلومة لا ترتبط بهذا القرار');
   if(ex.expired)exParts.push(ex.expired+' انتهت صلاحيتها');
@@ -454,6 +455,142 @@ function bindContext(el){
       'نسخت حزمة السياق. الصقها الآن عند Muse.');});
 }
 
+
+/* ---------- Reasoning Engine + الحوار الذكي (UI 6) ----------
+   One connected flow: enter information/a decision, answer the
+   system's question, review a discovery/signal, reply to a gap.
+   Every user turn is classified evidence; system cards are
+   reasoning, never new facts. Inside الآن, no new section. */
+function reasoningHTML(file){
+  if(!file)return '';
+  var h='<div class="card"><h2>ملف الاستدلال</h2>'
+    +'<div class="meta-row"><span class="status-pill">'
+    +esc(file.supportLabel)+'</span></div>'
+    +'<p class="muted">'+esc(file.note)+'</p>';
+  function evList(title,list){
+    if(!list||!list.length)return '';
+    var x='<h3>'+title+'</h3>';
+    list.slice(0,5).forEach(function(r){
+      x+='<div class="ev-item"><div class="b">«'+esc(r.body||r.title)+'»</div>'
+        +'<div class="meta">'+esc(C.EPISTEMIC_AR[r.epistemic]||'')
+        +' · '+(r.source==='imported'?'جاء من جلسة عميقة':'قلته أنت')
+        +(r.recordedAt?' · '+fmtDate(r.recordedAt):'')+'</div></div>';});
+    return x;
+  }
+  h+=evList('ما أعرفه من كلامك',file.known);
+  h+=evList('ما أستنتجه بحذر',file.inferred);
+  h+=evList('أدلة تعارض هذا الاستنتاج',file.opposing);
+  if(file.unknown&&file.unknown.length){
+    h+='<h3>ما لا أعرفه بعد</h3>';
+    file.unknown.forEach(function(u){
+      h+='<p>· '+esc(u.question||u.text||'')+'</p>';});
+  }
+  if(file.alternatives&&file.alternatives.length){
+    h+='<h3>تفسيرات بديلة، بأدلتها ونواقصها</h3>';
+    file.alternatives.forEach(function(a){
+      h+='<div class="ev-item"><div class="t">'+esc(a.title)
+        +' <span class="status-pill">'+esc(a.supportLabel)+'</span></div>'
+        +'<div class="b">أدلته: '+a.evidence.length+' من كلامك</div>'
+        +'<div class="meta">ينقصه: '+esc(a.missing)+'</div>'
+        +'<div class="meta">ما قد يجعله خاطئاً؟ '+esc(a.falsifier)
+        +'</div></div>';});
+  }
+  if(file.test&&!file.insufficient)
+    h+='<h3>'+esc(file.test.title)+'</h3><p>'+esc(file.test.hypothesis)
+      +'</p><p class="muted">علامة الحكم: '+esc(file.test.metric)
+      +' · '+esc(file.test.duration)+'</p>';
+  return h+'</div>';
+}
+var dlgType='personal';
+function dialogueHTML(){
+  var turns=(state.dialogue||[]).slice(-30);
+  var h='<div class="card hero"><div class="step-label">حوار ذكي</div>'
+    +'<p class="step-title">نتكلم، وأربط، ونسأل ما ينقص</p>'
+    +'<p class="muted">اكتب معلومة أو قراراً، أو راجع اكتشافاً أو إشارة، '
+    +'أو رد على فجوة. كل كلمة منك تُحفظ دليلاً مصنفاً بمصدره، '
+    +'وردّي استدلال لا حقيقة جديدة.</p>'
+    +'<div class="btn-row">'
+    +'<button class="btn ghost" data-dlg-act="question">سؤال من النظام</button>'
+    +'<button class="btn ghost" data-dlg-act="discovery">راجع اكتشافاً</button></div>'
+    +'<div class="btn-row">'
+    +'<button class="btn ghost" data-dlg-act="signal">راجع إشارة</button>'
+    +'<button class="btn ghost" data-dlg-act="gap">رد على فجوة</button></div>'
+    +'</div>';
+  if(!turns.length)
+    h+='<div class="card"><div class="empty">لا حوار بعد.<br>'
+      +'ابدأ بجملة واحدة عن شيء حدث أو قرار يفكر فيه عقلك.</div></div>';
+  turns.forEach(function(t){
+    h+='<div class="dlg-turn '+(t.role==='system'?'sys':'me')+'">'
+      +'<div class="dlg-who">'+(t.role==='system'
+        ?'العين · استدلال':'أنت · حقيقة قلتها')+'</div>'
+      +'<p>'+esc(t.text)+'</p>'
+      +'<div class="meta">'+fmtDate(t.at)+'</div></div>';
+  });
+  var types=[['personal','معلومة'],['decision','قرار'],['event','حدث'],
+    ['goal','هدف'],['knowledge','فكرة']];
+  h+='<div class="card"><div class="chips">'+types.map(function(t){
+      return '<button class="chip'+(dlgType===t[0]?' active':'')
+        +'" data-dlg-type="'+t[0]+'">'+t[1]+'</button>';}).join('')+'</div>'
+    +'<textarea id="dlg-text" placeholder="اكتب بكلماتك…"></textarea>'
+    +'<button class="btn" id="dlg-send">أرسل واربطه بما تعرفه</button>'
+    +'<button class="btn ghost" id="dlg-copy">انسخ ملخص الحوار لـ Muse</button>'
+    +'<button class="btn ghost" id="dlg-back">رجوع</button></div>';
+  return h;
+}
+function bindDialogue(el){
+  el.querySelectorAll('[data-dlg-type]').forEach(function(b){
+    b.addEventListener('click',function(){dlgType=b.dataset.dlgType;render();});});
+  var back=$('#dlg-back');
+  if(back)back.addEventListener('click',function(){
+    homeMode=null;render();window.scrollTo(0,0);});
+  var send=$('#dlg-send');
+  if(send)send.addEventListener('click',function(){
+    var txt=$('#dlg-text').value.trim();
+    if(!txt){toast('اكتب شيئاً أولاً');return;}
+    var out=C.dialogueTurn(state,{text:txt,type:dlgType});
+    save();
+    toast(out&&out.evidence?'حفظته وربطته.':'هذا مسجل عندي أصلاً؛ التكرار لا يضيف دليلاً.');
+    render();window.scrollTo(0,document.body.scrollHeight);});
+  var copy=$('#dlg-copy');
+  if(copy)copy.addEventListener('click',function(){
+    copyText(JSON.stringify(C.dialogueExport(state),null,2),
+      'نسخت ملخص الحوار. الصقه الآن عند Muse.');});
+  el.querySelectorAll('[data-dlg-act]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var act=b.dataset.dlgAct,text='';
+      if(act==='question'){
+        var sel=C.selectNextQuestion(state,QUESTIONS);
+        var impq=C.pendingImportedQuestions(state);
+        text=impq.length?'سؤال من Muse ينتظر جوابك: '+impq[0].body
+          :sel?'سؤالي لك: '+sel.question.text
+          :'لا أسئلة مفتوحة عندي الآن. اكتب ما حدث معك اليوم.';
+      }else if(act==='discovery'){
+        var all=unifiedDiscoveries(importedDiscoveries(),localDiscoveries());
+        if(all.length){
+          var f=C.reasoningFile(state,{kind:'discovery',object:all[0].d});
+          text='نراجع اكتشاف «'+all[0].d.title+'»: '+f.supportLabel
+            +'. تفسيرات بديلة: '
+            +(f.alternatives.map(function(a){return a.title;}).join('؛ ')
+              ||'لا تفسيرات كافية بعد')
+            +'. ما لا أعرفه: '
+            +(f.unknown.length?(f.unknown[0].question||''):'لا فجوة مسجلة')
+            +'. ما رأيك أنت؟';
+        }else text='لا اكتشافات بعد لمراجعتها. أجب عن أسئلة أكثر وسأبدأ الربط.';
+      }else if(act==='signal'){
+        var sig=currentSignals().signals[0];
+        text=sig?'نراجع إشارة «'+sig.title+'»: '+sig.reason
+            +' هل ما زالت صحيحة اليوم؟'
+          :'لا إشارات تستحق انتباهك الآن.';
+      }else{
+        var ctx=C.buildContext(state,{text:'',topic:'general'});
+        text=ctx.gaps.length?'فجوة تنتظر جوابك: '+ctx.gaps[0].question
+          :'لا فجوات مفتوحة في سياقك العام الآن.';
+      }
+      C.addDialogueTurn(state,{role:'system',kind:act,text:text,
+        epistemic:'INFERENCE'});
+      save();render();window.scrollTo(0,document.body.scrollHeight);});});
+}
+
 function renderNow(){
   var el=$('#sec-now');
   var answered=Object.keys(state.answers).length;
@@ -471,6 +608,11 @@ function renderNow(){
   var h=screenHead('Personal Life Intelligence System','نظرة على حياتك',
     'ما يستحق انتباهك الآن',true);
 
+  if(homeMode==='dialogue'){
+    el.innerHTML=h+dialogueHTML();
+    bindDialogue(el);
+    return;
+  }
   if(homeMode==='context'){
     el.innerHTML=h+contextHTML();
     bindContext(el);
@@ -544,6 +686,7 @@ function renderNow(){
       +(sel&&homeMode!=='question'&&answered>0?'<button class="link-btn" id="home-q">سؤال جديد</button>':'')
       +'<button class="link-btn" id="home-cap">اكتب شيئاً حدث</button>'
       +'<button class="link-btn" id="home-ctx">عندي قرار</button>'
+      +'<button class="link-btn" id="home-dlg">حوار ذكي</button>'
       +'<button class="link-btn" id="home-disc">اكتشافاتي</button>'
       +'</div>';
   }
@@ -604,6 +747,7 @@ function renderNow(){
   bind('#home-q',function(){homeMode='question';render();});
   bind('#home-cap',function(){homeMode='capture';render();});
   bind('#home-ctx',function(){homeMode='context';render();window.scrollTo(0,0);});
+  bind('#home-dlg',function(){homeMode='dialogue';render();window.scrollTo(0,0);});
   bind('#home-disc',function(){show('discoveries');});
   bind('#go-disc',function(){show('discoveries');});
   bind('#go-exp',function(){show('discoveries');});
@@ -745,6 +889,7 @@ function discDetailHTML(item){
       +'فالاستنتاج يحتاج مراجعة لا دفاعاً.</p>';
   else h+='<p class="muted">غير متوفر بعد؛ التجربة الصغيرة هي الحكم.</p>';
   h+='</div>';
+  try{h+=reasoningHTML(C.reasoningFile(state,{kind:'discovery',object:d}));}catch(e){}
   h+='<div class="card"><h2>الخطوة التالية المقترحة</h2>'
     +(d.experiment?'<p>'+esc(d.experiment)+'</p>'
       :'<p class="muted">لا خطوة مقترحة مسجلة بعد.</p>')
@@ -883,6 +1028,12 @@ function analysisHTML(){
       +'<div class="meta-row"><span class="status-pill">'
       +esc(x.supportLabel||'يحتاج إلى تحقق')+'</span>'
       +'<span>أدلة مرتبطة: '+((x.evidence||[]).length)+'</span></div>';
+    try{var rf=C.reasoningFile(state,{kind:'hypothesis',id:x.id});
+      h+='<p class="muted">ملف الاستدلال: أعرف '+rf.known.length
+        +'، أعارض بـ'+rf.opposing.length
+        +'، تفسيرات بديلة: '
+        +(rf.alternatives.map(function(a){return a.title;}).join('؛ ')
+          ||'غير كافٍ للحكم بعد')+'</p>';}catch(e){}
     (x.evidence||[]).slice(0,3).forEach(function(eid){
       var e=state.evidence.filter(function(y){return y.id===eid;})[0];
       if(!e)return;
@@ -1040,19 +1191,9 @@ function renderDiscoveries(){
   el.querySelectorAll('[data-outcome]').forEach(function(b){
     b.addEventListener('click',function(){
       var x=state.experiments.filter(function(e){return e.id===b.dataset.exp;})[0];if(!x)return;
-      x.actual=$('#act-'+x.id).value.trim();x.lesson=$('#les-'+x.id).value.trim();
-      x.status='done';x.outcome=b.dataset.outcome;
-      x.outcomeLabel=b.dataset.outcome==='success'?'مدعوم بالأدلة'
-        :b.dataset.outcome==='partial'?'دعم جزئي':'لم تدعمه التجربة';
-      delete x.updateFormula;
-      if(x.actual)state.evidence.push({id:C.uid('ev'),type:'experiment',
-        title:'نتيجة تجربة: '+x.title,body:x.actual,source:'user',
-        date:new Date().toISOString(),recordedAt:new Date().toISOString(),occurredAt:null,validUntil:null,epistemic:'FACT',history:[],confidence:0.95,
-        status:'active',domain:'thinking',tags:['experiment-result']});
-      if(x.lesson)state.evidence.push({id:C.uid('ev'),type:'experiment',title:'درس: '+x.title,
-        body:x.lesson,source:'user',date:new Date().toISOString(),recordedAt:new Date().toISOString(),occurredAt:null,validUntil:null,epistemic:'FACT',history:[],confidence:0.9,
-        status:'active',domain:'thinking',tags:['lesson']});
-      save();toast('سجلت النتيجة. العين تعلمت.');render();});});
+      C.recordExperimentOutcome(state,x.id,b.dataset.outcome,
+        $('#act-'+x.id).value,$('#les-'+x.id).value);
+      save();toast('سجلت النتيجة وراجعت بها الفرضية. العين تعلمت.');render();});});
 }
 
 /* ---------- ذاكرتي: كل شيء هنا، ببساطة ---------- */
