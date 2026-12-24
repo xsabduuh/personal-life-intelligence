@@ -6,8 +6,9 @@
 var C=window.PLISCore, QUESTIONS=window.QUESTIONS||[];
 var state=C.emptyState();
 var currentSec='now', memSearch='', selectedNode=null;
-var homeMode=null; /* null | 'question' | 'capture' | 'impq' */
+var homeMode=null; /* null | 'question' | 'capture' | 'impq' | 'followup' */
 var impqDismissed=false; /* «ليس الآن» لهذه الجلسة فقط، يعود عند الفتح القادم */
+var followupDismissed=false; /* نفس الشيء لسؤال «لماذا؟» الأعمق */
 
 /* ---------- IndexedDB (نفس v1 تماماً) ---------- */
 function idb(){return new Promise(function(res,rej){
@@ -36,6 +37,22 @@ function download(name,text){var a=document.createElement('a');
   setTimeout(function(){URL.revokeObjectURL(a.href);},4000);}
 function pickFile(cb){var i=document.createElement('input');i.type='file';i.accept='.json,application/json';
   i.onchange=function(){var f=i.files[0];if(!f)return;f.text().then(cb);};i.click();}
+function copyText(text,okMsg){
+  function fallback(){
+    var ta=document.createElement('textarea');ta.value=text;
+    ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);
+    ta.focus();ta.select();
+    var done=false;try{done=document.execCommand('copy');}catch(e){}
+    document.body.removeChild(ta);
+    toast(done?okMsg:'تعذر النسخ. استعمل زر تنزيل الملف.');}
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(function(){toast(okMsg);},fallback);
+  }else fallback();}
+function daysWord(n){
+  if(n===0)return 'بدأتها اليوم';
+  if(n===1)return 'بدأتها أمس';
+  if(n===2)return 'بدأتها قبل يومين';
+  return 'بدأتها قبل '+n+' أيام';}
 
 /* ---------- navigation: 3 أقسام فقط ---------- */
 document.querySelectorAll('#dock button').forEach(function(b){
@@ -124,6 +141,32 @@ function bindImpQuestion(root){
   var later=$('#impq-later');
   if(later)later.addEventListener('click',function(){
     impqDismissed=true;homeMode=null;render();});
+}
+
+/* ---------- سؤال أعمق واحد من كلامه الحر: لماذا؟ ---------- */
+function followupHTML(ev){
+  return '<p class="muted">سؤال أعمق عن كلامك أنت. جوابك يعلّمني ما وراء الجواب.</p>'
+    +'<p class="step-title">قلت '+esc(C.quote(ev))+'</p>'
+    +'<p>لماذا هذا مهم لك؟</p>'
+    +'<textarea id="fu-free" placeholder="بكلماتك…"></textarea>'
+    +'<button class="btn" data-fu-send="'+esc(ev.id)+'">إرسال جوابي</button>'
+    +'<div class="btn-row"><button class="btn ghost" id="fu-later">ليس الآن</button>'
+    +'<button class="btn ghost" data-fu-skip="'+esc(ev.id)+'">لا تسألني عن هذا</button></div>';
+}
+function bindFollowup(root){
+  root.querySelectorAll('[data-fu-send]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var txt=$('#fu-free').value.trim();
+      if(!txt){toast('اكتب جوابك أولاً');return;}
+      if(C.answerFollowup(state,b.dataset.fuSend,txt)){
+        homeMode=null;save();toast('سجلت جوابك. شكراً.');render();}});});
+  root.querySelectorAll('[data-fu-skip]').forEach(function(b){
+    b.addEventListener('click',function(){
+      C.skipFollowup(state,b.dataset.fuSkip);homeMode=null;save();
+      toast('حسناً، لن أسألك عن هذا.');render();});});
+  var later=$('#fu-later');
+  if(later)later.addEventListener('click',function(){
+    followupDismissed=true;homeMode=null;render();});
 }
 
 /* ---------- اكتشاف بثلاثة أسطر ---------- */
@@ -226,20 +269,31 @@ function renderNow(){
   var sel=C.selectNextQuestion(state,QUESTIONS);
   var impq=C.pendingImportedQuestions(state);
   var showImpq=impq.length&&!impqDismissed;
-  var h='<div class="card"><div class="step-label">خطوتك الآن</div>';
+  var fu=C.pendingFollowup(state);
+  var showFu=!!fu&&!followupDismissed;
+  var h='<div class="card"><div class="step-label">خطوتك الآن</div>'
+    +(answered>0?'<p class="muted">أجبت عن '+answered+' من '+QUESTIONS.length+' سؤالاً.</p>':'');
 
   if(homeMode==='impq'&&impq.length){
     h+=impQuestionHTML(impq[0],impq.length);
+  }else if(homeMode==='followup'&&fu){
+    h+=followupHTML(fu);
   }else if(homeMode==='capture'){
     h+=captureHTML();
   }else if(homeMode==='question'&&sel){
     h+='<p class="muted">أجب عن هذا السؤال، وأنا أربط جوابك بكل ما قلته من قبل.</p>'+questionHTML(sel);
   }else if(exp){
+    var expDays=C.experimentDays(exp),expDue=C.experimentDue(exp);
     h+='<p class="step-title">'+esc(exp.title)+'</p>'
-      +threeLines('عندك تجربة جارية بدأتها بنفسك.',
+      +threeLines(expDue
+            ?'مر أسبوع على تجربتك ('+daysWord(expDays)+'). ماذا حدث؟'
+            :'عندك تجربة جارية، '+daysWord(expDays)+'.',
           'التجربة الصغيرة هي كيف نعرف الحقيقة، لا التخمين.',
-          exp.hypothesis||'أكمل تجربتك هذا الأسبوع، ثم أخبرني بالنتيجة.')
-      +'<button class="btn" id="go-exp">أنهيتها — أخبرك بالنتيجة</button>'
+          expDue?'أخبرني بالنتيجة كما حدثت، نجاحاً كانت أو لا. كل نتيجة تعلّمني.'
+            :(exp.hypothesis||'أكمل تجربتك هذا الأسبوع، ثم أخبرني بالنتيجة.'))
+      +'<button class="btn" id="go-exp">'
+      +(expDue?'أخبرك بما حدث':'أنهيتها — أخبرك بالنتيجة')+'</button>'
+      +(expDue?'<button class="btn ghost" id="exp-more">أحتاج أسبوعاً آخر</button>':'')
       +'<button class="btn ghost" id="go-disc">أرني كل اكتشافاتي</button>';
   }else if(imp.length){
     h+='<p class="muted">وجدت رابطاً في كلامك. هذه أهم خطوة الآن:</p>'
@@ -249,6 +303,8 @@ function renderNow(){
       +localCardHTML(locals[0],true);
   }else if(showImpq){
     h+=impQuestionHTML(impq[0],impq.length);
+  }else if(showFu){
+    h+=followupHTML(fu);
   }else if(answered===0&&sel){
     h+='<p class="step-title">أبدأ فارغة، وأسألك من الصفر</p>'
       +'<p>لا أعرف عنك شيئاً بعد، ولن أخترع. أجب عن أسئلتي، '
@@ -266,10 +322,13 @@ function renderNow(){
   }
 
   var impqIsMain=showImpq&&!exp&&!imp.length&&!locals.length&&homeMode!=='question';
+  var fuIsMain=showFu&&!exp&&!imp.length&&!locals.length&&!showImpq&&homeMode!=='question';
   if(homeMode!=='capture'){
     h+='<div class="link-row">'
       +(impq.length&&homeMode!=='impq'&&!impqIsMain
         ?'<button class="link-btn" id="home-impq">سؤال من Muse ('+impq.length+')</button>':'')
+      +(fu&&homeMode!=='followup'&&!fuIsMain
+        ?'<button class="link-btn" id="home-fu">سؤال أعمق</button>':'')
       +(sel&&homeMode!=='question'&&answered>0?'<button class="link-btn" id="home-q">سؤال جديد</button>':'')
       +'<button class="link-btn" id="home-cap">اكتب شيئاً حدث</button>'
       +'<button class="link-btn" id="home-disc">اكتشافاتي</button>'
@@ -277,14 +336,19 @@ function renderNow(){
   }
   h+='</div>';
   el.innerHTML=h;
-  bindQuestions(el);bindDiscoveryActions(el,locals);bindImpQuestion(el);
+  bindQuestions(el);bindDiscoveryActions(el,locals);bindImpQuestion(el);bindFollowup(el);
   var bind=function(id,fn){var n=$(id);if(n)n.addEventListener('click',fn);};
   bind('#home-impq',function(){impqDismissed=false;homeMode='impq';render();});
+  bind('#home-fu',function(){followupDismissed=false;homeMode='followup';render();});
   bind('#home-q',function(){homeMode='question';render();});
   bind('#home-cap',function(){homeMode='capture';render();});
   bind('#home-disc',function(){show('discoveries');});
   bind('#go-disc',function(){show('discoveries');});
   bind('#go-exp',function(){show('discoveries');});
+  bind('#exp-more',function(){
+    var x=runningExperiment();if(!x)return;
+    x.extendedAt=new Date().toISOString();save();
+    toast('حسناً، أسبوع آخر. سأسألك بعده.');render();});
   bind('#go-deep',function(){show('memory');});
   bind('#cap-back',function(){homeMode=null;render();});
   bind('#cap-add',function(){
@@ -298,7 +362,9 @@ function renderNow(){
 /* ---------- اكتشافاتي + تجاربي ---------- */
 function experimentHTML(x){
   var h='<div class="card"><div class="step-label">'
-    +(x.status==='running'?'تجربة جارية':'تجربة منتهية')+' · بدأت '+fmtDate(x.date)+'</div>'
+    +(x.status==='running'
+      ?(C.experimentDue(x)?'مر أسبوع — ماذا حدث؟':'تجربة جارية · '+daysWord(C.experimentDays(x)))
+      :'تجربة منتهية · بدأت '+fmtDate(x.date))+'</div>'
     +'<p class="step-title" style="font-size:20px">'+esc(x.title)+'</p>';
   if(x.hypothesis)h+='<p><b class="gold">ماذا تفعل؟</b> '+esc(x.hypothesis)+'</p>';
   if(x.expected)h+='<p><b class="gold">ماذا تتوقع؟</b> '+esc(x.expected)+'</p>';
@@ -313,7 +379,9 @@ function experimentHTML(x){
       +'<button class="btn" data-outcome="success" data-exp="'+esc(x.id)+'">نجحت</button>'
       +'<div class="btn-row">'
       +'<button class="btn ghost" data-outcome="partial" data-exp="'+esc(x.id)+'">جزئياً</button>'
-      +'<button class="btn danger" data-outcome="failure" data-exp="'+esc(x.id)+'">لم تنجح</button></div>';
+      +'<button class="btn danger" data-outcome="failure" data-exp="'+esc(x.id)+'">لم تنجح</button></div>'
+      +(C.experimentDue(x)
+        ?'<button class="btn ghost" data-extend="'+esc(x.id)+'">أحتاج أسبوعاً آخر</button>':'');
   }
   if(x.updateFormula){
     h+='<details><summary>أرني الدليل</summary><div class="formula">'+esc(x.updateFormula)+'</div></details>';
@@ -352,6 +420,11 @@ function renderDiscoveries(){
     +'<button class="btn" id="exp-add">ابدأ التجربة</button></details></div>';
   el.innerHTML=h;
   bindDiscoveryActions(el,locals);
+  el.querySelectorAll('[data-extend]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var x=state.experiments.filter(function(e){return e.id===b.dataset.extend;})[0];if(!x)return;
+      x.extendedAt=new Date().toISOString();save();
+      toast('حسناً، أسبوع آخر. سأسألك بعده.');render();});});
   var dn=$('#disc-now');if(dn)dn.addEventListener('click',function(){show('now');});
   $('#exp-add').addEventListener('click',function(){
     var title=$('#exp-title').value.trim();if(!title){toast('اكتب ما التجربة أولاً');return;}
@@ -368,6 +441,10 @@ function renderDiscoveries(){
       x.confidence=upd.posterior;x.status='done';x.outcome=b.dataset.outcome;
       x.updateFormula='تحديث الثقة بالحساب: '+upd.formula+' ← من '
         +Math.round(upd.prior*100)+'٪ إلى '+Math.round(upd.posterior*100)+'٪';
+      if(x.actual)state.evidence.push({id:C.uid('ev'),type:'experiment',
+        title:'نتيجة تجربة: '+x.title,body:x.actual,source:'user',
+        date:new Date().toISOString(),confidence:0.95,
+        status:'active',domain:'thinking',tags:['experiment-result']});
       if(x.lesson)state.evidence.push({id:C.uid('ev'),type:'experiment',title:'درس: '+x.title,
         body:x.lesson,source:'user',date:new Date().toISOString(),confidence:0.9,
         status:'active',domain:'thinking',tags:['lesson']});
@@ -379,12 +456,9 @@ var DOMAIN_COLORS={money:'#D6AD55',work:'#7FB2E5',learning:'#9FE5C0',health:'#E5
 function graphHTML(){
   if(!state.nodes.length)return '<div class="empty">الخريطة فارغة بعد.<br>كل جواب يضيف إليها.</div>';
   var cov=C.coverage(state,QUESTIONS);
-  var h='<p class="muted">هذه خريطة حياتك كما بنيتها من أجوبتك. المس أي نقطة لترى روابطها.</p>';
-  var W=360,H=360,cx=W/2,cy=H/2,R=128,pos={};
-  state.nodes.forEach(function(n,i){
-    var a=(i/state.nodes.length)*Math.PI*2-Math.PI/2;
-    var rr=n.type==='domain'?R*0.55:R;
-    pos[n.id]={x:cx+Math.cos(a)*rr,y:cy+Math.sin(a)*rr};});
+  var h='<p class="muted">هذه خريطة حياتك، كل مجال في جهته ولونه. المس أي نقطة لترى اسمها وروابطها.</p>';
+  var W=360,H=360;
+  var pos=C.graphLayout(state.nodes,W);
   h+='<svg id="graph" viewBox="0 0 '+W+' '+H+'">';
   state.links.forEach(function(l){
     if(!pos[l.from]||!pos[l.to])return;
@@ -395,8 +469,11 @@ function graphHTML(){
     var r=n.type==='domain'?13:8+Math.min(n.weight,5);
     h+='<circle data-node="'+esc(n.id)+'" cx="'+p.x+'" cy="'+p.y+'" r="'+r+'" fill="'+col
       +'" fill-opacity="0.85" stroke="#050914" stroke-width="1.5"/>';
-    h+='<text x="'+p.x+'" y="'+(p.y+r+13)+'">'
-      +esc(n.label.length>16?n.label.slice(0,15)+'…':n.label)+'</text>';});
+    /* Labels only where they help: domain names always, a tapped
+       point shows its name below. Seventy labels were unreadable. */
+    if(n.type==='domain'||n.id===selectedNode)
+      h+='<text x="'+p.x+'" y="'+(p.y+r+13)+'">'
+        +esc(n.label.length>16?n.label.slice(0,15)+'…':n.label)+'</text>';});
   h+='</svg><div id="node-info">';
   if(selectedNode){
     var n=state.nodes.filter(function(x){return x.id===selectedNode;})[0];
@@ -428,12 +505,16 @@ function renderMemory(){
     +'أجبت عن '+answered+' سؤالاً حتى الآن.</p>';
 
   h+='<div class="card"><h2>جلسة عميقة مع Muse</h2>'
-    +'<p>عندما تريد نظرة أعمق:</p>'
-    +'<p>١. اضغط الزر الأول، سيُنزَّل ملف.</p>'
-    +'<p>٢. أرسل الملف إلى Muse في المحادثة.</p>'
-    +'<p>٣. عندما يرد عليك بملف، اضغط الزر الثاني واختره.</p>'
-    +'<button class="btn" id="deep-export">١ — نزّل ملف الجلسة</button>'
-    +'<button class="btn ghost" id="deep-import">٢ — أدخل رد Muse</button></div>';
+    +'<p>عندما تريد نظرة أعمق، بلا ملفات:</p>'
+    +'<p>١. انسخ نص الجلسة والصقه عند Muse في المحادثة.</p>'
+    +'<p>٢. انسخ رد Muse والصقه هنا كما هو.</p>'
+    +'<button class="btn" id="deep-copy">١ — انسخ نص الجلسة</button>'
+    +'<textarea id="deep-paste" placeholder="٢ — الصق رد Muse هنا…"></textarea>'
+    +'<button class="btn" id="deep-paste-btn">أدخل هذا الرد</button>'
+    +'<details><summary>أفضّل الملفات</summary>'
+    +'<button class="btn ghost" id="deep-export">نزّل ملف الجلسة</button>'
+    +'<button class="btn ghost" id="deep-import">أدخل رد Muse من ملف</button>'
+    +'</details></div>';
 
   h+='<div class="card"><details'+(selectedNode?' open':'')+'><summary>خريطة حياتي</summary>'
     +graphHTML()+'</details></div>';
@@ -497,19 +578,31 @@ function renderMemory(){
       e.history=(e.history||[]).concat([{body:e.body,date:e.date}]);
       e.body=txt.trim();e.date=new Date().toISOString();e.source='user';e.confidence=0.95;
       save();toast('صححته، والقديم محفوظ.');render();});});
+  function doImport(obj,errMsg){
+    if(!obj){toast(errMsg);return;}
+    var v=C.validateImport(obj);
+    if(!v.ok){toast('لا أستطيع إدخال هذا الرد: '+v.errors.join('؛ '));return;}
+    if(!v.counts.discoveries&&!v.counts.questions&&!v.counts.hypotheses){
+      toast('هذا الرد فارغ، لا اكتشاف ولا سؤال فيه.');return;}
+    var added=C.applyImport(state,obj);save();impqDismissed=false;
+    var msg='دخلت '+added.discoveries+' اكتشافات و'+added.questions+' أسئلة من Muse.';
+    if(added.duplicates)msg+=' تجاهلت '+added.duplicates+' مكررة.';
+    toast(msg);
+    show(added.discoveries?'discoveries':'now');}
+  $('#deep-copy').addEventListener('click',function(){
+    copyText(JSON.stringify(C.exportPackage(state,QUESTIONS),null,2),
+      'نسخت نص الجلسة. الصقه الآن عند Muse.');});
+  $('#deep-paste-btn').addEventListener('click',function(){
+    var txt=$('#deep-paste').value.trim();
+    if(!txt){toast('الصق رد Muse أولاً.');return;}
+    doImport(C.parseImportText(txt),
+      'لم أجد رد Muse في هذا النص. انسخ رده كاملاً كما هو.');});
   $('#deep-export').addEventListener('click',function(){
     download('plis-deep-session.json',JSON.stringify(C.exportPackage(state,QUESTIONS),null,2));
     toast('نزّل الملف. أرسله الآن إلى Muse.');});
   $('#deep-import').addEventListener('click',function(){
     pickFile(function(text){
-      var obj;try{obj=JSON.parse(text);}catch(e){toast('هذا الملف غير صالح.');return;}
-      var v=C.validateImport(obj);
-      if(!v.ok){toast('لا أستطيع إدخال هذا الملف: '+v.errors.join('؛ '));return;}
-      var added=C.applyImport(state,obj);save();impqDismissed=false;
-      var msg='دخلت '+added.discoveries+' اكتشافات و'+added.questions+' أسئلة من Muse.';
-      if(added.duplicates)msg+=' تجاهلت '+added.duplicates+' مكررة.';
-      toast(msg);
-      show(added.discoveries?'discoveries':'now');});});
+      doImport(C.parseImportText(text),'هذا الملف غير صالح.');});});
   $('#bk-plain').addEventListener('click',function(){
     download('plis-backup.json',JSON.stringify(
       {kind:'plis-backup',version:1,exportedAt:new Date().toISOString(),state:state},null,2));

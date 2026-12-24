@@ -6,7 +6,7 @@
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[]};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],followupSkipped:{}};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
@@ -112,6 +112,19 @@
   /* ---- Discovery engine: candidate connections from stored data only ---- */
   function evByTag(state,tag){return state.evidence.filter(function(e){return e.status!=='deleted'&&e.tags&&e.tags.indexOf(tag)>=0;});}
   function nodesByType(state,t){return state.nodes.filter(function(n){return n.type===t;});}
+  /* Personal, not template: name his actual words. Pick the most
+     recent distinct answers; quote a short snippet of each. */
+  function pick(list,n,exclude){
+    var out=[],seen={};
+    (exclude||[]).forEach(function(e){seen[String(e.body||'').trim()]=1;});
+    for(var i=list.length-1;i>=0&&out.length<n;i--){
+      var b=String(list[i].body||'').trim();
+      if(!b||seen[b])continue;seen[b]=1;out.unshift(list[i]);}
+    return out;}
+  function quote(e){
+    var b=String((e&&e.body)||'').trim().replace(/\s+/g,' ');
+    if(b.length>64)b=b.slice(0,63).trim()+'…';
+    return '«'+b+'»';}
   function rankDiscovery(impact,confidence,novelty,cost){
     var score=impact*confidence*(0.6+0.4*novelty)-cost*0.25;
     return {impact:round(impact),confidence:round(confidence),novelty:round(novelty),cost:round(cost),score:round(score),
@@ -142,45 +155,49 @@
         desire=evByTag(state,'desire'),gap=evByTag(state,'behaviour-gap'),
         opps=evByTag(state,'opportunity'),persons=nodesByType(state,'person');
     // 1) unused resource/skill x goal
-    if(unused.length&&goals.length){
+    if(unused.length&&goals.length&&pick(goals,1,pick(unused,2)).length){
+      var u1=pick(unused,2),g1a=pick(goals,2,u1);
       push(mkDiscovery(state,'unused-resource','مورد نائم يخدم هدفاً قائماً',
-        'عندك مورد أو مهارة غير مستغلة، وعندك هدف معلن. الربط بينهما قد يفتح طريقاً أقصر من البدء من الصفر: وظّف هذا المورد مباشرة في خدمة الهدف بدل البحث عن وسيلة جديدة.',
-        unused.slice(0,2).concat(goals.slice(0,2)),['مورد غير مستغل','هدف'],
+        'قلت '+quote(u1[u1.length-1])+'، وقلت أيضاً إن هدفك '+quote(g1a[g1a.length-1])+'. الربط بينهما قد يفتح طريقاً أقصر من البدء من الصفر: وظّف ما عندك أصلاً في خدمة هذا الهدف بدل البحث عن وسيلة جديدة.',
+        u1.concat(g1a),['مورد غير مستغل','هدف'],
         0.85,0.6,0.8,0.3,'تجربة أسبوع واحد: خطوة واحدة صغيرة توظف المورد في الهدف، وقِس النتيجة.',
         ['تجاهل المورد والبحث عن وسيلة جديدة — أبطأ وأعلى كلفة.'],['هل المورد ما زال متاحاً فعلاً؟']));
     }
     // 2) one constraint, several problems/domains
     var cDomains={};constraints.forEach(function(e){cDomains[e.domain]=(cDomains[e.domain]||0)+1;});
     if(constraints.length>=2&&(problems.length>=1||Object.keys(cDomains).length>=2)){
+      var c1=pick(constraints,3),p1=pick(problems,2);
       push(mkDiscovery(state,'root-constraint','قيد واحد قد يفسر مشاكل متعددة',
-        'ظهر القيد نفسه في أكثر من موضع. بدل معالجة كل مشكلة وحدها، عالج القيد الجذري أولاً: تخفيفه قد يحرك عدة مشاكل معاً دفعة واحدة.',
-        constraints.slice(0,3).concat(problems.slice(0,2)),['قيد جذري','مشاكل متعددة'],
+        'القيد نفسه يعود في كلامك: '+c1.map(quote).join('، ')+'. بدل معالجة كل مشكلة وحدها، عالج هذا القيد أولاً: تخفيفه قد يحرك عدة مشاكل معاً دفعة واحدة.',
+        c1.concat(p1),['قيد جذري','مشاكل متعددة'],
         0.9,0.55,0.75,0.45,'تجربة: خفف القيد بنسبة صغيرة لأسبوع وراقب هل تحركت أكثر من مشكلة.',
         ['معالجة كل مشكلة منفصلة — جهد مضاعف ونتيجة جزئية.'],['هل القيد حقيقي أم عادة تفكير؟']));
     }
     // 3) desire vs behaviour gap
-    if(desire.length&&gap.length){
+    if(desire.length&&gap.length&&pick(gap,1,pick(desire,2)).length){
+      var d1=pick(desire,2),gap1=pick(gap,2,d1);
       push(mkDiscovery(state,'contradiction','تناقض بين ما تريده وما يحدث فعلاً',
-        'أجوبتك تُظهر رغبة معلنة وفجوة سلوك في الاتجاه المعاكس. هذا ليس فشلاً، بل معلومة: إما أن الرغبة ليست أولوية حقيقية، أو أن البيئة تعيقها. حسم أيّهما يغير الخطة كلها.',
-        desire.slice(0,2).concat(gap.slice(0,2)),['رغبة معلنة','سلوك فعلي'],
+        'تريد '+quote(d1[d1.length-1])+'، لكنك قلت أيضاً '+quote(gap1[gap1.length-1])+'. هذا ليس فشلاً، بل معلومة: إما أن الرغبة ليست أولوية حقيقية، أو أن البيئة تعيقها. حسم أيّهما يغير الخطة كلها.',
+        d1.concat(gap1),['رغبة معلنة','سلوك فعلي'],
         0.8,0.65,0.7,0.25,'تجربة 3 أيام: أزل عائقاً بيئياً واحداً وراقب هل يتغير السلوك.',
         ['لوم الذات وزيادة الضغط — لا يغير البيئة.'],['أيّهما أصدق: الرغبة أم السلوك؟']));
     }
     // 4) two goals, one action (shared domain/tag)
     if(goals.length>=2){
-      var g0=goals[0],g1=null;
-      for(var i=1;i<goals.length;i++){if(goals[i].domain!==g0.domain){g1=goals[i];break;}}
+      var g0=goals[goals.length-1],g1=null;
+      for(var i=goals.length-2;i>=0;i--){if(goals[i].domain!==g0.domain&&goals[i].body!==g0.body){g1=goals[i];break;}}
       if(g1)push(mkDiscovery(state,'two-goals','هدفان من مجالين مختلفين، فعل واحد',
-        'هدفان من مجالين مختلفين قد يخدمان بفعل واحد مركّب بدل جهدين منفصلين. ابحث عن الفعل الذي يتقاطع عنده الهدفان.',
+        'عندك هدفان: '+quote(g0)+' و'+quote(g1)+'. قد يخدمان بفعل واحد مركّب بدل جهدين منفصلين: ابحث عن الفعل الذي يتقاطع عنده الهدفان.',
         [g0,g1],['هدف أول','هدف ثانٍ','فعل مشترك'],
         0.75,0.5,0.85,0.35,'تجربة: صمّم فعلاً أسبوعياً واحداً يخدم الهدفين معاً وجرّبه مرة.',
         ['تقديم هدف وتأجيل الآخر — خسارة زخم.'],['ما الفعل المشترك الممكن فعلاً؟']));
     }
     // 5) skill x opportunity
-    if(evByTag(state,'skill').length&&opps.length){
+    if(evByTag(state,'skill').length&&opps.length&&pick(opps,1,pick(evByTag(state,'skill'),2)).length){
+      var sk1=pick(evByTag(state,'skill'),2),op1=pick(opps,2,sk1);
       push(mkDiscovery(state,'skill-opportunity','مهارة تلتقي فرصة',
-        'مهارة عندك وفرصة في بيئتك ظهرا معاً في أجوبتك. التقاطع بينهما هو غالباً أرخص نقطة بداية، لأنك لا تبدأ من الصفر في أيٍّ منهما.',
-        evByTag(state,'skill').slice(0,2).concat(opps.slice(0,2)),['مهارة','فرصة'],
+        'مهارتك '+quote(sk1[sk1.length-1])+' تلتقي فرصة قلت عنها '+quote(op1[op1.length-1])+'. هذا التقاطع غالباً أرخص نقطة بداية، لأنك لا تبدأ من الصفر في أيٍّ منهما.',
+        sk1.concat(op1),['مهارة','فرصة'],
         0.85,0.55,0.8,0.3,'تجربة: خطوة اتصال أو عرض صغير واحد خلال أسبوع، بلا التزام كبير.',
         ['انتظار فرصة أفضل — كلفة الانتظار خفية.'],['هل الفرصة ما زالت مفتوحة؟']));
     }
@@ -188,9 +205,11 @@
     var dormant=persons.filter(function(p){
       return state.links.filter(function(l){return l.from===p.id||l.to===p.id;}).length<=1;});
     if(dormant.length&&(problems.length||goals.length)){
+      var mention=state.evidence.filter(function(e){return e.id===dormant[0].evidenceId;});
+      var pg1=pick(problems.length?problems:goals,2);
       push(mkDiscovery(state,'dormant-person','شخص في خريطتك برابط واحد نائم',
-        'شخص ذكرته مرة واحدة فقط ولم يرتبط بشيء آخر بعد، بينما عندك هدف أو مشكلة قائمة. أحياناً يكون الرابط النائم هو أقصر طريق.',
-        (problems.length?problems:goals).slice(0,2),[dormant[0].label,'هدف/مشكلة'],
+        'ذكرت «'+dormant[0].label+'» مرة واحدة فقط ولم يرتبط بشيء آخر بعد، بينما عندك '+quote(pg1[pg1.length-1])+'. أحياناً يكون الرابط النائم هو أقصر طريق.',
+        mention.concat(pg1),[dormant[0].label,'هدف/مشكلة'],
         0.6,0.4,0.85,0.2,'تجربة: تواصل واحد خفيف بلا طلب مباشر، وراقب ما يفتح.',
         ['البحث عن أشخاص جدد — أبطأ.'],['ما طبيعة علاقتك الحالية بهذا الشخص؟']));
     }
@@ -198,9 +217,11 @@
     var vals=Object.keys(state.values).filter(function(k){return k.indexOf('value:')===0;})
       .sort(function(a,b){return state.values[b]-state.values[a];});
     if(vals.length>=2&&state.values[vals[0]]>=2&&state.values[vals[1]]>=2){
+      var vEv=pick(state.evidence.filter(function(e){
+        return e.status!=='deleted'&&e.tags&&(e.tags.indexOf(vals[0])>=0||e.tags.indexOf(vals[1])>=0);}),3);
       push(mkDiscovery(state,'value-conflict','قيمتان قويتان تتنافسان في أجوبتك',
-        'قيمتان ظهرتا بقوة متقاربة في أجوبتك. كثير من قراراتك الصعبة قد تكون في الحقيقة صراعاً بينهما، لا نقصاً في المعلومات. تسمية الصراع نصف الحل.',
-        state.evidence.slice(-3),[vals[0].slice(6),vals[1].slice(6)],
+        'قيمتان ظهرتا بقوة متقاربة في أجوبتك: «'+vals[0].slice(6)+'» و«'+vals[1].slice(6)+'». كثير من قراراتك الصعبة قد تكون في الحقيقة صراعاً بينهما، لا نقصاً في المعلومات. تسمية الصراع نصف الحل.',
+        vEv.length?vEv:pick(state.evidence,3),[vals[0].slice(6),vals[1].slice(6)],
         0.7,0.5,0.75,0.2,'تجربة: في قرارك القادم، اكتب أي قيمة يخدم كل خيار قبل أن تختار.',
         ['تجاهل الصراع — يعود في كل قرار.'],['أي قيمة تتقدم عند التعارض الحقيقي؟']));
     }
@@ -212,7 +233,7 @@
   function exportPackage(state,questions){
     var cov=coverage(state,questions);
     return {kind:'plis-deep-session',version:1,exportedAt:new Date().toISOString(),
-      instructions:'حلّل هذه الحزمة واكتشف روابط غير بديهية. أعد JSON بالشكل: {"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"","alternatives":[],"unknowns":[]}],"questions":[{"text":"","domain":"goals","options":["",""]}],"hypotheses":[{"text":"","confidence":0.5}]}. لا تخترع حقائق عني؛ كل اكتشاف مربوط بأدلة موجودة.',
+      instructions:'حلّل هذه الحزمة واكتشف روابط غير بديهية. أعد JSON فقط (يمكن داخل كتلة كود) بالشكل: {"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"","alternatives":[],"unknowns":[]}],"questions":[{"text":"","domain":"goals","options":["",""]}],"hypotheses":[{"text":"","confidence":0.5}]}. سألصق ردك كما هو في التطبيق. لا تخترع حقائق عني؛ كل اكتشاف مربوط بأدلة موجودة.',
       coverage:cov,values:state.values,
       evidence:state.evidence.filter(function(e){return e.status!=='deleted';}),
       nodes:state.nodes,links:state.links,hypotheses:state.hypotheses,
@@ -278,13 +299,112 @@
     return ev;
   }
 
+  /* ---- One deeper question from his own long free words ----
+     A long free answer or manual note earns a single «لماذا؟».
+     Answered once (evidence tag 'followup-answer', questionId =
+     the original evidence id) or skipped for good; old states
+     without followupSkipped read fine. */
+  function pendingFollowup(state){
+    var skipped=state.followupSkipped||{};
+    var done={};
+    state.evidence.forEach(function(e){
+      if(e.tags&&e.tags.indexOf('followup-answer')>=0&&e.questionId)done[e.questionId]=1;});
+    for(var i=state.evidence.length-1;i>=0;i--){
+      var e=state.evidence[i];
+      if(e.status==='deleted'||e.source!=='user'||skipped[e.id]||done[e.id])continue;
+      if(!e.tags||(e.tags.indexOf('free-answer')<0&&e.tags.indexOf('manual')<0))continue;
+      if(String(e.body||'').trim().length<40)continue;
+      return e;
+    }
+    return null;
+  }
+  function answerFollowup(state,evId,label){
+    var orig=state.evidence.filter(function(e){return e.id===evId;})[0];
+    if(!orig||!label||!String(label).trim())return null;
+    var ev={id:uid('ev'),type:'personal',title:'لماذا؟ — '+(orig.title||''),
+      body:String(label).trim(),source:'user',date:new Date().toISOString(),
+      confidence:0.95,status:'active',domain:orig.domain||'thinking',
+      tags:['followup-answer'],questionId:orig.id};
+    state.evidence.push(ev);
+    return ev;
+  }
+  function skipFollowup(state,evId){
+    state.followupSkipped=state.followupSkipped||{};
+    state.followupSkipped[evId]=new Date().toISOString();
+  }
+
+  /* ---- Deep session without files: paste Muse's reply as-is ----
+     Accepts raw JSON, a ```json fence, or JSON inside prose.
+     Returns the parsed object or null; validation stays separate. */
+  function parseImportText(text){
+    if(!text||typeof text!=='string')return null;
+    var t=text.trim();
+    var fence=t.match(/```(?:json)?\s*([\s\S]*?)```/);
+    if(fence)t=fence[1].trim();
+    try{var o=JSON.parse(t);return (o&&typeof o==='object')?o:null;}catch(e){}
+    var start=t.indexOf('{'),end=t.lastIndexOf('}');
+    if(start>=0&&end>start){
+      try{var o2=JSON.parse(t.slice(start,end+1));
+        return (o2&&typeof o2==='object')?o2:null;}catch(e2){}
+    }
+    return null;
+  }
+
+  /* ---- Experiment follow-up: a week passes, the eye asks ----
+     Old experiments have no extendedAt; age counts from start.
+     «أحتاج أسبوعاً آخر» sets extendedAt and the week restarts. */
+  function experimentDays(exp,now){
+    if(!exp||!exp.date)return 0;
+    var from=new Date(exp.extendedAt||exp.date).getTime();
+    var to=(now?new Date(now):new Date()).getTime();
+    if(isNaN(from)||isNaN(to))return 0;
+    return Math.max(0,Math.floor((to-from)/86400000));
+  }
+  function experimentDue(exp,now){
+    return !!exp&&exp.status==='running'&&experimentDays(exp,now)>=7;
+  }
+
+  /* ---- Life map layout: nodes grouped by domain, not one crowded
+     circle. Pure and deterministic so it is testable. Each present
+     domain owns a sector; its domain node sits nearer the centre,
+     its other nodes cluster on two outer rings inside the sector.
+     Nodes with no known domain go on a small inner ring. ---- */
+  function graphLayout(nodes,size){
+    var W=size||360,cx=W/2,cy=W/2,pos={};
+    var present=DOMAINS.filter(function(d){
+      return nodes.some(function(n){return n.domain===d;});});
+    var k=Math.max(present.length,1),sector=Math.PI*2/k;
+    present.forEach(function(d,di){
+      var a0=-Math.PI/2+di*sector;
+      var inD=nodes.filter(function(n){return n.domain===d;});
+      var dom=inD.filter(function(n){return n.type==='domain';});
+      var rest=inD.filter(function(n){return n.type!=='domain';})
+        .sort(function(a,b){return (b.weight||1)-(a.weight||1);});
+      dom.forEach(function(n){
+        pos[n.id]={x:cx+Math.cos(a0)*W*0.19,y:cy+Math.sin(a0)*W*0.19};});
+      var spread=Math.min(sector*0.82,Math.max(rest.length,1)*0.11);
+      rest.forEach(function(n,i){
+        var t=rest.length===1?0:(i/(rest.length-1)-0.5);
+        var a=a0+t*spread;
+        var r=W*(i%2?0.43:0.345);
+        pos[n.id]={x:cx+Math.cos(a)*r,y:cy+Math.sin(a)*r};});
+    });
+    var loose=nodes.filter(function(n){return DOMAINS.indexOf(n.domain)<0;});
+    loose.forEach(function(n,i){
+      var a=-Math.PI/2+(loose.length?i/loose.length:0)*Math.PI*2;
+      pos[n.id]={x:cx+Math.cos(a)*W*0.11,y:cy+Math.sin(a)*W*0.11};});
+    return pos;
+  }
+
   var api={DOMAINS:DOMAINS,DOMAIN_AR:DOMAIN_AR,emptyState:emptyState,coverage:coverage,
+    parseImportText:parseImportText,experimentDays:experimentDays,experimentDue:experimentDue,
     scoreQuestion:scoreQuestion,selectNextQuestion:selectNextQuestion,rankedQuestions:rankedQuestions,
     applyAnswer:applyAnswer,bayesianUpdate:bayesianUpdate,generateDiscoveries:generateDiscoveries,
     rankDiscovery:rankDiscovery,exportPackage:exportPackage,validateImport:validateImport,
     applyImport:applyImport,pendingImportedQuestions:pendingImportedQuestions,
-    answerImportedQuestion:answerImportedQuestion,
-    upsertNode:upsertNode,addLink:addLink,uid:uid,hash:hash,clamp:clamp};
+    answerImportedQuestion:answerImportedQuestion,quote:quote,
+    pendingFollowup:pendingFollowup,answerFollowup:answerFollowup,skipFollowup:skipFollowup,
+    upsertNode:upsertNode,addLink:addLink,graphLayout:graphLayout,uid:uid,hash:hash,clamp:clamp};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.PLISCore=api;
 })(typeof window!=='undefined'?window:globalThis);

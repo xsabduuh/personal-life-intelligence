@@ -101,6 +101,96 @@ const oldQ = C.pendingImportedQuestions(s3)[0];
 delete oldQ.options; // exactly the pre-v3 stored shape
 ok(!!oldQ && !!C.answerImportedQuestion(s3, oldQ.id, 'جواب حر'), 'pre-v3 imported question answerable with free text');
 
+// Paste-import: Muse's reply as-is, fenced or inside prose
+const replyObj = { discoveries: [{ title: 'ر', idea: 'ف' }], questions: [], hypotheses: [] };
+ok(C.parseImportText(JSON.stringify(replyObj)).discoveries.length === 1, 'pasted raw JSON parsed');
+ok(C.parseImportText('```json\n' + JSON.stringify(replyObj) + '\n```').discoveries.length === 1,
+  'pasted ```json fence parsed');
+ok(C.parseImportText('هذا ردي:\n' + JSON.stringify(replyObj) + '\nبالتوفيق').discoveries.length === 1,
+  'pasted JSON inside prose parsed');
+ok(C.parseImportText('كلام بلا أي رد') === null && C.parseImportText('') === null,
+  'pasted non-reply rejected as null, never crashes');
+
+// Experiment follow-up: age, due after a week, extension restarts it
+const now = new Date('2026-12-31T10:00:00Z');
+const expOld = { id: 'e1', title: 'ت', status: 'running', date: '2026-12-23T10:00:00Z' }; // pre-v4 shape
+ok(C.experimentDays(expOld, now) === 8 && C.experimentDue(expOld, now), 'week-old experiment is due');
+const expNew = { id: 'e2', title: 'ت', status: 'running', date: '2026-12-30T10:00:00Z' };
+ok(C.experimentDays(expNew, now) === 1 && !C.experimentDue(expNew, now), 'fresh experiment not due');
+const expExt = Object.assign({}, expOld, { extendedAt: '2026-12-31T09:00:00Z' });
+ok(!C.experimentDue(expExt, now), 'extended experiment waits another week');
+ok(!C.experimentDue(Object.assign({}, expOld, { status: 'done' }), now), 'done experiment never due');
+ok(C.experimentDays({}, now) === 0 && C.experimentDays(null, now) === 0, 'missing dates are safe');
+
+// Discoveries name his actual words (recent, distinct, short quotes)
+const s4 = C.emptyState();
+function ev4(body, tags, domain) {
+  s4.evidence.push({ id: 'ev4-' + s4.evidence.length, type: 'personal', title: 'س',
+    body, source: 'user', date: new Date().toISOString(), confidence: 0.95,
+    status: 'active', domain: domain || 'goals', tags });
+}
+ev4('هدف قديم', ['goal'], 'money');
+ev4('أريد دخلاً ثانياً من مهارة عندي أصلاً', ['goal'], 'work');
+ev4('أريد دخلاً ثانياً من مهارة عندي أصلاً', ['goal'], 'work'); // duplicate body
+ev4('أجيد تصوير المنتجات بهاتفي', ['skill', 'resource-unused'], 'work');
+ev4('محل قريب يبحث عمن يصوّر منتجاته', ['opportunity'], 'opportunities');
+const disc4 = C.generateDiscoveries(s4, QUESTIONS);
+const joined4 = disc4.map(d => d.idea).join(' ');
+ok(joined4.includes('«أجيد تصوير المنتجات بهاتفي»'), 'discovery quotes his actual skill words');
+const unusedDisc = disc4.filter(d => d.kind === 'unused-resource')[0];
+ok(unusedDisc && unusedDisc.idea.includes('«أريد دخلاً ثانياً من مهارة عندي أصلاً»')
+  && !unusedDisc.idea.includes('«هدف قديم»'),
+  'discovery quotes the recent goal, not the oldest template slot');
+ok(disc4.every(d => new Set(d.evidence.map(e => e.body)).size === d.evidence.length),
+  'discovery evidence has no duplicate bodies');
+const s5 = C.emptyState();
+s5.evidence.push({ id: 'a', body: 'x'.repeat(200), tags: ['skill'], status: 'active', domain: 'work', title: 't', source: 'user', date: '2026-01-01' });
+s5.evidence.push({ id: 'b', body: 'هدف', tags: ['goal'], status: 'active', domain: 'goals', title: 't', source: 'user', date: '2026-01-01' });
+const longDisc = C.generateDiscoveries(s5, QUESTIONS)[0];
+ok(longDisc && longDisc.idea.includes('…»') && !longDisc.idea.includes('x'.repeat(100)),
+  'long answers are quoted short, card stays readable');
+
+
+// Map layout: grouped by domain, every node placed, inside the box
+const mapNodes=[];
+['money','work','health','goals'].forEach(d=>{
+  mapNodes.push({id:'dom-'+d,label:d,type:'domain',domain:d,weight:3});
+  for(let i=0;i<6;i++)mapNodes.push({id:d+'-'+i,label:d+i,type:'knowledge',domain:d,weight:1+i});
+});
+mapNodes.push({id:'loose',label:'x',type:'knowledge',domain:null,weight:1});
+const lay=C.graphLayout(mapNodes,360);
+ok(mapNodes.every(n=>lay[n.id]&&lay[n.id].x>=0&&lay[n.id].x<=360&&lay[n.id].y>=0&&lay[n.id].y<=360),
+  'graph layout places every node inside the box');
+function dist(p,q){return Math.hypot(p.x-q.x,p.y-q.y);}
+ok(dist(lay['money-0'],lay['money-5'])<dist(lay['money-0'],lay['health-0']),
+  'same-domain nodes cluster closer than other domains');
+ok(JSON.stringify(C.graphLayout(mapNodes,360))===JSON.stringify(lay),
+  'graph layout is deterministic');
+ok(Object.keys(C.graphLayout([],360)).length===0,'empty map layout is empty');
+
+// Deeper «لماذا؟» follow-up from long free words
+const sf = C.emptyState();
+sf.evidence.push({id:'ev-short',type:'personal',title:'t',body:'قصير',source:'user',
+  date:'2026-12-24T00:00:00Z',confidence:0.95,status:'active',domain:'goals',tags:['free-answer']});
+sf.evidence.push({id:'ev-long',type:'personal',title:'هدف',source:'user',
+  body:'أريد أن أبني مشروعي الخاص لأنني تعبت من العمل عند الناس بلا تقدم',
+  date:'2026-12-24T01:00:00Z',confidence:0.95,status:'active',domain:'goals',tags:['free-answer']});
+ok(C.pendingFollowup(sf) && C.pendingFollowup(sf).id === 'ev-long',
+  'followup picks the long free answer, ignores the short one');
+const fuEv = C.answerFollowup(sf, 'ev-long', 'لأن الاستقلال يعني أن وقتي لي');
+ok(fuEv && fuEv.tags.indexOf('followup-answer') >= 0 && fuEv.questionId === 'ev-long',
+  'followup answer stored as evidence linked to the original');
+ok(C.pendingFollowup(sf) === null, 'answered followup is not asked again');
+const sf2 = C.emptyState(); delete sf2.followupSkipped; // old state shape
+sf2.evidence.push({id:'ev-m',type:'event',title:'حدث',source:'user',
+  body:'اليوم حدث شيء مهم في العمل وجعلني أفكر كثيراً في مستقبلي كله',
+  date:'2026-12-24T02:00:00Z',confidence:0.95,status:'active',domain:'thinking',tags:['manual']});
+ok(C.pendingFollowup(sf2) && C.pendingFollowup(sf2).id === 'ev-m',
+  'old state without followupSkipped still works');
+C.skipFollowup(sf2, 'ev-m');
+ok(C.pendingFollowup(sf2) === null, 'skipped followup stays skipped');
+ok(C.answerFollowup(sf2, 'ev-m', '   ') === null, 'empty followup answer rejected');
+
 // Backup round-trip (plain JSON state)
 const restored = JSON.parse(JSON.stringify({ kind: 'plis-backup', state: s3 }));
 ok(restored.state.evidence.length === s3.evidence.length && restored.state.nodes.length === s3.nodes.length,
