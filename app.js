@@ -1,4 +1,4 @@
-/* Personal Life Intelligence System v13 — Dark Premium، هاتف أولاً، محرك عميق.
+/* Personal Life Intelligence System v14 — Dark Premium، هاتف أولاً، محرك عميق.
    خطوتك الآن: بطاقة واحدة. الاكتشاف بثلاثة أسطر، والدليل خلف زر.
    البيانات كما هي في v1: نفس IndexedDB ونفس شكل الحالة. */
 (function(){
@@ -400,6 +400,13 @@ function contextHTML(){
         +'<button class="btn ghost" data-ctx-gap="'+i+'">احفظ جوابي</button></div>';
     });
   }
+  if(r.signals&&r.signals.length){
+    h+='<div class="sec-label">إشارات مرتبطة بهذا القرار</div>';
+    r.signals.forEach(function(sig){
+      h+='<div class="card"><div class="step-label">إشارة · '
+        +esc(sig.typeLabel)+'</div><p class="b">'+esc(sig.title)+'</p>'
+        +'<p class="muted">'+esc(sig.reason)+'</p></div>';});
+  }
   var ex=r.excluded,exParts=[];
   if(ex.unrelated)exParts.push(ex.unrelated+' معلومة لا ترتبط بهذا القرار');
   if(ex.expired)exParts.push(ex.expired+' انتهت صلاحيتها');
@@ -557,6 +564,9 @@ function renderNow(){
   var mprops=mergeProposals();
   if(mprops.length)attn.push({dot:'',t:'معلومات قد تكون عن الشيء نفسه',
     b:mprops.length+' اقتراح دمج ينتظر تأكيدك',act:'merge'});
+  currentSignals().signals.slice(0,2).forEach(function(sig){
+    attn.push({dot:sig.type==='contradiction'?'warn':'',
+      t:'إشارة: '+sig.typeLabel,b:sig.title,act:'signal'});});
   locals.filter(function(d){return d.kind==='contradiction'||d.kind==='value-conflict';})
     .forEach(function(d){attn.push({dot:'warn',t:'معلومات متعارضة تحتاج حسماً',b:d.title,act:'disc'});});
   h+='<div class="sec-label">يحتاج انتباهك</div>';
@@ -620,6 +630,7 @@ function renderNow(){
       var a=b.dataset.attn;
       if(a==='impq'){impqDismissed=false;homeMode='impq';render();window.scrollTo(0,0);}
       else if(a==='fu'){followupDismissed=false;homeMode='followup';render();window.scrollTo(0,0);}
+      else if(a==='signal'){discFilter='analysis';show('discoveries');}
       else if(a==='merge'){show('memory');
         var mp=document.getElementById('merge-proposals');
         if(mp)mp.scrollIntoView({behavior:'smooth'});}
@@ -773,6 +784,170 @@ function experimentHTML(x){
   }
   return h+'</div>';
 }
+
+/* ---------- Signal Detection + واجهة التحليل العميق (UI 5) ----------
+   Signals by declared rules with their evidence; hypotheses,
+   contradictions, decisions and experiments awaiting judgement.
+   Inside اكتشافاتي, no new section, nothing invented. */
+function currentSignals(){
+  try{return C.detectSignals(state);}catch(e){
+    return {signals:[],all:[],hiddenCount:0,insufficient:true,
+      note:'تعذر حساب الإشارات الآن.'};}
+}
+function signalCardHTML(sig){
+  var h='<div class="disc-card"><div class="disc-type '
+    +(sig.type==='contradiction'?'warn':sig.type==='change'?'warn':'violet')
+    +'">إشارة · '+esc(sig.typeLabel)+' · '+esc(sig.statusLabel)+'</div>'
+    +'<div class="disc-title">'+esc(sig.title)+'</div>'
+    +'<p class="disc-desc">'+esc(sig.reason)+'</p>';
+  if(sig.evidence.length){
+    h+='<div class="sec-label">الأدلة</div>';
+    sig.evidence.forEach(function(r){
+      h+='<button class="list-item" data-sig-ev="'+esc(r.evidenceId)+'">'
+        +'<span class="grow"><span class="t">'
+        +(r.relation==='opposes'?'يعارض: ':'يؤيد: ')+esc(r.title||r.body)
+        +'</span><br><span class="b" style="white-space:normal">«'
+        +esc(String(r.body||'').slice(0,120))+'»</span><br>'
+        +'<span class="b">'+esc(C.EPISTEMIC_AR[r.epistemic]||'')+' · '
+        +(r.source==='imported'?'جاء من جلسة عميقة':'قلته أنت')
+        +(r.recordedAt?' · '+fmtDate(r.recordedAt):'')+'</span></span>'
+        +'<span class="chev">'+ICON.chev+'</span></button>';
+    });
+  }else if(sig.experimentId){
+    h+='<p class="muted">تجربة جارية تنتظر نتيجتها في «تجاربي» أسفله.</p>';
+  }
+  h+='<div class="meta-row"><span class="status-pill">'
+    +esc(sig.supportLabel)+'</span></div>'
+    +'<div class="btn-row">'
+    +(sig.status!=='seen'
+      ?'<button class="btn ghost" data-sig-status="seen" data-sig="'
+        +esc(sig.id)+'">شاهدتها</button>':'')
+    +'<button class="btn ghost" data-sig-status="resolved" data-sig="'
+    +esc(sig.id)+'">حُلّت</button>'
+    +'<button class="btn ghost" data-sig-status="hidden" data-sig="'
+    +esc(sig.id)+'">أخفها</button></div>';
+  if(sig.evidence.length>=2)
+    h+='<button class="btn ghost" data-sig-path="'
+      +esc(sig.evidence[0].evidenceId)+'|'
+      +esc(sig.evidence[sig.evidence.length-1].evidenceId)
+      +'">مسارها في رسمي المعرفي</button>';
+  return h+'</div>';
+}
+function analysisHTML(){
+  var res=currentSignals();
+  var h='<div class="card hero"><div class="step-label">تحليل عميق</div>'
+    +'<p class="step-title">إشارات من ذاكرتك، بأدلتها</p>'
+    +'<p class="muted">'+esc(res.note)
+    +' كل إشارة تسمي قاعدتها وأدلتها، وتستطيع إخفاءها أو حلّها '
+    +'فلا تتكرر عليك.</p></div>';
+  h+='<div class="sec-label">الإشارات</div>';
+  if(!res.signals.length)
+    h+='<div class="card"><div class="empty">لا إشارات تستحق انتباهك الآن.'
+      +'<br>كلما سجلت أكثر عبر الزمن، صارت الإشارات أصدق.</div></div>';
+  res.signals.forEach(function(sig){h+=signalCardHTML(sig);});
+  if(res.hiddenCount)
+    h+='<p class="muted">و'+res.hiddenCount
+      +' إشارة أخفيتها أو حللتها، لا أعرضها عليك.</p>';
+  /* contradictions with opposing evidence */
+  var contradicted=(state.inferences||[]).concat(
+    (state.imported||[]).filter(function(d){return d.kind==='discovery';}))
+    .filter(function(inf){return inf.status==='CONTRADICTED';});
+  h+='<div class="sec-label">التناقضات</div>';
+  if(!contradicted.length)
+    h+='<div class="card"><div class="empty">لا تناقضات مسجلة بين أدلتك الآن.</div></div>';
+  contradicted.slice(0,5).forEach(function(inf){
+    h+='<div class="disc-card"><div class="disc-type warn">استنتاج متعارض</div>'
+      +'<div class="disc-title">'+esc(inf.title||inf.idea||'')+'</div>'
+      +'<p class="disc-desc">'+esc(inf.idea||'')+'</p>';
+    C.inferenceEvidence(state,inf).forEach(function(r){
+      if(!r.evidence)return;
+      h+='<button class="list-item" data-sig-ev="'+esc(r.evidence.id)+'">'
+        +'<span class="grow"><span class="t">'
+        +(r.relation==='opposes'?'يعارض: ':'يؤيد: ')
+        +esc(r.evidence.title||r.evidence.body)+'</span><br>'
+        +'<span class="b">'+fmtDate(r.evidence.recordedAt||r.evidence.date)
+        +'</span></span><span class="chev">'+ICON.chev+'</span></button>';
+    });
+    h+='<div class="meta-row"><span class="status-pill">توجد أدلة متعارضة</span></div></div>';
+  });
+  /* hypotheses and their state */
+  var hyps=Object.keys(state.hypotheses||{})
+    .map(function(id){return state.hypotheses[id];})
+    .filter(function(x){return x.text;});
+  h+='<div class="sec-label">الفرضيات</div>';
+  if(!hyps.length)
+    h+='<div class="card"><div class="empty">لا فرضيات مسجلة بعد.</div></div>';
+  hyps.slice(0,6).forEach(function(x){
+    h+='<div class="disc-card"><div class="disc-type violet">فرضية تحتاج إلى تحقق</div>'
+      +'<div class="disc-title">'+esc(x.text)+'</div>'
+      +'<div class="meta-row"><span class="status-pill">'
+      +esc(x.supportLabel||'يحتاج إلى تحقق')+'</span>'
+      +'<span>أدلة مرتبطة: '+((x.evidence||[]).length)+'</span></div>';
+    (x.evidence||[]).slice(0,3).forEach(function(eid){
+      var e=state.evidence.filter(function(y){return y.id===eid;})[0];
+      if(!e)return;
+      h+='<button class="list-item" data-sig-ev="'+esc(e.id)+'">'
+        +'<span class="grow"><span class="t">'+esc(e.title||e.body)
+        +'</span><br><span class="b">'+fmtDate(e.recordedAt||e.date)
+        +'</span></span><span class="chev">'+ICON.chev+'</span></button>';
+    });
+    h+='</div>';
+  });
+  /* decisions + experiments awaiting judgement; scenarios only
+     as recorded by him, never simulated */
+  var decisions=state.evidence.filter(function(e){
+    return e.status!=='deleted'&&e.type==='decision';}).slice().reverse();
+  var running=state.experiments.filter(function(x){
+    return x.status==='running';});
+  h+='<div class="sec-label">قرارات وتجارب تنتظر تقييمك</div>';
+  if(!decisions.length&&!running.length)
+    h+='<div class="card"><div class="empty">لا قرارات مسجلة ولا تجارب جارية الآن.'
+      +'<br>سجل قراراً من «اكتب شيئاً حدث»، أو ابدأ تجربة من اكتشاف.</div></div>';
+  running.forEach(function(x){
+    h+='<div class="disc-card"><div class="disc-type green">تجربة جارية · '
+      +esc(daysWord(C.experimentDays(x)))+'</div>'
+      +'<div class="disc-title">'+esc(x.title)+'</div>'
+      +(x.expected?'<p class="disc-desc">توقعت: '+esc(x.expected)+'</p>':'')
+      +(x.metric?'<p class="muted">علامة النجاح: '+esc(x.metric)+'</p>':'')
+      +'<p class="muted">نتيجتها تُسجل في «تجاربي» أسفله عندما تنتهي.</p></div>';
+  });
+  decisions.slice(0,5).forEach(function(e){
+    h+='<button class="list-item" data-sig-ev="'+esc(e.id)+'">'
+      +'<span class="grow"><span class="t">قرار: '+esc(e.title||e.body)
+      +'</span><br><span class="b" style="white-space:normal">«'
+      +esc(String(e.body||'').slice(0,140))+'»</span><br>'
+      +'<span class="b">'+fmtDate(e.recordedAt||e.date)
+      +' · خياراته كما كتبتها أنت، بلا محاكاة من عندي</span></span>'
+      +'<span class="chev">'+ICON.chev+'</span></button>';
+  });
+  return h;
+}
+function bindSignalActions(root){
+  root.querySelectorAll('[data-sig-status]').forEach(function(b){
+    b.addEventListener('click',function(){
+      C.setSignalStatus(state,b.dataset.sig,b.dataset.sigStatus);
+      save();
+      toast(b.dataset.sigStatus==='hidden'
+        ?'أخفيتها. لن تتكرر عليك.'
+        :b.dataset.sigStatus==='resolved'
+          ?'سجلتها محلولة. أحسنت.'
+          :'سجلتها مشاهدة.');
+      render();});});
+  root.querySelectorAll('[data-sig-ev]').forEach(function(b){
+    b.addEventListener('click',function(){
+      memDetail=b.dataset.sigEv;show('memory');});});
+  root.querySelectorAll('[data-sig-path]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var parts=b.dataset.sigPath.split('|');
+      graphFrom='ev:'+parts[0];graphTo='ev:'+parts[1];
+      selectedGraphId=graphFrom;
+      try{graphPathResult=C.graphPath(state,graphFrom,graphTo);}
+      catch(e){graphPathResult=null;}
+      show('memory');
+      var t=document.getElementById('graph-explore');
+      if(t)t.scrollIntoView({behavior:'smooth'});});});
+}
+
 function renderDiscoveries(){
   var el=$('#sec-discoveries');
   var answered=Object.keys(state.answers).length;
@@ -791,13 +966,16 @@ function renderDiscoveries(){
     discDetail=null;
   }
   var filters=[['all','الكل'],['opportunity','فرص'],['pattern','أنماط'],
-    ['contradiction','تناقضات'],['risk','مخاطر'],['questions','أسئلة مهمة']];
+    ['contradiction','تناقضات'],['risk','مخاطر'],['questions','أسئلة مهمة'],
+    ['analysis','تحليل عميق']];
   var h=screenHead('','اكتشافاتي','روابط وجدتها العين في كلامك، بأدلتها.',false);
   h+='<div class="chips">'+filters.map(function(f){
     return '<button class="chip'+(discFilter===f[0]?' active':'')
       +'" data-dfilter="'+f[0]+'">'+f[1]+'</button>';}).join('')+'</div>';
 
-  if(discFilter==='questions'){
+  if(discFilter==='analysis'){
+    h+=analysisHTML();
+  }else if(discFilter==='questions'){
     var impq=C.pendingImportedQuestions(state);
     var withUnknowns=all.filter(function(x){return x.d.unknowns&&x.d.unknowns.length;});
     if(!impq.length&&!withUnknowns.length){
@@ -838,7 +1016,7 @@ function renderDiscoveries(){
     +'<label>كم تدوم؟</label><input type="text" id="exp-duration" placeholder="أسبوع مثلاً">'
     +'<button class="btn" id="exp-add">ابدأ التجربة</button></details></div>';
   el.innerHTML=h;
-  bindDiscoveryActions(el,locals);
+  bindDiscoveryActions(el,locals);bindSignalActions(el);
   el.querySelectorAll('[data-dfilter]').forEach(function(b){
     b.addEventListener('click',function(){discFilter=b.dataset.dfilter;render();});});
   el.querySelectorAll('[data-disc-detail]').forEach(function(b){
@@ -920,7 +1098,7 @@ function graphHTML(){
   var explore=G.nodeList.filter(function(n){return n.kind!=='domain';});
   var hubs=C.graphHubs(state,5,G);
   var comps=C.graphComponents(state,G);
-  h+='<div class="sec-label">استكشف علاقاتك</div>'
+  h+='<div class="sec-label" id="graph-explore">استكشف علاقاتك</div>'
     +'<p class="muted">رسمك المعرفي فيه '+G.nodeList.length+' شيئاً و'
     +G.edges.length+' علاقة صالحة'
     +(comps.length>1?'، في '+comps.length+' مجموعات مترابطة':'')

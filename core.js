@@ -3,11 +3,11 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v13'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v14'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{}};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{}};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
@@ -251,6 +251,7 @@
       inf.createdAt=inf.createdAt||null;
       reevaluateInference(state,inf,null);});
     state.linkRejections=state.linkRejections||{};
+    state.signalStates=state.signalStates||{};
     state.entities=state.entities||[];
     state.entityMergeRejections=state.entityMergeRejections||{};
     state.entities.forEach(function(ent){
@@ -1308,6 +1309,7 @@
   }
   function rejectLinkProposal(state,key){
     state.linkRejections=state.linkRejections||{};
+    state.signalStates=state.signalStates||{};
     state.linkRejections[key]={at:new Date().toISOString()};
     return state.linkRejections;
   }
@@ -1629,6 +1631,12 @@
         return {id:ent.id,name:ent.name,aliases:ent.aliases||[],
           type:ent.type};}),
       groups:groups,gaps:gaps,excluded:excluded,total:total,
+      signals:detectSignals(state,new Date(now).toISOString()).signals
+        .filter(function(sig){return sig.status!=='hidden'
+          &&sig.status!=='resolved'
+          &&(spec.domains.indexOf(sig.domain)>=0
+            ||sig.evidence.some(function(r){return relevantEv[r.evidenceId];}));})
+        .slice(0,3),
       sufficient:total>0,
       note:total?'جمعت ما يرتبط بقرارك فقط، كل عنصر بمصدره وسبب إدراجه.'
         :'لا سياق كافياً عندي لهذا القرار بعد. أجب عن الفجوات أسفله وسأبني عليها، ولن أخترع شيئاً.'};
@@ -1648,6 +1656,279 @@
         +'"options":["",""]}],"hypotheses":[{"text":"","confidence":0.5}]}. '
         +'سألصق ردك كما هو في التطبيق.',
       context:ctx};
+  }
+
+
+  /* ---- Signal Detection v14: declared rules, honest limits ----
+     Watches for unusual change, a repeated problem, a goal
+     changing direction, conflicting information, and a recorded
+     pattern changing. Deterministic and explained: every signal
+     names its rule and its evidence with dates and sources.
+     Chronology is never causation, repetition of one item is
+     never independent evidence, no probabilities are displayed,
+     and too little data says so instead of inventing a pattern.
+     The user can mark a signal seen / hidden / resolved; that
+     state is kept so annoying signals do not repeat. */
+  var SIGNAL_TYPE_AR={change:'تغيّر غير معتاد',
+    'repeated-problem':'مشكلة تتكرر','goal-shift':'هدف تغيّر اتجاهه',
+    contradiction:'معلومات متعارضة','pattern-change':'نمط مسجل تغيّر'};
+  var SIGNAL_STATUS_AR={new:'جديدة',seen:'شاهدتها',
+    hidden:'أخفيتها',resolved:'حُلّت'};
+  function signalEvRef(e,relation){
+    return {evidenceId:e.id,relation:relation||'supports',
+      title:e.title||'',body:e.body||'',source:e.source||'user',
+      epistemic:classifyEvidence(e),type:e.type||'personal',
+      domain:e.domain||null,
+      recordedAt:e.recordedAt||e.date||null,
+      occurredAt:e.occurredAt||null,validUntil:e.validUntil||null};
+  }
+  function detectSignals(state,nowIso){
+    var now=nowIso?new Date(nowIso).getTime():Date.now();
+    var states=state.signalStates||{};
+    var live=(state.evidence||[]).filter(function(e){
+      if(e.status==='deleted')return false;
+      if(e.tags&&e.tags.indexOf('imported-question')>=0
+        &&e.status!=='answered')return false;
+      return true;});
+    var out=[],seenId={};
+    function dayOf(iso){return iso?String(iso).slice(0,10):null;}
+    function push(type,key,title,reason,refs,extra){
+      var id='sig-'+hash(type+'|'+key);
+      if(seenId[id])return;seenId[id]=1;
+      var st=states[id]||{};
+      var sig={id:id,type:type,typeLabel:SIGNAL_TYPE_AR[type],
+        title:title,reason:reason,evidence:refs,
+        status:st.status||'new',statusLabel:null,
+        domain:(extra&&extra.domain)||null,
+        entityId:(extra&&extra.entityId)||null,
+        experimentId:(extra&&extra.experimentId)||null,
+        inferenceId:(extra&&extra.inferenceId)||null,
+        supportLabel:(extra&&extra.supportLabel)||'يحتاج إلى تحقق',
+        latestAt:refs.map(function(r){return r.recordedAt||'';})
+          .sort().slice(-1)[0]||null,
+        _prio:(extra&&extra.prio)||5};
+      sig.statusLabel=SIGNAL_STATUS_AR[sig.status]||sig.status;
+      out.push(sig);
+    }
+    function distinctBodies(list){
+      var seen={},res=[];
+      list.forEach(function(e){
+        var k=normalizeText(e.body||'');
+        if(k&&seen[k])return;if(k)seen[k]=1;res.push(e);});
+      return res;
+    }
+    /* 1) unusual change: real life change (not a correction),
+       expired information, an experiment due for review */
+    live.forEach(function(e){
+      var changes=(e.history||[]).filter(function(h){
+        return h.kind==='change';});
+      if(changes.length){
+        var last=changes[changes.length-1];
+        push('change','ev:'+e.id+':'+dayOf(last.editedAt),
+          'تغيّرت معلومة في حياتك: '+String(e.title||e.body).slice(0,60),
+          'القاعدة: عدّلتَ هذه المعلومة وقلت إنها تغيّر حقيقي في حياتك '
+          +'لا تصحيح خطأ، فالتغيّر نفسه يستحق الانتباه. '
+          +'كانت «'+String(last.body||'').slice(0,60)+'» وصارت كما هي الآن.',
+          [signalEvRef(e)],{domain:e.domain,prio:3,
+            supportLabel:'مدعوم بالأدلة'});
+      }
+      if(e.validUntil&&new Date(e.validUntil).getTime()<now){
+        push('change','expired:'+e.id,
+          'انتهت صلاحية معلومة: '+String(e.title||e.body).slice(0,60),
+          'القاعدة: لهذه المعلومة تاريخ انتهاء صلاحية وقد مرّ، '
+          +'فلا يصح الاعتماد عليها كما هي دون تحديث منك.',
+          [signalEvRef(e)],{domain:e.domain,prio:2,
+            supportLabel:'مدعوم بالأدلة'});
+      }
+    });
+    (state.experiments||[]).forEach(function(x){
+      if(x.status!=='running')return;
+      var days=experimentDays(x,new Date(now).toISOString());
+      if(days>=7)
+        push('change','exp:'+x.id+':'+dayOf(x.extendedAt||x.date),
+          'تجربة تنتظر نتيجتها: '+String(x.title||'').slice(0,60),
+          'القاعدة: مرّ أسبوع أو أكثر على تجربة جارية ولم تسجل نتيجتها بعد، '
+          +'فلا نعرف هل نجحت فرضيتها أم لا.',
+          [],{experimentId:x.id,prio:2,supportLabel:'يحتاج إلى تحقق'});
+    });
+    /* 2) conflicting information: contradicted inferences with
+       their supporting AND opposing evidence side by side */
+    allInferences(state).forEach(function(inf){
+      reevaluateInference(state,inf,null);
+      if(inf.status!=='CONTRADICTED')return;
+      var refs=inferenceRefs(inf).map(function(r){
+        var e=liveEvidence(state,r.evidenceId);
+        return e?signalEvRef(e,r.relation):null;}).filter(Boolean);
+      if(!refs.some(function(r){return r.relation==='opposes';}))return;
+      push('contradiction','inf:'+inf.id,
+        'تعارض حول: '+String(inf.title||inf.idea||'استنتاج').slice(0,60),
+        'القاعدة: لهذا الاستنتاج دليل مؤيد ودليل معارض مسجلان معاً، '
+        +'فيبقى متعارضاً لا حقيقة حتى تحسمه تجربة أو معلومة أوضح.',
+        refs,{inferenceId:inf.id,prio:1,
+          domain:(refs[0]&&refs[0].domain)||null,
+          supportLabel:'توجد أدلة متعارضة'});
+    });
+    /* 3) repeated problem: same confirmed entity, or same domain,
+       in distinct problem-tagged items across different days.
+       One item repeated is never counted again. */
+    var problemTags=['problem','constraint','behaviour-gap'];
+    function isProblem(e){return (e.tags||[]).some(function(t){
+      return problemTags.indexOf(t)>=0;});}
+    var problems=live.filter(isProblem);
+    var coveredEv={};
+    activeEntities(state).forEach(function(ent){
+      var items=distinctBodies(problems.filter(function(e){
+        return (e.entityIds||[]).indexOf(ent.id)>=0;}));
+      var days={};items.forEach(function(e){
+        var d=dayOf(e.occurredAt||e.recordedAt||e.date);
+        if(d)days[d]=1;});
+      if(items.length>=3&&Object.keys(days).length>=2){
+        items.forEach(function(e){coveredEv[e.id]=1;});
+        push('repeated-problem','ent:'+ent.id,
+          'مشكلة تتكرر حول «'+ent.name+'»',
+          'القاعدة: ظهرت مشكلة مرتبطة بهذا الشيء الذي وحّدته بنفسك '
+          +'في '+items.length+' معلومات مختلفة عبر '
+          +Object.keys(days).length+' أيام مختلفة. التكرار هنا '
+          +'من كلامك في أوقات مختلفة، لا من تكرار معلومة واحدة، '
+          +'ولا يعني وحده سبباً واحداً.',
+          items.slice(0,6).map(function(e){return signalEvRef(e);}),
+          {entityId:ent.id,prio:3,
+           domain:items[0].domain||null,
+           supportLabel:'مدعوم بالأدلة'});
+      }
+    });
+    DOMAINS.forEach(function(dom){
+      var items=distinctBodies(problems.filter(function(e){
+        return e.domain===dom&&!coveredEv[e.id];}));
+      var days={};items.forEach(function(e){
+        var d=dayOf(e.occurredAt||e.recordedAt||e.date);
+        if(d)days[d]=1;});
+      if(items.length>=4&&Object.keys(days).length>=2)
+        push('repeated-problem','dom:'+dom,
+          'مشاكل تتكرر في '+(DOMAIN_AR[dom]||dom),
+          'القاعدة: '+items.length+' معلومات مختلفة موسومة كمشكلة '
+          +'أو قيد في هذا المجال عبر '+Object.keys(days).length
+          +' أيام مختلفة. أريك إياها معاً لتنظر، ولا أدّعي سبباً واحداً.',
+          items.slice(0,6).map(function(e){return signalEvRef(e);}),
+          {domain:dom,prio:4,supportLabel:'دعم جزئي'});
+    });
+    /* 4) goal changing direction: edited as a real change, in
+       tension with a recorded behaviour gap, or silent for a
+       month while life kept being recorded around it */
+    var goals=live.filter(function(e){
+      return e.type==='goal'||(e.tags||[]).indexOf('goal')>=0;});
+    var gapDomainSeen={};
+    goals.forEach(function(g){
+      var gaps=live.filter(function(e){
+        return e.id!==g.id
+          &&(e.tags||[]).indexOf('behaviour-gap')>=0
+          &&(e.domain===g.domain
+            ||(e.entityIds||[]).some(function(id){
+              return (g.entityIds||[]).indexOf(id)>=0;}));});
+      if(gaps.length&&!gapDomainSeen[g.domain||'']){
+        gapDomainSeen[g.domain||'']=1;
+        push('goal-shift','gap:'+g.id,
+          'هدفك وسلوكك المسجل في اتجاهين: '
+            +String(g.body||g.title).slice(0,50),
+          'القاعدة: سجلتَ هدفاً وسجلتَ أيضاً فجوة سلوك في مجاله نفسه، '
+          +'فهما يستحقان أن يُنظر إليهما معاً. هذا توتر مسجل، '
+          +'لا حكم عليك ولا سبب مؤكد.',
+          [signalEvRef(g)].concat(gaps.slice(0,3).map(function(e){
+            return signalEvRef(e,'opposes');})),
+          {domain:g.domain,prio:3,supportLabel:'توجد أدلة متعارضة'});}
+      var gAt=new Date(g.updatedAt||g.recordedAt||g.date||0).getTime();
+      if(gAt&&now-gAt>=30*86400000){
+        var recent=live.filter(function(e){
+          var t=new Date(e.recordedAt||e.date||0).getTime();
+          return t&&now-t<30*86400000;});
+        var touched=recent.some(function(e){
+          return e.domain===g.domain
+            ||keywordsOf(g.body).filter(function(k){
+              return k.length>=4&&['هدفي','هدف','هدفه'].indexOf(k)<0;})
+              .some(function(k){
+                return keywordsOf(e.body).indexOf(k)>=0;});});
+        if(recent.length>=3&&!touched)
+          push('goal-shift','silent:'+g.id,
+            'هدف لم يظهر في كلامك منذ شهر: '
+              +String(g.body||g.title).slice(0,50),
+            'القاعدة: هذا الهدف مسجل منذ شهر أو أكثر، وسجلتَ أشياء '
+            +'أخرى في الشهر الأخير دون أي ذكر لمجاله أو كلماته. '
+            +'قد يكون تغيّر اتجاهه أو فقط لم تتحدث عنه؛ أنت تحسم.',
+            [signalEvRef(g)],{domain:g.domain,prio:4,
+              supportLabel:'يحتاج إلى تحقق'});
+      }
+    });
+    /* 5) recorded pattern changing: only with a real time span.
+       A domain active before and silent lately (or the reverse),
+       while recording overall continued. Too little data: no
+       pattern is claimed at all. */
+    var dated=live.map(function(e){
+      return {e:e,t:new Date(e.occurredAt||e.recordedAt||e.date||0)
+        .getTime()};}).filter(function(x){return x.t>0;});
+    var spanDays=dated.length
+      ?(now-Math.min.apply(null,dated.map(function(x){return x.t;})))
+        /86400000:0;
+    var enoughForPattern=dated.length>=12&&spanDays>=28;
+    if(enoughForPattern){
+      var recentAll=dated.filter(function(x){
+        return now-x.t<14*86400000;});
+      if(recentAll.length>=3){
+        DOMAINS.forEach(function(dom){
+          var prior=dated.filter(function(x){
+            return x.e.domain===dom&&now-x.t>=14*86400000
+              &&now-x.t<42*86400000;});
+          var recent=dated.filter(function(x){
+            return x.e.domain===dom&&now-x.t<14*86400000;});
+          if(prior.length>=3&&recent.length===0)
+            push('pattern-change','quiet:'+dom,
+              'مجال كان نشطاً وصار صامتاً: '+(DOMAIN_AR[dom]||dom),
+              'القاعدة: سجلتَ في هذا المجال '+prior.length
+              +' مرات في الأسابيع السابقة، ولا شيء في الأسبوعين '
+              +'الأخيرين، بينما واصلت التسجيل في مجالات أخرى. '
+              +'الصمت ملاحظة لا تفسير.',
+              prior.slice(-4).map(function(x){
+                return signalEvRef(x.e);}),
+              {domain:dom,prio:5,supportLabel:'دعم جزئي'});
+          else if(prior.length===0&&recent.length>=3)
+            push('pattern-change','active:'+dom,
+              'مجال صار نشطاً فجأة: '+(DOMAIN_AR[dom]||dom),
+              'القاعدة: لا تسجيل في هذا المجال في الأسابيع السابقة، '
+              +'و'+recent.length+' تسجيلات في الأسبوعين الأخيرين. '
+              +'النشاط الجديد ملاحظة لا تفسير.',
+              recent.slice(-4).map(function(x){
+                return signalEvRef(x.e);}),
+              {domain:dom,prio:5,supportLabel:'دعم جزئي'});
+        });
+      }
+    }
+    out.sort(function(a,b){
+      if(a._prio!==b._prio)return a._prio-b._prio;
+      return String(b.latestAt||'').localeCompare(
+        String(a.latestAt||''));});
+    var visible=out.filter(function(sig){
+      return sig.status!=='hidden'&&sig.status!=='resolved';});
+    var capped=visible.slice(0,8);
+    capped.forEach(function(sig){delete sig._prio;});
+    out.forEach(function(sig){delete sig._prio;});
+    return {kind:'plis-signals',version:1,
+      generatedAt:new Date(now).toISOString(),
+      signals:capped,all:out,
+      hiddenCount:out.length-visible.length,
+      enoughForPattern:enoughForPattern,
+      insufficient:live.length<8,
+      note:live.length<8
+        ?'بياناتك المسجلة قليلة بعد، فلا أدّعي نمطاً. '
+          +'ما تراه هنا وقائع مسجلة فقط، وكلما سجلت أكثر صارت الإشارات أصدق.'
+        :(capped.length
+          ?'إشارات بقواعد معلنة وأدلة من كلامك، لا توقعات ولا أسباب مؤكدة.'
+          :'لا إشارات تستحق انتباهك الآن بقواعدي المعلنة.')};
+  }
+  function setSignalStatus(state,signalId,status){
+    if(!SIGNAL_STATUS_AR[status])return null;
+    state.signalStates=state.signalStates||{};
+    state.signalStates[signalId]={status:status,
+      at:new Date().toISOString()};
+    return state.signalStates[signalId];
   }
 
 
@@ -1677,7 +1958,9 @@
     graphHubs:graphHubs,graphComponents:graphComponents,
     graphIntegrity:graphIntegrity,linkProposals:linkProposals,
     confirmLinkProposal:confirmLinkProposal,
-    rejectLinkProposal:rejectLinkProposal};
+    rejectLinkProposal:rejectLinkProposal,
+    SIGNAL_TYPE_AR:SIGNAL_TYPE_AR,SIGNAL_STATUS_AR:SIGNAL_STATUS_AR,
+    detectSignals:detectSignals,setSignalStatus:setSignalStatus};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.PLISCore=api;
 })(typeof window!=='undefined'?window:globalThis);

@@ -367,10 +367,10 @@ ok(ent.evidenceIds.length === 2 && ent.aliases.length === 2
   && ser.evidence.length === 3 && C.mergeProposals(ser).length === 1,
   'ER7 undo last merge restores prior state, nothing deleted');
 // repeated mention is not independent evidence
-const sdup = C.normalizeState(C.emptyState());
-const d1 = C.addEvidence(sdup,{type:'goal',body:'أريد تعلم الإنجليزية',domain:'learning'});
-const d2 = C.addEvidence(sdup,{type:'goal',body:'أريد تعلم الإنجليزية',domain:'learning'});
-ok(d1.id === d2.id && sdup.evidence.length === 1,
+const sdupSig = C.normalizeState(C.emptyState());
+const d1 = C.addEvidence(sdupSig,{type:'goal',body:'أريد تعلم الإنجليزية',domain:'learning'});
+const d2 = C.addEvidence(sdupSig,{type:'goal',body:'أريد تعلم الإنجليزية',domain:'learning'});
+ok(d1.id === d2.id && sdupSig.evidence.length === 1,
   'ER8 repeated mention is not new independent evidence');
 // v10 backup (no entities fields) imports with zero loss
 const v10state = JSON.parse(JSON.stringify(restoredOld));
@@ -576,6 +576,130 @@ ok(appSrc.includes('استكشف علاقاتك') && appSrc.includes('مسار �
   && appSrc.includes('data-link-yes') && appSrc.includes('data-link-no')
   && appSrc.includes('graphNeighbors') && appSrc.includes('graphPath'),
   'KG11 UI phase 4: interactive relation exploration in existing sections');
+
+// ---- Signal Detection v14 + UI phase 5 deep analysis ----
+function daysAgo(n){return new Date(Date.now()-n*86400000).toISOString();}
+function setDate(e,iso){e.date=iso;e.recordedAt=iso;return e;}
+const ss = C.normalizeState(C.emptyState());
+// SIG-change: real change signals, correction does not; expired; due experiment
+const sigChange = C.addEvidence(ss,{type:'personal',body:'أعمل في مقهى الحي',domain:'work'});
+C.updateEvidence(ss,sigChange.id,'أعمل الآن في مقهى آخر أكبر',{kind:'change'});
+const sigCorr = C.addEvidence(ss,{type:'personal',body:'راتبي 3000 درهم',domain:'money'});
+C.updateEvidence(ss,sigCorr.id,'راتبي 3200 درهم',{kind:'correction'});
+const sigExpired = C.addEvidence(ss,{type:'personal',body:'عرض عمل مؤقت',domain:'work',validUntil:daysAgo(2)});
+ss.experiments.push({id:'exp-sig',title:'ربع ساعة لغة يومياً',status:'running',
+  date:daysAgo(10),hypothesis:'سأتعلم أسرع'});
+let sigRes = C.detectSignals(ss);
+ok(sigRes.signals.some(x=>x.type==='change'&&x.evidence.some(r=>r.evidenceId===sigChange.id))
+  && !sigRes.signals.some(x=>x.evidence.some(r=>r.evidenceId===sigCorr.id)),
+  'SIG1 real life change signals, correction does not');
+ok(sigRes.signals.some(x=>x.title.includes('انتهت صلاحية'))
+  && sigRes.signals.some(x=>x.experimentId==='exp-sig'),
+  'SIG2 expired information and due experiment signal');
+// SIG-contradiction with both sides
+const sigSup = C.addEvidence(ss,{type:'personal',body:'النوم المبكر يحسن طاقتي',domain:'health'});
+const sigOpp = C.addEvidence(ss,{type:'personal',body:'نمت مبكراً وبقيت متعباً',domain:'health'});
+const sigInf = C.createInference(ss,{title:'النوم المبكر هو الحل',idea:'النوم المبكر يحسن الطاقة',
+  evidence:[{evidenceId:sigSup.id,relation:'supports'},
+            {evidenceId:sigOpp.id,relation:'opposes'}]});
+sigRes = C.detectSignals(ss);
+const contraSig = sigRes.signals.find(x=>x.type==='contradiction');
+ok(!!contraSig && contraSig.inferenceId===sigInf.id
+  && contraSig.evidence.some(r=>r.relation==='supports')
+  && contraSig.evidence.some(r=>r.relation==='opposes')
+  && contraSig.supportLabel==='توجد أدلة متعارضة',
+  'SIG3 contradiction signal carries supporting and opposing evidence');
+// SIG-repeated problem around a confirmed entity, distinct days
+const rp1 = setDate(C.addEvidence(ss,{type:'personal',body:'مشكلة English في العمل اليوم',domain:'work',tags:['problem']}),daysAgo(20));
+const rp2 = setDate(C.addEvidence(ss,{type:'personal',body:'تعثرت في English مع زبون',domain:'work',tags:['problem']}),daysAgo(10));
+const rpProp = C.mergeProposals(ss).find(p=>
+  [p.aKey,p.bKey].includes('ev:'+rp1.id)&&[p.aKey,p.bKey].includes('ev:'+rp2.id));
+const rpEnt = rpProp ? C.confirmMerge(ss,rpProp.aKey,rpProp.bKey) : null;
+const rp3 = setDate(C.addEvidence(ss,{type:'personal',body:'مشكلة English أخرى في مقابلة',domain:'work',tags:['problem']}),daysAgo(1));
+const rpProp2 = C.mergeProposals(ss).find(p=>p.aKey==='ent:'+(rpEnt&&rpEnt.id)
+  || p.bKey==='ent:'+(rpEnt&&rpEnt.id));
+if(rpProp2) C.confirmMerge(ss,rpProp2.aKey,rpProp2.bKey);
+sigRes = C.detectSignals(ss);
+ok(!!rpEnt && sigRes.signals.some(x=>x.type==='repeated-problem'
+    && x.entityId===rpEnt.id && x.evidence.length>=3),
+  'SIG4 repeated problem around confirmed entity across days');
+// duplicate of one item is never independent repetition
+const sdupSig2 = C.normalizeState(C.emptyState());
+for(let i=0;i<4;i++){
+  const e=C.addEvidence(sdupSig2,{type:'personal',body:'مشكلة واحدة مكررة حرفياً رقم '+i,domain:'money',tags:['problem']});
+  e.body='مشكلة واحدة مكررة حرفياً';setDate(e,daysAgo(20-i*5));
+}
+ok(!C.detectSignals(sdupSig2).signals.some(x=>x.type==='repeated-problem'),
+  'SIG5 repetition of one item is not a repeated problem');
+// goal shift: goal vs recorded behaviour gap; silent goal
+const gGoal = C.addEvidence(ss,{type:'goal',body:'هدفي أستيقظ باكراً كل يوم',domain:'health',tags:['goal']});
+C.addEvidence(ss,{type:'personal',body:'أسهر كل ليلة رغم نيتي',domain:'health',tags:['behaviour-gap']});
+const gSilent = setDate(C.addEvidence(ss,{type:'goal',body:'هدفي أتعلم النجارة الخشبية',domain:'learning',tags:['goal']}),daysAgo(45));
+[1,2,3].forEach(n=>setDate(C.addEvidence(ss,{type:'personal',
+  body:'سجلت مصروفاً جديداً '+n,domain:'money'}),daysAgo(n)));
+sigRes = C.detectSignals(ss);
+ok(sigRes.signals.some(x=>x.type==='goal-shift'
+    && x.evidence.some(r=>r.evidenceId===gGoal.id)
+    && x.evidence.some(r=>r.relation==='opposes')),
+  'SIG6 goal in tension with recorded behaviour gap signals');
+ok(sigRes.signals.some(x=>x.type==='goal-shift'
+    && x.evidence.some(r=>r.evidenceId===gSilent.id)),
+  'SIG7 goal silent for a month while recording continued signals');
+// pattern change only with a real span; little data claims nothing
+const sp = C.normalizeState(C.emptyState());
+[40,35,30].forEach((n,i)=>setDate(C.addEvidence(sp,{type:'event',
+  body:'تمرين صباحي مسجل '+i,domain:'health'}),daysAgo(n)));
+[20,18,16].forEach((n,i)=>setDate(C.addEvidence(sp,{type:'personal',
+  body:'ملاحظة عمل قديمة '+i,domain:'work'}),daysAgo(n)));
+[3,2,1].forEach((n,i)=>setDate(C.addEvidence(sp,{type:'personal',
+  body:'مصروف حديث '+i,domain:'money'}),daysAgo(n)));
+[5,4,6].forEach((n,i)=>setDate(C.addEvidence(sp,{type:'personal',
+  body:'فكرة حديثة '+i,domain:'thinking'}),daysAgo(n)));
+const patRes = C.detectSignals(sp);
+ok(patRes.enoughForPattern && patRes.signals.some(x=>
+    x.type==='pattern-change'&&x.domain==='health'),
+  'SIG8 recorded pattern change with real time span signals');
+const sLittle = C.normalizeState(C.emptyState());
+C.addEvidence(sLittle,{type:'personal',body:'معلومة واحدة',domain:'money'});
+C.addEvidence(sLittle,{type:'personal',body:'معلومة ثانية',domain:'health'});
+const littleRes = C.detectSignals(sLittle);
+ok(littleRes.signals.length===0 && littleRes.insufficient
+  && littleRes.note.includes('قليلة'),
+  'SIG9 too little data: no pattern invented, says so honestly');
+// hide / resolve / seen persist and do not repeat
+const hideMe = sigRes.signals[0];
+C.setSignalStatus(ss,hideMe.id,'hidden');
+let afterHide = C.detectSignals(ss);
+ok(!afterHide.signals.some(x=>x.id===hideMe.id)
+  && afterHide.all.some(x=>x.id===hideMe.id&&x.status==='hidden'),
+  'SIG10 hidden signal kept in record, not shown again');
+const resolveMe = afterHide.signals[0];
+C.setSignalStatus(ss,resolveMe.id,'resolved');
+const ssRound = C.normalizeState(JSON.parse(JSON.stringify(ss)));
+ok(!C.detectSignals(ssRound).signals.some(x=>x.id===resolveMe.id)
+  && C.detectSignals(ssRound).all.some(x=>x.id===resolveMe.id
+    && x.status==='resolved'),
+  'SIG11 resolved state survives save/restore round-trip');
+// context consumer: relevant signals ride with the decision context
+const ctxSig = C.buildContext(ss,{topic:'health',text:'قرار صحي عن النوم'});
+ok(Array.isArray(ctxSig.signals)
+  && ctxSig.signals.some(x=>x.type==='contradiction'||x.type==='goal-shift'),
+  'SIG12 Context Engine surfaces relevant signals with the decision');
+// v13 backup (no signalStates) imports losslessly
+const v13state = JSON.parse(JSON.stringify(ss));
+delete v13state.signalStates;
+const restoredV13 = C.normalizeState(Object.assign(C.emptyState(),v13state));
+ok(restoredV13.evidence.length===ss.evidence.length
+  && restoredV13.signalStates
+  && Array.isArray(C.detectSignals(restoredV13).signals),
+  'SIG13 v13 backup imports with zero loss, signals work on it');
+// UI phase 5 deep analysis inside existing sections
+ok(appSrc.includes('تحليل عميق') && appSrc.includes('analysisHTML')
+  && appSrc.includes('data-sig-status') && appSrc.includes('الفرضيات')
+  && appSrc.includes('التناقضات') && appSrc.includes('قرارات وتجارب تنتظر تقييمك')
+  && appSrc.includes('detectSignals'),
+  'SIG14 UI phase 5: deep analysis inside existing sections');
+
 
 // Backup round-trip (plain JSON state)
 const restored = JSON.parse(JSON.stringify({ kind: 'plis-backup', state: s3 }));
