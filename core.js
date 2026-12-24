@@ -3,11 +3,11 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v15'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v16'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[]};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{}};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
@@ -254,6 +254,8 @@
     state.linkRejections=state.linkRejections||{};
     state.signalStates=state.signalStates||{};
     state.dialogue=Array.isArray(state.dialogue)?state.dialogue:[];
+    state.questionStates=state.questionStates||{};
+    state.questionSession=state.questionSession||{};
     state.entities=state.entities||[];
     state.entityMergeRejections=state.entityMergeRejections||{};
     state.entities.forEach(function(ent){
@@ -2288,6 +2290,359 @@
   }
 
 
+  /* ---- Adaptive Questioning v16: the most useful question ----
+     Candidates come only from declared sources: reasoning gaps,
+     hypotheses needing verification, unresolved signals, decision
+     context gaps, thin entities, weak domains, Muse's pending
+     questions, the deeper «لماذا؟», and the studied bank. Ranking
+     is a declared Value-of-Information rule (impact x uncertainty
+     x relevance to a goal/decision - burden), internal only and
+     never displayed as a percentage. One prominent question at a
+     time, a declared daily cap, skip defers without punishment,
+     silenced/answered questions never return, and when nothing
+     is worth asking it says so instead of inventing a question.
+     Answering closes the loop: classified evidence that updates
+     the hypothesis / gap / signal / context it came from. */
+  var QUESTION_SOURCE_AR={'reasoning-gap':'فجوة في استدلال',
+    hypothesis:'فرضية تحتاج إلى تحقق',signal:'إشارة غير محلولة',
+    'context-gap':'فجوة في سياق قرار',entity:'شيء وحّدته بلا معلومات كافية',
+    domain:'مجال ضعيف التغطية',imported:'سؤال من Muse',
+    followup:'سؤال أعمق عن كلامك',bank:'سؤال مدروس من بنك الأسئلة'};
+  var QUESTION_DAILY_CAP=3;
+  var DOMAIN_QUESTION={
+    money:'ما وضعك المالي الحقيقي الآن: دخل، التزامات، وهامش أمان؟',
+    work:'ما أهم شيء في عملك الآن، وما الذي يقيّده؟',
+    learning:'ما الذي تتعلمه الآن فعلاً، وكم وقتاً تحميه له؟',
+    health:'كيف هي صحتك وطاقتك ونومك هذه الأيام فعلاً؟',
+    relationships:'من أهم شخص في حياتك الآن، وكيف هي علاقتكما؟',
+    time:'أين يذهب وقتك فعلاً في يوم عادي؟',
+    thinking:'ما الفكرة التي تعود إلى عقلك هذه الأيام؟',
+    goals:'ما هدفك الأهم في الأشهر القادمة، ولماذا؟',
+    environment:'ما في محيطك يساعدك، وما يعيقك؟',
+    opportunities:'ما فرصة تراها قريبة منك ولم تختبرها بعد؟'};
+  function questionDay(nowIso){
+    return (nowIso?new Date(nowIso):new Date()).toISOString().slice(0,10);}
+  function questionSession(state,nowIso){
+    var day=questionDay(nowIso);
+    var s=state.questionSession||{};
+    if(s.day!==day)s={day:day,answered:0};
+    return {day:day,answered:s.answered||0,cap:QUESTION_DAILY_CAP,
+      remaining:Math.max(0,QUESTION_DAILY_CAP-(s.answered||0))};
+  }
+  function voiScore(impact,uncertainty,relevance,burden){
+    var score=impact*uncertainty*relevance-burden*0.3;
+    return {impact:round(impact),uncertainty:round(uncertainty),
+      relevance:round(relevance),burden:round(burden),
+      score:round(score),
+      formula:'أثر الجواب × عدم اليقين × الصلة بهدف أو قرار − عبء السؤال'};
+  }
+  function adaptiveQuestions(state,questions,opts){
+    opts=opts||{};questions=questions||[];
+    var now=opts.nowIso?new Date(opts.nowIso).getTime():Date.now();
+    var states=state.questionStates||{};
+    var session=questionSession(state,opts.nowIso);
+    var onboarding=Object.keys(state.answers||{}).length<8;
+    var out=[],seenText={},seenId={};
+    function push(c){
+      if(!c||!c.text)return;
+      c.id=c.id||('aq-'+hash(c.source+'|'+(c.subject&&c.subject.id||'')
+        +'|'+normalizeText(c.text)));
+      if(seenId[c.id])return;
+      var tk=normalizeText(c.text);
+      if(tk&&seenText[tk])return; /* same question twice is not two */
+      var st=states[c.id]||{};
+      if(st.status==='answered'||st.status==='silenced')return;
+      if(st.status==='skipped'&&st.deferUntil
+        &&new Date(st.deferUntil).getTime()>now)return; /* deferred */
+      seenId[c.id]=1;if(tk)seenText[tk]=1;
+      c.sourceLabel=QUESTION_SOURCE_AR[c.source]||c.source;
+      c.options=c.options||[];c.freeText=true;
+      c.domains=c.domains||(c.domain?[c.domain]:[]);
+      c.entityIds=c.entityIds||[];
+      var burden=c.burden!=null?c.burden:0.2;
+      if(st.skipCount)burden=clamp(burden+st.skipCount*0.1,0,1);
+      c.voi=voiScore(c.impact!=null?c.impact:0.6,
+        c.uncertainty!=null?c.uncertainty:0.7,
+        c.relevance!=null?c.relevance:0.7,burden);
+      c.why=c.why||'أسألك هذا لأن جوابه يغيّر ما أفهمه عنك.';
+      out.push(c);
+    }
+    function opt(id,label,tags,extra){
+      var o={id:id,label:label,tags:tags||[]};
+      if(extra)Object.keys(extra).forEach(function(k){o[k]=extra[k];});
+      return o;
+    }
+    /* 1) hypotheses needing verification: the answer tests them */
+    Object.keys(state.hypotheses||{}).forEach(function(id){
+      var h=state.hypotheses[id];
+      if(!h.text||h.inferenceStatus==='INVALIDATED')return;
+      if(h.inferenceStatus==='ACTIVE'&&(h.supportCount||0)>=2)return;
+      push({source:'hypothesis',subject:{kind:'hypothesis',id:id},
+        text:'فرضية عندي تحتاج حسمك: «'+String(h.text).slice(0,90)
+          +'» — هل عندك ما يؤيدها أو يعارضها من حياتك؟',
+        why:'أسألك هذا لأن جوابك يختبر فرضية قائمة بدل أن تبقى تخميناً.',
+        effect:'تُحدَّث حالة الفرضية بدليل منك، مؤيداً كان أو معارضاً.',
+        impact:0.9,uncertainty:h.inferenceStatus==='CONTRADICTED'?1:0.85,
+        relevance:0.85,burden:0.25,
+        options:[opt('supports','عندي ما يؤيدها',['hypothesis-test'],
+            {relation:'supports'}),
+          opt('opposes','عندي ما يعارضها',['hypothesis-test'],
+            {relation:'opposes'}),
+          opt('unknown','لا أعرف بعد',['unknown'],{relation:null})]});
+    });
+    /* 2) reasoning gaps: unknowns of inferences needing review */
+    allInferences(state).forEach(function(inf){
+      if(inf.status==='INVALIDATED')return;
+      var unknowns=(inf.unknowns||[]).filter(Boolean);
+      if(!unknowns.length)return;
+      push({source:'reasoning-gap',subject:{kind:'inference',id:inf.id},
+        text:String(unknowns[0]),
+        why:'أسألك هذا لأنه الفجوة المعلنة في استنتاج «'
+          +String(inf.title||'').slice(0,60)+'».',
+        effect:'تُسد فجوة الاستنتاج ويُراجع بحالتك الجديدة.',
+        impact:0.85,uncertainty:0.9,relevance:0.8,burden:0.2,
+        options:[opt('known','أعرف الجواب، أكتبه أسفل',['gap-answer']),
+          opt('unknown','لا أعرف بعد',['unknown'],{relation:null})]});
+    });
+    /* 3) unresolved signals */
+    try{
+      detectSignals(state,new Date(now).toISOString()).signals
+        .filter(function(sig){return sig.status!=='hidden'
+          &&sig.status!=='resolved';}).slice(0,4)
+        .forEach(function(sig){
+          push({source:'signal',subject:{kind:'signal',id:sig.id},
+            text:'إشارة لاحظتها: «'+String(sig.title).slice(0,90)
+              +'» — هل ما زالت صحيحة اليوم؟',
+            why:'أسألك هذا لأن الإشارة بلا حسم تبقى ضجيجاً لا فهماً.',
+            effect:'تُحسم الإشارة: تبقى، تتغير، أو تُغلق كمحلولة.',
+            domain:sig.domain||null,entityIds:sig.entityId?[sig.entityId]:[],
+            impact:0.8,uncertainty:0.8,relevance:0.8,burden:0.15,
+            options:[opt('still','ما زالت صحيحة',['signal-check'],
+                {signalStatus:'seen'}),
+              opt('changed','تغيّر الوضع',['signal-check'],
+                {signalStatus:'seen'}),
+              opt('resolved','حُلّت، لم تعد قائمة',['signal-check'],
+                {signalStatus:'resolved'})]});
+        });
+    }catch(e){}
+    /* 4) decision context gaps (given context, else general) */
+    /* decision gaps only for an actual decision context the user
+       opened; a generic empty query would invent questions */
+    var ctx=opts.context||null;
+    if(ctx)(ctx.gaps||[]).forEach(function(gap){
+      push({source:'context-gap',
+        subject:{kind:'context-gap',id:gap.facet,facet:gap.facet,
+          topic:ctx.query?ctx.query.topic:'general'},
+        text:gap.question,
+        why:'أسألك هذا لأنه وجه ناقص في سياق قرارك، وبلا جوابه أخمّن.',
+        effect:'يدخل جوابك سياق القرار فوراً ويُغلق هذه الفجوة.',
+        impact:0.75,uncertainty:0.85,relevance:0.85,burden:0.2,
+        options:[opt('known','أكتب جوابي أسفل',['context-gap',gap.facet])]});
+    });
+    /* 5) thin entities: unified by him, little known about them */
+    activeEntities(state).forEach(function(ent){
+      var n=(ent.evidenceIds||[]).filter(function(id){
+        return !!liveEvidence(state,id);}).length;
+      if(n>1)return;
+      push({source:'entity',subject:{kind:'entity',id:ent.id},
+        text:'وحّدتَ «'+ent.name+'» بنفسك، لكني أعرف عنه القليل. '
+          +'ما أهم شيء عنه الآن؟',
+        why:'أسألك هذا لأن شيئاً وحّدته مهم لك، ومعلوماتي عنه رقيقة.',
+        effect:'يرتبط جوابك بهذا الشيء نفسه في ذاكرتي ورسمي المعرفي.',
+        entityIds:[ent.id],
+        impact:0.65,uncertainty:0.9,relevance:0.7,burden:0.2,
+        options:[opt('known','أكتب أهم شيء أسفل',['entity-info'])]});
+    });
+    /* 6) Muse's pending questions */
+    pendingImportedQuestions(state).forEach(function(q){
+      push({id:'aq-imported-'+q.id,source:'imported',
+        subject:{kind:'imported-question',id:q.id},
+        text:q.body,domain:q.domain||'thinking',
+        why:'أسألك هذا لأن Muse سأله بعد جلستكما العميقة وجوابك سيصله.',
+        effect:'يُحفظ جوابك ويصل Muse في الجلسة القادمة.',
+        impact:0.85,uncertainty:0.8,relevance:0.9,burden:0.2,
+        options:(q.options||[]).map(function(o,i){
+          return opt('imp-'+i,o,['deep-answer']);})});
+    });
+    /* 7) deeper «لماذا؟» from his own long words */
+    var fu=pendingFollowup(state);
+    if(fu)push({id:'aq-followup-'+fu.id,source:'followup',
+      subject:{kind:'followup',id:fu.id},
+      text:'قلت '+quote(fu)+' — لماذا هذا مهم لك؟',
+      domain:fu.domain||'thinking',
+      why:'أسألك هذا لأن كلامك الحر أغنى مادة عندي، و«لماذا» تكشف ما وراءه.',
+      effect:'يُحفظ جوابك مرتبطاً بكلامك الأصلي ويعمّق فهمي لقيمك.',
+      impact:0.7,uncertainty:0.75,relevance:0.75,burden:0.25,
+      options:[opt('known','أكتب جوابي أسفل',['followup-answer'])]});
+    /* 8) studied bank, ranked by the existing VOI rule */
+    rankedQuestions(state,questions,5).forEach(function(r){
+      var q=r.question;
+      push({id:'aq-bank-'+q.id,source:'bank',
+        subject:{kind:'bank',id:q.id},
+        text:q.text,domain:q.domain,domains:q.domains.slice(),
+        why:'أسألك هذا لأنه يقلل أكبر مجهول عندي الآن ويرتبط بأهدافك، بأقل عبء عليك.',
+        effect:'يفتح جوابك روابط وأسئلة متابعة مدروسة في مجالاته.',
+        impact:clamp(q.voi,0,1),uncertainty:r.scoring.uncertainty,
+        relevance:clamp(q.goalRel,0,1),burden:clamp(q.burden,0,1),
+        options:q.options.map(function(o,i){
+          return opt(o.id||('opt-'+i),o.label,(o.tags||[]).slice(),
+            {bankOptionIndex:i,weights:o.weights||{}});})});
+    });
+    /* 9) weak domains the bank no longer covers */
+    if(questions.length){
+      var cov=coverage(state,questions);
+      DOMAINS.forEach(function(d){
+        if(cov[d].known>=0.35)return;
+        var bankLeft=questions.some(function(q){
+          return q.domains.indexOf(d)>=0&&!state.answers[q.id];});
+        if(bankLeft)return; /* bank candidate already covers it */
+        push({source:'domain',subject:{kind:'domain',id:d},
+          text:DOMAIN_QUESTION[d],domain:d,
+          why:'أسألك هذا لأن مجال '+DOMAIN_AR[d]
+            +' من أضعف ما أعرفه عنك، والربط يحتاج صورته.',
+          effect:'تُسد فجوة مجال كامل في خريطتي عن حياتك.',
+          impact:0.6,uncertainty:cov[d].uncertainty,
+          relevance:0.65,burden:0.3,
+          options:[opt('known','أكتب جوابي أسفل',['domain-info',d])]});
+      });
+    }
+    out.sort(function(a,b){
+      if(b.voi.score!==a.voi.score)return b.voi.score-a.voi.score;
+      return a.id<b.id?-1:1;});
+    var capReached=!onboarding&&session.remaining<=0;
+    var top=(!capReached&&out.length&&out[0].voi.score>0.05)
+      ?out[0]:null;
+    return {kind:'plis-adaptive-questions',version:1,
+      generatedAt:new Date(now).toISOString(),
+      candidates:out,top:top,session:session,
+      capReached:capReached,
+      note:capReached
+        ?'أجبت عن أسئلة اليوم المهمة ('+session.cap
+          +'). أتركك تعيش يومك، وأسأل غداً إن بقي ما يستحق.'
+        :(top?'سؤال واحد الآن، وهو الأعلى قيمة لما سيتغير بجوابه.'
+          :'لا أسئلة مهمة الآن. ما أعرفه يكفي لهذه اللحظة، '
+            +'ولن أسأل لمجرد السؤال.')};
+  }
+  function topAdaptiveQuestion(state,questions,opts){
+    return adaptiveQuestions(state,questions,opts).top;}
+  function skipAdaptiveQuestion(state,candidateId,opts){
+    opts=opts||{};
+    state.questionStates=state.questionStates||{};
+    var prev=state.questionStates[candidateId]||{};
+    var now=opts.nowIso?new Date(opts.nowIso):new Date();
+    if(opts.silence){
+      state.questionStates[candidateId]={status:'silenced',
+        at:now.toISOString(),skipCount:prev.skipCount||0};
+    }else{
+      /* defer a day, no punishment: it returns tomorrow, gentler */
+      state.questionStates[candidateId]={status:'skipped',
+        at:now.toISOString(),skipCount:(prev.skipCount||0)+1,
+        deferUntil:new Date(now.getTime()+86400000).toISOString()};
+    }
+    return state.questionStates[candidateId];
+  }
+  var FACET_EVIDENCE={resources:{type:'personal',domain:'money',tags:['resource']},
+    commitments:{type:'decision',domain:'money',tags:['commitment']},
+    goals:{type:'goal',domain:'goals',tags:['goal']},
+    time:{type:'personal',domain:'time',tags:['time']},
+    constraints:{type:'personal',domain:'environment',tags:['constraint']},
+    people:{type:'personal',domain:'relationships',tags:['person']},
+    experiments:{type:'experiment',domain:'thinking',tags:['experiment']},
+    hypotheses:{type:'hypothesis',domain:'thinking',tags:['hypothesis']}};
+  function answerAdaptiveQuestion(state,candidate,answer,questions,opts){
+    opts=opts||{};answer=answer||{};
+    if(typeof candidate==='string'){
+      candidate=adaptiveQuestions(state,questions,opts).candidates
+        .filter(function(c){return c.id===candidate;})[0]||null;
+    }
+    if(!candidate)return null;
+    var option=null;
+    if(answer.optionId)option=(candidate.options||[]).filter(function(o){
+      return o.id===answer.optionId;})[0]||null;
+    var free=String(answer.freeText||'').trim();
+    var label=free||(option?option.label:'')
+      ||String(answer.label||'').trim();
+    if(!label)return null;
+    var subject=candidate.subject||{};
+    var ev=null,closed=null;
+    if(candidate.source==='bank'){
+      var q=(questions||[]).filter(function(x){
+        return x.id===subject.id;})[0];
+      if(!q)return null;
+      var bankOpt=(!free&&option&&option.bankOptionIndex!=null)
+        ?q.options[option.bankOptionIndex]:null;
+      var res=applyAnswer(state,q,bankOpt,free||null);
+      ev=res.evidence;closed='bank-answer';
+    }else if(candidate.source==='imported'){
+      ev=answerImportedQuestion(state,subject.id,label);
+      if(!ev)return null;closed='imported-answered';
+    }else if(candidate.source==='followup'){
+      ev=answerFollowup(state,subject.id,label);
+      if(!ev)return null;closed='followup-answered';
+    }else{
+      var facetSpec=candidate.source==='context-gap'
+        ?(FACET_EVIDENCE[subject.facet]||{}):{};
+      ev=addEvidence(state,{
+        type:facetSpec.type||'personal',
+        title:candidate.text,body:label,source:'user',
+        epistemic:'FACT',
+        domain:candidate.domain||facetSpec.domain||'thinking',
+        tags:['adaptive-answer',candidate.source]
+          .concat(option?(option.tags||[]):[])
+          .concat(facetSpec.tags||[])});
+      if(!ev)return null;
+      if(candidate.entityIds&&candidate.entityIds.length){
+        ev.entityIds=ev.entityIds||[];
+        candidate.entityIds.forEach(function(eid){
+          if(ev.entityIds.indexOf(eid)<0)ev.entityIds.push(eid);
+          var ent=entityById(state,eid);
+          if(ent){ent.evidenceIds=ent.evidenceIds||[];
+            if(ent.evidenceIds.indexOf(ev.id)<0)
+              ent.evidenceIds.push(ev.id);
+            ent.updatedAt=new Date().toISOString();}
+        });
+      }
+      /* close the loop on the source it came from */
+      if(candidate.source==='hypothesis'&&option&&option.relation){
+        var h=testHypothesis(state,{hypothesisId:subject.id,
+          evidenceId:ev.id,relation:option.relation,
+          reason:'adaptive-answer'});
+        closed=h?('hypothesis-'+h.inferenceStatus):null;
+      }else if(candidate.source==='reasoning-gap'){
+        var inf=allInferences(state).filter(function(x){
+          return x.id===subject.id;})[0];
+        if(inf){
+          if(inf.unknowns)inf.unknowns=inf.unknowns.filter(function(u){
+            return normalizeText(u)!==normalizeText(candidate.text);});
+          var r=testHypothesis(state,{inferenceId:subject.id,
+            evidenceId:ev.id,relation:'supports',
+            reason:'adaptive-answer'});
+          closed=r?('inference-'+r.status):'gap-answered';
+        }
+      }else if(candidate.source==='signal'&&option&&option.signalStatus){
+        setSignalStatus(state,subject.id,option.signalStatus);
+        closed='signal-'+option.signalStatus;
+      }else if(candidate.source==='context-gap'){
+        closed='context-gap-filled';
+      }else if(candidate.source==='entity'){
+        closed='entity-enriched';
+      }else if(candidate.source==='domain'){
+        closed='domain-filled';
+      }
+    }
+    state.questionStates=state.questionStates||{};
+    state.questionStates[candidate.id]={status:'answered',
+      at:new Date().toISOString(),evidenceId:ev?ev.id:null,
+      closed:closed};
+    var day=questionDay(opts.nowIso);
+    var sess=state.questionSession||{};
+    state.questionSession={day:day,
+      answered:(sess.day===day?(sess.answered||0):0)+1};
+    return {evidence:ev,candidate:candidate,closed:closed,
+      next:adaptiveQuestions(state,questions,opts)};
+  }
+
+
   var api={APP_VERSION:APP_VERSION,DOMAINS:DOMAINS,DOMAIN_AR:DOMAIN_AR,emptyState:emptyState,coverage:coverage,
     parseImportText:parseImportText,experimentDays:experimentDays,experimentDue:experimentDue,
     scoreQuestion:scoreQuestion,selectNextQuestion:selectNextQuestion,rankedQuestions:rankedQuestions,
@@ -2322,7 +2677,13 @@
     testHypothesis:testHypothesis,reevaluateHypothesis:reevaluateHypothesis,
     recordExperimentOutcome:recordExperimentOutcome,
     addDialogueTurn:addDialogueTurn,dialogueTurn:dialogueTurn,
-    dialogueExport:dialogueExport};
+    dialogueExport:dialogueExport,
+    QUESTION_SOURCE_AR:QUESTION_SOURCE_AR,
+    adaptiveQuestions:adaptiveQuestions,
+    topAdaptiveQuestion:topAdaptiveQuestion,
+    answerAdaptiveQuestion:answerAdaptiveQuestion,
+    skipAdaptiveQuestion:skipAdaptiveQuestion,
+    questionSession:questionSession};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.PLISCore=api;
 })(typeof window!=='undefined'?window:globalThis);

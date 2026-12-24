@@ -782,6 +782,110 @@ ok(appSrc.includes('حوار ذكي') && appSrc.includes('dialogueHTML')
   'REA10 UI phase 6: smart dialogue inside existing sections');
 
 
+
+// ---- Adaptive Questioning v16 ----
+const aq = C.normalizeState(C.emptyState());
+const aqGoal = C.addEvidence(aq,{type:'goal',body:'أريد تعلم الإنجليزية للعمل',domain:'learning',tags:['goal']});
+const aqTime = C.addEvidence(aq,{type:'personal',body:'لا وقت ثابت عندي بعد العمل',domain:'time',tags:['constraint']});
+aq.hypotheses['h-aq']={id:'h-aq',text:'قيد الوقت سبب تأجيل الإنجليزية',
+  evidence:[aqGoal.id,aqTime.id],opposingEvidence:[],epistemic:'HYPOTHESIS',
+  inferenceStatus:'NEEDS_REVIEW',supportLabel:'يحتاج إلى تحقق',history:[]};
+const aqInf = C.createInference(aq,{title:'الوقت والهدف معاً',idea:'قيدان معاً',
+  evidence:[aqGoal.id,aqTime.id],unknowns:['أيهما أثقل عليك فعلاً: الوقت أم التعب؟']});
+const aqCtx = C.buildContext(aq,{text:'قرار مالي عن الادخار',topic:'money'});
+let aqRes = C.adaptiveQuestions(aq,QUESTIONS,{context:aqCtx});
+ok(aqRes.candidates.length>=3
+  && aqRes.candidates.every((c,i)=>i===0||aqRes.candidates[i-1].voi.score>=c.voi.score)
+  && aqRes.top && aqRes.top.why.includes('أسألك هذا لأن') && aqRes.top.effect
+  && !JSON.stringify(aqRes.top).includes('%')
+  && aqRes.top.voi.formula.includes('أثر الجواب'),
+  'AQ1 ranked by declared value of information, why shown, no percentages');
+ok(aqRes.candidates.some(c=>c.source==='reasoning-gap'
+    && c.text.includes('أيهما أثقل'))
+  && aqRes.candidates.some(c=>c.source==='context-gap')
+  && aqRes.candidates.some(c=>c.source==='hypothesis'),
+  'AQ2 reasoning gap, context gap and hypothesis generate their questions');
+// answering a hypothesis question tests it and closes the loop
+const hypQ = aqRes.candidates.find(c=>c.source==='hypothesis');
+const aqOut = C.answerAdaptiveQuestion(aq,hypQ.id,
+  {optionId:'opposes',freeText:'عندي ساعة فراغ يومياً ولا أستعملها'},QUESTIONS);
+ok(aqOut && aqOut.evidence.epistemic==='FACT'
+  && aq.hypotheses['h-aq'].inferenceStatus==='CONTRADICTED'
+  && aq.questionStates[hypQ.id].status==='answered'
+  && !aqOut.next.candidates.some(c=>c.id===hypQ.id),
+  'AQ3 answer is classified evidence, reviews hypothesis, next reranked');
+// answering a reasoning gap removes the unknown
+const gapQ = C.adaptiveQuestions(aq,QUESTIONS).candidates
+  .find(c=>c.source==='reasoning-gap');
+const gapOut = C.answerAdaptiveQuestion(aq,gapQ.id,
+  {freeText:'التعب أثقل من الوقت'},QUESTIONS);
+ok(gapOut && !(aqInf.unknowns||[]).some(u=>u.includes('أيهما أثقل'))
+  && gapOut.closed && gapOut.closed.startsWith('inference-'),
+  'AQ4 answer closes the reasoning gap it came from');
+// silenced never returns; answered never repeats
+const aq2 = C.normalizeState(C.emptyState());
+let aq2Res = C.adaptiveQuestions(aq2,QUESTIONS);
+const silId = aq2Res.top.id;
+C.skipAdaptiveQuestion(aq2,silId,{silence:true});
+ok(!C.adaptiveQuestions(aq2,QUESTIONS).candidates.some(c=>c.id===silId),
+  'AQ5 silenced question never returns');
+// skip defers a day without punishment, then it may return
+const skipId = C.adaptiveQuestions(aq2,QUESTIONS).top.id;
+C.skipAdaptiveQuestion(aq2,skipId,{});
+const tomorrow = new Date(Date.now()+2*86400000).toISOString();
+ok(!C.adaptiveQuestions(aq2,QUESTIONS).candidates.some(c=>c.id===skipId)
+  && C.adaptiveQuestions(aq2,QUESTIONS,{nowIso:tomorrow})
+    .candidates.some(c=>c.id===skipId),
+  'AQ6 skip defers to another day, then the question may return');
+// declared daily cap: after 3 adaptive answers, no more today
+const aq3 = C.normalizeState(C.emptyState());
+QUESTIONS.slice(0,8).forEach(q=>{aq3.answers[q.id]={label:'x'};});
+aq3.hypotheses['h-cap']={id:'h-cap',text:'فرضية للاختبار',evidence:[],
+  opposingEvidence:[],epistemic:'HYPOTHESIS',
+  inferenceStatus:'NEEDS_REVIEW',supportLabel:'يحتاج إلى تحقق',history:[]};
+for(let i=0;i<3;i++){
+  const ctxI=C.buildContext(aq3,{text:'قرار مالي '+i,topic:'money'});
+  const topI=C.adaptiveQuestions(aq3,QUESTIONS,{context:ctxI}).top;
+  if(topI)C.answerAdaptiveQuestion(aq3,topI.id,
+    {freeText:'جواب رقم '+i+' مختلف تماماً'},QUESTIONS,{context:ctxI});
+}
+const capped=C.adaptiveQuestions(aq3,QUESTIONS);
+ok(capped.session.answered>=3 && capped.capReached && !capped.top
+  && capped.note.includes('أتركك تعيش يومك'),
+  'AQ7 declared daily cap stops questions for today');
+// sufficiency: everything answered, nothing pending -> honest silence
+const aq4 = C.normalizeState(C.emptyState());
+QUESTIONS.forEach(q=>{aq4.answers[q.id]={label:'x'};});
+const enough=C.adaptiveQuestions(aq4,QUESTIONS);
+ok(!enough.top && enough.candidates.length===0
+  && enough.note.includes('لا أسئلة مهمة الآن'),
+  'AQ8 no question invented when knowledge is sufficient');
+// v15 backup (no question fields) imports losslessly
+const v15state=JSON.parse(JSON.stringify(aq));
+delete v15state.questionStates;delete v15state.questionSession;
+const restoredV15=C.normalizeState(Object.assign(C.emptyState(),v15state));
+ok(restoredV15.evidence.length===aq.evidence.length
+  && restoredV15.questionStates && restoredV15.questionSession
+  && C.adaptiveQuestions(restoredV15,QUESTIONS).candidates.length>=1,
+  'AQ9 v15 backup imports with zero loss, adaptive engine works on it');
+// UI: one question card with why, in existing sections + dialogue
+const appSrcAq=require('fs').readFileSync(__dirname+'/app.js','utf8');
+ok(appSrcAq.includes('adaptiveHTML') && appSrcAq.includes('bindAdaptive')
+  && appSrcAq.includes('لا أسئلة مهمة الآن')
+  && appSrcAq.includes('أهم سؤال عندي لك الآن')
+  && appSrcAq.includes('سؤالي الأهم لك الآن'),
+  'AQ10 UI: one question card with its why, in workspace and dialogue');
+// realistic simulation: 60 answers -> conservative next questions
+const aqSim=C.normalizeState(C.emptyState());
+QUESTIONS.forEach(q=>C.applyAnswer(aqSim,q,q.options[0],null));
+const simRes=C.adaptiveQuestions(aqSim,QUESTIONS);
+ok(Object.keys(aqSim.answers).length===60
+  && simRes.candidates.length<=8
+  && simRes.candidates.every(c=>c.why&&c.effect),
+  'AQ11 realistic 60 answers: conservative next questions, no flooding ('
+  +simRes.candidates.length+')');
+
+
 // Backup round-trip (plain JSON state)
 const restored = JSON.parse(JSON.stringify({ kind: 'plis-backup', state: s3 }));
 ok(restored.state.evidence.length === s3.evidence.length && restored.state.nodes.length === s3.nodes.length,

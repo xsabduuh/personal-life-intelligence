@@ -1,4 +1,4 @@
-/* Personal Life Intelligence System v15 — Dark Premium، هاتف أولاً، محرك عميق.
+/* Personal Life Intelligence System v16 — Dark Premium، هاتف أولاً، محرك عميق.
    خطوتك الآن: بطاقة واحدة. الاكتشاف بثلاثة أسطر، والدليل خلف زر.
    البيانات كما هي في v1: نفس IndexedDB ونفس شكل الحالة. */
 (function(){
@@ -559,11 +559,9 @@ function bindDialogue(el){
     b.addEventListener('click',function(){
       var act=b.dataset.dlgAct,text='';
       if(act==='question'){
-        var sel=C.selectNextQuestion(state,QUESTIONS);
-        var impq=C.pendingImportedQuestions(state);
-        text=impq.length?'سؤال من Muse ينتظر جوابك: '+impq[0].body
-          :sel?'سؤالي لك: '+sel.question.text
-          :'لا أسئلة مفتوحة عندي الآن. اكتب ما حدث معك اليوم.';
+        var aq=adaptiveState();
+        text=aq.top?'سؤالي الأهم لك الآن: '+aq.top.text+' '+aq.top.why
+          :aq.note+' اكتب ما حدث معك اليوم.';
       }else if(act==='discovery'){
         var all=unifiedDiscoveries(importedDiscoveries(),localDiscoveries());
         if(all.length){
@@ -591,6 +589,68 @@ function bindDialogue(el){
       save();render();window.scrollTo(0,document.body.scrollHeight);});});
 }
 
+/* ---------- الأسئلة التكيفية v16: سؤال واحد، وسبب واضح ----------
+   One prominent question, why it is asked in one simple line,
+   studied options, free answer, skip that defers without
+   punishment. Inside الآن والحوار، no new section. */
+function adaptiveState(){try{return C.adaptiveQuestions(state,QUESTIONS);}
+  catch(e){return {candidates:[],top:null,note:'لا أسئلة مهمة الآن.',
+    session:{answered:0,cap:3,remaining:3},capReached:false};}}
+function adaptiveHTML(aq){
+  var c=aq.top;
+  if(!c)return '<p class="step-title">لا أسئلة مهمة الآن</p>'
+    +'<p>'+esc(aq.note)+'</p>';
+  var h='<p class="muted">'+esc(c.sourceLabel)+'</p>'
+    +'<p class="step-title">'+esc(c.text)+'</p>'
+    +'<p class="hero-reason">'+esc(c.why)+'</p>'
+    +'<p class="muted">بجوابك: '+esc(c.effect)+'</p>';
+  c.options.forEach(function(o){
+    h+='<button class="opt" data-aq-answer="'+esc(c.id)
+      +'" data-opt-id="'+esc(o.id)+'">'+esc(o.label)+'</button>';});
+  h+='<details'+(c.options.length?'':' open')
+    +'><summary>أكتب جوابي بنفسي</summary>'
+    +'<textarea id="aq-free" placeholder="جوابك بكلماتك…"></textarea>'
+    +'<button class="btn" data-aq-free="'+esc(c.id)
+    +'">إرسال جوابي</button></details>';
+  h+='<div class="btn-row">'
+    +'<button class="btn ghost" data-aq-skip="'+esc(c.id)
+    +'">ليس الآن</button>'
+    +'<button class="btn ghost" data-aq-silence="'+esc(c.id)
+    +'">لا تسألني عن هذا</button></div>';
+  if(aq.session&&aq.session.answered>0)
+    h+='<p class="muted">أجبت اليوم عن '+aq.session.answered
+      +' من أسئلتي المهمة، ولا أزعجك بأكثر من '
+      +aq.session.cap+' في اليوم.</p>';
+  return h;
+}
+function bindAdaptive(root){
+  function done(out){
+    homeMode=null;save();
+    toast(out?'سجلت جوابك وربطته بما جاء منه. شكراً.'
+      :'تعذر تسجيل الجواب، لم يتغير شيء.');
+    render();}
+  root.querySelectorAll('[data-aq-answer]').forEach(function(b){
+    b.addEventListener('click',function(){
+      done(C.answerAdaptiveQuestion(state,b.dataset.aqAnswer,
+        {optionId:b.dataset.optId},QUESTIONS));});});
+  root.querySelectorAll('[data-aq-free]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var txt=$('#aq-free').value.trim();
+      if(!txt){toast('اكتب جوابك أولاً');return;}
+      done(C.answerAdaptiveQuestion(state,b.dataset.aqFree,
+        {freeText:txt},QUESTIONS));});});
+  root.querySelectorAll('[data-aq-skip]').forEach(function(b){
+    b.addEventListener('click',function(){
+      C.skipAdaptiveQuestion(state,b.dataset.aqSkip);
+      homeMode=null;save();
+      toast('حسناً، أؤجله لوقت آخر بلا إزعاج.');render();});});
+  root.querySelectorAll('[data-aq-silence]').forEach(function(b){
+    b.addEventListener('click',function(){
+      C.skipAdaptiveQuestion(state,b.dataset.aqSilence,{silence:true});
+      homeMode=null;save();
+      toast('حسناً، لن أسألك عن هذا مجدداً.');render();});});
+}
+
 function renderNow(){
   var el=$('#sec-now');
   var answered=Object.keys(state.answers).length;
@@ -604,7 +664,8 @@ function renderNow(){
   var fu=C.pendingFollowup(state);
   var showFu=!!fu&&!followupDismissed;
   var savedCount=state.evidence.filter(function(e){return e.status!=='deleted';}).length;
-  var openQuestions=impq.length+(QUESTIONS.length-answered);
+  var aq=adaptiveState();
+  var openQuestions=aq.candidates.length;
   var h=screenHead('Personal Life Intelligence System','نظرة على حياتك',
     'ما يستحق انتباهك الآن',true);
 
@@ -630,10 +691,9 @@ function renderNow(){
     h+='<div class="card"><div class="step-label">خطوتك الآن</div>'+followupHTML(fu)+'</div>';
   }else if(homeMode==='capture'){
     h+='<div class="card"><div class="step-label">خطوتك الآن</div>'+captureHTML()+'</div>';
-  }else if(homeMode==='question'&&sel){
+  }else if(homeMode==='question'){
     h+='<div class="card"><div class="step-label">خطوتك الآن</div>'
-      +'<p class="muted">أجب عن هذا السؤال، وأنا أربط جوابك بكل ما قلته من قبل.</p>'
-      +questionHTML(sel)+'</div>';
+      +adaptiveHTML(aq)+'</div>';
   }else if(exp){
     var expDays=C.experimentDays(exp),expDue=C.experimentDue(exp);
     h+='<div class="card hero"><div class="step-label">خطوتك الآن</div>'
@@ -650,26 +710,23 @@ function renderNow(){
       +'<button class="btn ghost" id="go-disc">أرني كل اكتشافاتي</button></div>';
   }else if(allDisc.length){
     h+=heroDiscoveryHTML(allDisc[0]);heroShown=true;
-  }else if(showImpq){
-    h+='<div class="card"><div class="step-label">خطوتك الآن</div>'+impQuestionHTML(impq[0],impq.length)+'</div>';
-  }else if(showFu){
-    h+='<div class="card"><div class="step-label">خطوتك الآن</div>'+followupHTML(fu)+'</div>';
+  }else if(aq.top&&answered>0){
+    h+='<div class="card"><div class="step-label">خطوتك الآن</div>'
+      +adaptiveHTML(aq)+'</div>';
   }else if(answered===0&&sel){
     h+='<div class="card hero"><div class="step-label">خطوتك الآن</div>'
       +'<p class="step-title">أبدأ فارغة، وأسألك من الصفر</p>'
       +'<p>لا أعرف عنك شيئاً بعد، ولن أخترع. أجب عن أسئلتي، '
       +'وسأربط أجوبتك لأريك ما لم تره مرتبطاً.</p>'
       +'<div class="next-line">خطوتك: أجب عن هذا السؤال الأول.</div>'
-      +questionHTML(sel)+'</div>';
-  }else if(sel){
+      +adaptiveHTML(aq)+'</div>';
+  }else if(aq.top){
     h+='<div class="card"><div class="step-label">خطوتك الآن</div>'
-      +'<p class="muted">أحتاج جواباً واحداً آخر لأربط الصورة أكثر. '
-      +'أجبت عن '+answered+' من '+QUESTIONS.length+' سؤالاً.</p>'
-      +questionHTML(sel)+'</div>';
+      +adaptiveHTML(aq)+'</div>';
   }else{
     h+='<div class="card hero"><div class="step-label">خطوتك الآن</div>'
       +'<p class="step-title">أجبت عن كل أسئلتي</p>'
-      +'<p>الآن وقت النظر بعمق. أرسل ما جمعته إلى Muse، '
+      +'<p>'+esc(aq.note)+' الآن وقت النظر بعمق. أرسل ما جمعته إلى Muse، '
       +'وسيبحث عن روابط لا أراها وحدي.</p>'
       +'<button class="btn" id="go-deep">كيف أرسله؟</button>'
       +'<button class="btn ghost" id="go-disc">أرني اكتشافاتي</button></div>';
@@ -683,7 +740,7 @@ function renderNow(){
         ?'<button class="link-btn" id="home-impq">سؤال من Muse ('+impq.length+')</button>':'')
       +(fu&&homeMode!=='followup'&&!fuIsMain
         ?'<button class="link-btn" id="home-fu">سؤال أعمق</button>':'')
-      +(sel&&homeMode!=='question'&&answered>0?'<button class="link-btn" id="home-q">سؤال جديد</button>':'')
+      +(aq.top&&homeMode!=='question'&&answered>0?'<button class="link-btn" id="home-q">سؤال مهم</button>':'')
       +'<button class="link-btn" id="home-cap">اكتب شيئاً حدث</button>'
       +'<button class="link-btn" id="home-ctx">عندي قرار</button>'
       +'<button class="link-btn" id="home-dlg">حوار ذكي</button>'
@@ -698,9 +755,8 @@ function renderNow(){
     +'</div>';
 
   var attn=[];
-  if(impq.length)attn.push({dot:'',t:impq.length+' سؤال من Muse ينتظر جوابك',
-    b:impq[0].body,act:'impq'});
-  if(fu)attn.push({dot:'green',t:'سؤال أعمق عن كلامك',b:'لماذا هذا مهم لك؟',act:'fu'});
+  if(aq.top)attn.push({dot:'green',t:'أهم سؤال عندي لك الآن',
+    b:aq.top.text,act:'aq'});
   if(exp&&C.experimentDue(exp))attn.push({dot:'warn',t:'تجربة تحتاج مراجعة',
     b:exp.title+' — مر أسبوع، ماذا حدث؟',act:'exp'});
   else if(exp)attn.push({dot:'green',t:'تجربة جارية',b:exp.title+' · '+daysWord(C.experimentDays(exp)),act:'exp'});
@@ -738,7 +794,7 @@ function renderNow(){
         +'<span class="chev">'+ICON.chev+'</span></button>';});
   }
   el.innerHTML=h;
-  bindQuestions(el);bindDiscoveryActions(el,locals);bindImpQuestion(el);bindFollowup(el);
+  bindQuestions(el);bindDiscoveryActions(el,locals);bindImpQuestion(el);bindFollowup(el);bindAdaptive(el);
   var bind=function(id,fn){var n=$(id);if(n)n.addEventListener('click',fn);};
   bind('#go-settings',function(){show('memory');
     var t=document.getElementById('tools');if(t)t.scrollIntoView({behavior:'smooth'});});
@@ -753,9 +809,7 @@ function renderNow(){
   bind('#go-exp',function(){show('discoveries');});
   bind('#stat-mem',function(){show('memory');});
   bind('#stat-disc',function(){show('discoveries');});
-  bind('#stat-q',function(){if(impq.length){impqDismissed=false;homeMode='impq';render();}
-    else if(sel){homeMode='question';render();}
-    else toast('لا توجد أسئلة حالياً.');});
+  bind('#stat-q',function(){homeMode='question';render();window.scrollTo(0,0);});
   bind('#exp-more',function(){
     var x=runningExperiment();if(!x)return;
     x.extendedAt=new Date().toISOString();save();
@@ -772,7 +826,8 @@ function renderNow(){
   el.querySelectorAll('[data-attn]').forEach(function(b){
     b.addEventListener('click',function(){
       var a=b.dataset.attn;
-      if(a==='impq'){impqDismissed=false;homeMode='impq';render();window.scrollTo(0,0);}
+      if(a==='aq'){homeMode='question';render();window.scrollTo(0,0);}
+      else if(a==='impq'){impqDismissed=false;homeMode='impq';render();window.scrollTo(0,0);}
       else if(a==='fu'){followupDismissed=false;homeMode='followup';render();window.scrollTo(0,0);}
       else if(a==='signal'){discFilter='analysis';show('discoveries');}
       else if(a==='merge'){show('memory');
