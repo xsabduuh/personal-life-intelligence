@@ -5,6 +5,7 @@
 'use strict';
 var C=window.PLISCore, QUESTIONS=window.QUESTIONS||[];
 var state=C.emptyState();
+var _vb=document.getElementById('app-version'); if(_vb&&C.APP_VERSION)_vb.textContent=C.APP_VERSION;
 var currentSec='now', memSearch='', selectedNode=null;
 var homeMode=null; /* null | 'question' | 'capture' | 'impq' | 'followup' */
 var impqDismissed=false; /* «ليس الآن» لهذه الجلسة فقط، يعود عند الفتح القادم */

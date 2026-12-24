@@ -3,6 +3,7 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
+  var APP_VERSION='v8'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
@@ -396,7 +397,7 @@
     return pos;
   }
 
-  var api={DOMAINS:DOMAINS,DOMAIN_AR:DOMAIN_AR,emptyState:emptyState,coverage:coverage,
+  var api={APP_VERSION:APP_VERSION,DOMAINS:DOMAINS,DOMAIN_AR:DOMAIN_AR,emptyState:emptyState,coverage:coverage,
     parseImportText:parseImportText,experimentDays:experimentDays,experimentDue:experimentDue,
     scoreQuestion:scoreQuestion,selectNextQuestion:selectNextQuestion,rankedQuestions:rankedQuestions,
     applyAnswer:applyAnswer,bayesianUpdate:bayesianUpdate,generateDiscoveries:generateDiscoveries,

@@ -216,6 +216,11 @@ ok(restored.state.evidence.length === s3.evidence.length && restored.state.nodes
     await subtle.decrypt({ name: 'AES-GCM', iv }, key2, ct);
   } catch (e) { wrongFailed = true; }
   ok(wrongFailed, 'wrong password fails decryption');
+  ok(/^v\d+$/.test(C.APP_VERSION||''),'APP_VERSION present: '+C.APP_VERSION);
+  const swSrc=require('fs').readFileSync(__dirname+'/sw.js','utf8');
+  ok(swSrc.includes("'pli-"+C.APP_VERSION+"'"),'sw cache matches APP_VERSION');
+  const idxSrc=require('fs').readFileSync(__dirname+'/index.html','utf8');
+  ok(idxSrc.includes('id="app-version"'),'version badge in topbar');
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })();

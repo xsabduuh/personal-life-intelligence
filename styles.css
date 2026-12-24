@@ -10,6 +10,7 @@ body{
 #topbar{display:flex;align-items:center;gap:12px;padding:14px 16px 8px}
 #topbar .eye{width:52px;height:33px;flex:none;filter:drop-shadow(0 0 8px rgba(214,173,85,.45))}
 .app-name{font-size:16px;font-weight:700;color:#F4E9C8}
+.version-badge{margin-inline-start:auto;flex:none;font-size:13px;font-weight:700;color:#0B1226;background:linear-gradient(160deg,#E8D9AE,#D6AD55);border-radius:999px;padding:3px 10px;letter-spacing:.4px}
 .app-sub{font-size:11.5px;color:#9AA7C7;margin-top:2px;letter-spacing:.2px}
 #main{padding:6px 14px calc(104px + env(safe-area-inset-bottom));max-width:640px;margin:0 auto}
 .section{display:none}
