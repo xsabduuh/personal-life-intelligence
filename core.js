@@ -232,15 +232,22 @@
       counts:{discoveries:(obj.discoveries||[]).length,questions:(obj.questions||[]).length,hypotheses:(obj.hypotheses||[]).length}};
   }
   function applyImport(state,obj){
-    var now=new Date().toISOString(),added={discoveries:0,questions:0,hypotheses:0};
+    var now=new Date().toISOString(),added={discoveries:0,questions:0,hypotheses:0,duplicates:0};
     (obj.discoveries||[]).forEach(function(d){
+      var dup=state.imported.some(function(x){return x.kind==='discovery'&&x.title===d.title&&x.idea===d.idea;});
+      if(dup){added.duplicates++;return;}
       state.imported.push({id:uid('imp'),kind:'discovery',title:d.title,idea:d.idea,experiment:d.experiment||'',
         alternatives:d.alternatives||[],unknowns:d.unknowns||[],evidenceIds:d.evidenceIds||[],
         source:'imported',date:now,status:'unverified'});added.discoveries++;
     });
     (obj.questions||[]).forEach(function(q){
+      var dup=state.evidence.some(function(e){return e.tags&&e.tags.indexOf('imported-question')>=0&&e.body===q.text;});
+      if(dup){added.duplicates++;return;}
+      var opts=(q.options||[]).map(function(o){return typeof o==='string'?o:(o&&o.label)||'';})
+        .filter(function(o){return !!o;});
       state.evidence.push({id:uid('ev'),type:'knowledge',title:'سؤال مقترح من جلسة عميقة',body:q.text,
-        source:'imported',date:now,confidence:0.5,status:'unverified',domain:q.domain||'thinking',tags:['imported-question']});
+        options:opts,source:'imported',date:now,confidence:0.5,status:'unverified',
+        domain:q.domain||'thinking',tags:['imported-question']});
       added.questions++;
     });
     (obj.hypotheses||[]).forEach(function(h){
@@ -251,11 +258,33 @@
     return added;
   }
 
+  /* ---- Muse's questions actually reach him and get answered ----
+     Imported questions live in evidence (tag 'imported-question',
+     status 'unverified' = still waiting). Older imports have no
+     options field; they stay answerable with free text. */
+  function pendingImportedQuestions(state){
+    return state.evidence.filter(function(e){
+      return e.tags&&e.tags.indexOf('imported-question')>=0&&e.status==='unverified';});
+  }
+  function answerImportedQuestion(state,evId,label){
+    var q=state.evidence.filter(function(e){return e.id===evId;})[0];
+    if(!q||!label||!String(label).trim())return null;
+    var now=new Date().toISOString();
+    q.status='answered';q.answer=String(label).trim();q.answeredAt=now;
+    var ev={id:uid('ev'),type:'personal',title:q.body,body:q.answer,source:'user',date:now,
+      confidence:0.95,status:'active',domain:q.domain||'thinking',
+      tags:['deep-answer'],questionId:q.id};
+    state.evidence.push(ev);
+    return ev;
+  }
+
   var api={DOMAINS:DOMAINS,DOMAIN_AR:DOMAIN_AR,emptyState:emptyState,coverage:coverage,
     scoreQuestion:scoreQuestion,selectNextQuestion:selectNextQuestion,rankedQuestions:rankedQuestions,
     applyAnswer:applyAnswer,bayesianUpdate:bayesianUpdate,generateDiscoveries:generateDiscoveries,
     rankDiscovery:rankDiscovery,exportPackage:exportPackage,validateImport:validateImport,
-    applyImport:applyImport,upsertNode:upsertNode,addLink:addLink,uid:uid,hash:hash,clamp:clamp};
+    applyImport:applyImport,pendingImportedQuestions:pendingImportedQuestions,
+    answerImportedQuestion:answerImportedQuestion,
+    upsertNode:upsertNode,addLink:addLink,uid:uid,hash:hash,clamp:clamp};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.PLISCore=api;
 })(typeof window!=='undefined'?window:globalThis);

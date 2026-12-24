@@ -76,6 +76,31 @@ ok(added.discoveries === 1 && s3.imported[0].source === 'imported' && s3.importe
   'imported discovery marked imported/unverified, never user fact');
 ok(s3.evidence[s3.evidence.length - 1].source === 'imported', 'imported question marked imported');
 
+// Muse's questions reach him, keep their options, and get answered
+const withOpts = { discoveries: [], hypotheses: [],
+  questions: [{ text: 'سؤال بخيارات؟', domain: 'time', options: ['أ', 'ب'] }] };
+const added2 = C.applyImport(s3, withOpts);
+const pending = C.pendingImportedQuestions(s3);
+ok(added2.questions === 1 && pending.length === 2, 'imported questions pending (' + pending.length + ')');
+ok(pending[1].options && pending[1].options.length === 2, 'imported question options preserved');
+const ansEv = C.answerImportedQuestion(s3, pending[1].id, 'ب');
+ok(ansEv && ansEv.source === 'user' && ansEv.body === 'ب' && ansEv.tags.includes('deep-answer'),
+  'answer stored as user evidence for next deep session');
+ok(C.pendingImportedQuestions(s3).length === 1, 'answered question leaves the pending list');
+ok(C.answerImportedQuestion(s3, 'missing-id', 'x') === null, 'answering unknown question is a no-op');
+// Re-importing the same result file duplicates nothing
+const evBefore = s3.evidence.length, impBefore = s3.imported.length;
+const again = C.applyImport(s3, good);
+const again2 = C.applyImport(s3, withOpts);
+ok(again.discoveries === 0 && again.questions === 0 && again.duplicates === 2
+  && again2.questions === 0 && again2.duplicates === 1
+  && s3.evidence.length === evBefore && s3.imported.length === impBefore,
+  're-import is deduplicated, nothing doubled');
+// Old imports (no options field, pre-v3 shape) stay answerable
+const oldQ = C.pendingImportedQuestions(s3)[0];
+delete oldQ.options; // exactly the pre-v3 stored shape
+ok(!!oldQ && !!C.answerImportedQuestion(s3, oldQ.id, 'جواب حر'), 'pre-v3 imported question answerable with free text');
+
 // Backup round-trip (plain JSON state)
 const restored = JSON.parse(JSON.stringify({ kind: 'plis-backup', state: s3 }));
 ok(restored.state.evidence.length === s3.evidence.length && restored.state.nodes.length === s3.nodes.length,

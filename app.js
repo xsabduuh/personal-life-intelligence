@@ -6,7 +6,8 @@
 var C=window.PLISCore, QUESTIONS=window.QUESTIONS||[];
 var state=C.emptyState();
 var currentSec='now', memSearch='', selectedNode=null;
-var homeMode=null; /* null | 'question' | 'capture' */
+var homeMode=null; /* null | 'question' | 'capture' | 'impq' */
+var impqDismissed=false; /* «ليس الآن» لهذه الجلسة فقط، يعود عند الفتح القادم */
 
 /* ---------- IndexedDB (نفس v1 تماماً) ---------- */
 function idb(){return new Promise(function(res,rej){
@@ -93,6 +94,36 @@ function bindQuestions(root){
     b.addEventListener('click',function(){
       state.skipped[b.dataset.skip]=new Date().toISOString();save();
       toast('حسناً، سؤال آخر.');render();});});
+}
+
+/* ---------- سؤال من Muse: يصله فعلاً ويجيب عليه ---------- */
+function impQuestionHTML(q,pendingCount){
+  var h='<p class="muted">سؤال من Muse بعد جلستكما العميقة. '
+    +'جوابك سيصله في الجلسة القادمة.'
+    +(pendingCount>1?' عندك '+pendingCount+' أسئلة تنتظر.':'')+'</p>'
+    +'<p class="step-title">'+esc(q.body)+'</p>';
+  (q.options||[]).forEach(function(o){
+    h+='<button class="opt" data-impq-answer="'+esc(q.id)+'" data-label="'+esc(o)+'">'+esc(o)+'</button>';});
+  h+='<details'+((q.options||[]).length?'':' open')+'><summary>أكتب جوابي بنفسي</summary>'
+    +'<textarea id="impq-free" placeholder="جوابك بكلماتك…"></textarea>'
+    +'<button class="btn" data-impq-free="'+esc(q.id)+'">إرسال جوابي</button></details>';
+  h+='<button class="btn ghost" id="impq-later">ليس الآن</button>';
+  return h;
+}
+function bindImpQuestion(root){
+  function done(){homeMode=null;save();
+    toast('سجلت جوابك. سيصل Muse في الجلسة القادمة.');render();}
+  root.querySelectorAll('[data-impq-answer]').forEach(function(b){
+    b.addEventListener('click',function(){
+      if(C.answerImportedQuestion(state,b.dataset.impqAnswer,b.dataset.label))done();});});
+  root.querySelectorAll('[data-impq-free]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var txt=$('#impq-free').value.trim();
+      if(!txt){toast('اكتب جوابك أولاً');return;}
+      if(C.answerImportedQuestion(state,b.dataset.impqFree,txt))done();});});
+  var later=$('#impq-later');
+  if(later)later.addEventListener('click',function(){
+    impqDismissed=true;homeMode=null;render();});
 }
 
 /* ---------- اكتشاف بثلاثة أسطر ---------- */
@@ -193,9 +224,13 @@ function renderNow(){
   var imp=importedDiscoveries();
   var locals=localDiscoveries();
   var sel=C.selectNextQuestion(state,QUESTIONS);
+  var impq=C.pendingImportedQuestions(state);
+  var showImpq=impq.length&&!impqDismissed;
   var h='<div class="card"><div class="step-label">خطوتك الآن</div>';
 
-  if(homeMode==='capture'){
+  if(homeMode==='impq'&&impq.length){
+    h+=impQuestionHTML(impq[0],impq.length);
+  }else if(homeMode==='capture'){
     h+=captureHTML();
   }else if(homeMode==='question'&&sel){
     h+='<p class="muted">أجب عن هذا السؤال، وأنا أربط جوابك بكل ما قلته من قبل.</p>'+questionHTML(sel);
@@ -212,6 +247,8 @@ function renderNow(){
   }else if(locals.length){
     h+='<p class="muted">وجدت رابطاً في كلامك. هذه أهم خطوة الآن:</p>'
       +localCardHTML(locals[0],true);
+  }else if(showImpq){
+    h+=impQuestionHTML(impq[0],impq.length);
   }else if(answered===0&&sel){
     h+='<p class="step-title">أبدأ فارغة، وأسألك من الصفر</p>'
       +'<p>لا أعرف عنك شيئاً بعد، ولن أخترع. أجب عن أسئلتي، '
@@ -228,8 +265,11 @@ function renderNow(){
       +'<button class="btn ghost" id="go-disc">أرني اكتشافاتي</button>';
   }
 
+  var impqIsMain=showImpq&&!exp&&!imp.length&&!locals.length&&homeMode!=='question';
   if(homeMode!=='capture'){
     h+='<div class="link-row">'
+      +(impq.length&&homeMode!=='impq'&&!impqIsMain
+        ?'<button class="link-btn" id="home-impq">سؤال من Muse ('+impq.length+')</button>':'')
       +(sel&&homeMode!=='question'&&answered>0?'<button class="link-btn" id="home-q">سؤال جديد</button>':'')
       +'<button class="link-btn" id="home-cap">اكتب شيئاً حدث</button>'
       +'<button class="link-btn" id="home-disc">اكتشافاتي</button>'
@@ -237,8 +277,9 @@ function renderNow(){
   }
   h+='</div>';
   el.innerHTML=h;
-  bindQuestions(el);bindDiscoveryActions(el,locals);
+  bindQuestions(el);bindDiscoveryActions(el,locals);bindImpQuestion(el);
   var bind=function(id,fn){var n=$(id);if(n)n.addEventListener('click',fn);};
+  bind('#home-impq',function(){impqDismissed=false;homeMode='impq';render();});
   bind('#home-q',function(){homeMode='question';render();});
   bind('#home-cap',function(){homeMode='capture';render();});
   bind('#home-disc',function(){show('discoveries');});
@@ -404,10 +445,13 @@ function renderMemory(){
     +'<input type="text" id="mem-search" placeholder="ابحث…" value="'+esc(memSearch)+'">';
   if(!items.length)h+='<div class="empty">لا شيء هنا بعد.</div>';
   items.forEach(function(e){
+    var isImpQ=e.tags&&e.tags.indexOf('imported-question')>=0;
     h+='<div class="ev-item"><div class="t">'+esc(e.title)+'</div>'
       +'<div class="b">'+esc(e.body)+'</div>'
+      +(isImpQ&&e.status==='answered'?'<div class="b"><b class="gold">جوابك:</b> '+esc(e.answer||'')+'</div>':'')
       +'<div class="meta">'+fmtDate(e.date)
-      +(e.source==='imported'?' · جاء من جلسة عميقة':' · قلته أنت')
+      +(isImpQ?(e.status==='answered'?' · سؤال من Muse، أجبت عنه':' · سؤال من Muse ينتظر جوابك في «الآن»')
+        :e.source==='imported'?' · جاء من جلسة عميقة':' · قلته أنت')
       +(e.history&&e.history.length?' · عندي نسخ أقدم محفوظة':'')+'</div>'
       +'<div><button class="btn small ghost" data-correct="'+esc(e.id)+'">صحّح</button>'
       +'<button class="btn small danger" data-delete="'+esc(e.id)+'">احذف</button></div></div>';});
@@ -461,9 +505,11 @@ function renderMemory(){
       var obj;try{obj=JSON.parse(text);}catch(e){toast('هذا الملف غير صالح.');return;}
       var v=C.validateImport(obj);
       if(!v.ok){toast('لا أستطيع إدخال هذا الملف: '+v.errors.join('؛ '));return;}
-      var added=C.applyImport(state,obj);save();
-      toast('دخلت '+added.discoveries+' اكتشافات جديدة.');
-      show('discoveries');});});
+      var added=C.applyImport(state,obj);save();impqDismissed=false;
+      var msg='دخلت '+added.discoveries+' اكتشافات و'+added.questions+' أسئلة من Muse.';
+      if(added.duplicates)msg+=' تجاهلت '+added.duplicates+' مكررة.';
+      toast(msg);
+      show(added.discoveries?'discoveries':'now');});});
   $('#bk-plain').addEventListener('click',function(){
     download('plis-backup.json',JSON.stringify(
       {kind:'plis-backup',version:1,exportedAt:new Date().toISOString(),state:state},null,2));
