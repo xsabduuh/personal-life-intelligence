@@ -1,6 +1,7 @@
-/* Personal Life Intelligence System v18 — Dark Premium، هاتف أولاً، محرك عميق.
-   خطوتك الآن: بطاقة واحدة. الاكتشاف بثلاثة أسطر، والدليل خلف زر.
-   البيانات كما هي في v1: نفس IndexedDB ونفس شكل الحالة. */
+/* Personal Life Intelligence System v24 — إعادة تصميم الواجهة (بحث ثانٍ):
+   سطح أول صغير: سطر حالة، خطوة واحدة، سؤال واحد، إدخال سريع ثابت بلا
+   تصنيف إجباري؛ كل وظيفة أخرى على بعد لمسة واحدة (طي بمستوى واحد).
+   Dark Premium والهوية محفوظة، البيانات كما هي: نفس IndexedDB ونفس الحالة. */
 (function(){
 'use strict';
 var C=window.PLISCore, QUESTIONS=window.QUESTIONS||[];
@@ -69,9 +70,7 @@ function agoWord(n){
 document.querySelectorAll('#dock button').forEach(function(b){
   b.addEventListener('click',function(){show(b.dataset.sec);});});
 function show(sec){currentSec=sec;homeMode=null;discDetail=null;memDetail=null;
-  var comp=document.getElementById('composer');
-  if(comp)comp.classList.toggle('hidden',sec!=='now');
-  document.body.classList.toggle('no-composer',sec!=='now');
+  /* v24: الإدخال السريع ثابت في كل الأقسام، بمتناول الإبهام دائماً */
   document.querySelectorAll('#dock button').forEach(function(b){b.classList.toggle('active',b.dataset.sec===sec);});
   document.querySelectorAll('.section').forEach(function(s){s.classList.remove('active');});
   $('#sec-'+sec).classList.add('active');render();window.scrollTo(0,0);}
@@ -274,7 +273,11 @@ var ICON={
   settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
   chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
   back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
-  search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>'};
+  search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+  scale:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></svg>',
+  chat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>',
+  pen:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>',
+  x:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>'};
 function screenHead(kicker,title,desc,withSettings){
   return '<div class="screen-head"><div class="grow">'
     +(kicker?'<div class="screen-kicker">'+esc(kicker)+'</div>':'')
@@ -287,6 +290,7 @@ function screenHead(kicker,title,desc,withSettings){
 function captureHTML(){
   return '<p class="step-title">ماذا حدث؟</p>'
     +'<p class="muted">حدث، فكرة، أو قرار. اكتبه بكلماتك، وأنا أربطه بما أعرفه.</p>'
+    +'<label>نوعه؟ اختياري — اتركه كما هو إن أردت</label>'
     +'<select id="cap-type"><option value="event">حدث</option>'
     +'<option value="knowledge">فكرة</option><option value="decision">قرار</option>'
     +'<option value="goal">هدف</option></select>'
@@ -301,7 +305,7 @@ function saveCapture(type,txt,occurredAt){
   C.addEvidence(state,{type:type,body:txt,source:'user',epistemic:'FACT',
     occurredAt:occurredAt||null,domain:'thinking',tags:['manual']});
   save();
-  toast(state.evidence.length>before?'تم الحفظ. سأربطه بما أعرفه.'
+  toast(state.evidence.length>before?'تم الحفظ في ذاكرتك. سأربطه بما أعرفه.'
     :'هذا مسجل عندي أصلاً؛ التكرار لا يضيف دليلاً جديداً.');
 }
 function heroDiscoveryHTML(item){
@@ -911,7 +915,9 @@ function adaptiveHTML(aq){
   var h='<p class="muted">'+esc(c.sourceLabel)+'</p>'
     +'<p class="step-title">'+esc(c.text)+'</p>'
     +'<p class="hero-reason">'+esc(c.why)+'</p>'
-    +'<p class="muted">بجوابك: '+esc(c.effect)+'</p>';
+    +'<details><summary>لماذا تسأل؟</summary>'
+    +'<p class="muted">بجوابك: '+esc(c.effect)
+    +' أجب برقاقة، أو اكتب، أو تخطَّ — التخطي يؤجله بلا عقاب.</p></details>';
   c.options.forEach(function(o){
     h+='<button class="opt" data-aq-answer="'+esc(c.id)
       +'" data-opt-id="'+esc(o.id)+'">'+esc(o.label)+'</button>';});
@@ -925,10 +931,9 @@ function adaptiveHTML(aq){
     +'">ليس الآن</button>'
     +'<button class="btn ghost" data-aq-silence="'+esc(c.id)
     +'">لا تسألني عن هذا</button></div>';
-  if(aq.session&&aq.session.answered>0)
-    h+='<p class="muted">أجبت اليوم عن '+aq.session.answered
-      +' من أسئلتي المهمة، ولا أزعجك بأكثر من '
-      +aq.session.cap+' في اليوم.</p>';
+  if(aq.session)
+    h+='<p class="muted">سؤال اليوم: أجبت عن '+aq.session.answered
+      +'، والحد '+aq.session.cap+' في اليوم — بعدها أتركك ليومك.</p>';
   return h;
 }
 function bindAdaptive(root){
@@ -974,9 +979,8 @@ function staleHTML(){
   var stale=[];try{stale=C.staleFacts(state);}catch(e){}
   var h='<div class="sec-label">حقائق قديمة — هل ما زالت صحيحة؟</div>';
   if(!stale.length)
-    return h+'<div class="card"><div class="empty">'
-      +'لا حقائق قديمة تنتظر تأكيدك الآن.<br>'
-      +'ما قلته منذ زمن سأعيد سؤالك عنه هنا، حتى لا أبني على ماضٍ تغيّر.</div></div>';
+    return h+'<p class="empty-line">لا حقائق قديمة تنتظر تأكيدك الآن — '
+      +'ما قلته منذ زمن سأعيد سؤالك عنه هنا حتى لا أبني على ماضٍ تغيّر.</p>';
   stale.forEach(function(s){
     h+='<div class="disc-card"><div class="disc-type warn">'
       +'أعد التحقق · قبل '+s.ageDays+' يوماً</div>'
@@ -1024,7 +1028,18 @@ function renderNow(){
   var openQuestions=aq.candidates.length;
   var dueDec=C.dueDecisionReviews(state)[0]||null;
   var h=screenHead('Personal Life Intelligence System','نظرة على حياتك',
-    'ما يستحق انتباهك الآن',true)+standaloneBannerHTML(savedCount);
+    'ما يستحق انتباهك الآن',true);
+  /* v24 سطر حالة واحد: أين أنت الآن، بنظرة واحدة */
+  var lastEv=state.evidence.filter(function(e){return e.status!=='deleted';}).slice(-1)[0];
+  var lastDays=lastEv?Math.max(0,Math.floor((Date.now()
+    -new Date(lastEv.recordedAt||lastEv.date).getTime())/86400000)):null;
+  h+='<div class="status-line"><span class="dot green"></span>'
+    +(savedCount
+      ?'<span><b>'+savedCount+'</b> معلومة محفوظة في هاتفك</span>'
+       +(lastDays!==null?'<span>· آخر إضافة '+agoWord(lastDays)+'</span>':'')
+       +(aq.top?'<span>· سؤال واحد ينتظرك</span>':'<span>· لا أسئلة تنتظرك</span>')
+      :'<span>ذاكرتك فارغة بعد — أول خطوة تحتك مباشرة</span>')
+    +'</div>'+standaloneBannerHTML(savedCount);
 
   if(homeMode==='dialogue'){
     el.innerHTML=h+dialogueHTML();
@@ -1094,41 +1109,53 @@ function renderNow(){
       +'<button class="btn ghost" id="go-disc">أرني اكتشافاتي</button></div>';
   }
 
+  /* v24: ثلاثة أفعال واضحة بمتناول الإبهام، والباقي رقائق */
   var impqIsMain=showImpq&&!exp&&!allDisc.length&&homeMode!=='question';
   var fuIsMain=showFu&&!exp&&!allDisc.length&&!showImpq&&homeMode!=='question';
+  var heroIsQuestion=homeMode==='question'
+    ||(!exp&&!dueDec&&!allDisc.length&&homeMode!=='impq'
+       &&homeMode!=='followup'&&homeMode!=='capture'&&!!aq.top);
   if(homeMode!=='capture'){
-    h+='<div class="link-row">'
+    h+='<div class="action-row">'
+      +'<button class="action-btn" id="home-ctx">'+ICON.scale+'عندي قرار</button>'
+      +'<button class="action-btn" id="home-dlg">'+ICON.chat+'حوار ذكي</button>'
+      +'<button class="action-btn" id="home-write">'+ICON.pen+'اكتب شيئاً</button>'
+      +'</div>';
+    var extraChips=''
       +(impq.length&&homeMode!=='impq'&&!impqIsMain
         ?'<button class="link-btn" id="home-impq">سؤال من Muse ('+impq.length+')</button>':'')
       +(fu&&homeMode!=='followup'&&!fuIsMain
         ?'<button class="link-btn" id="home-fu">سؤال أعمق</button>':'')
-      +(aq.top&&homeMode!=='question'&&answered>0?'<button class="link-btn" id="home-q">سؤال مهم</button>':'')
-      +'<button class="link-btn" id="home-cap">اكتب شيئاً حدث</button>'
-      +'<button class="link-btn" id="home-ctx">عندي قرار</button>'
-      +'<button class="link-btn" id="home-dlg">حوار ذكي</button>'
-      +'<button class="link-btn" id="home-disc">اكتشافاتي</button>'
-      +'</div>';
+      +'<button class="link-btn" id="home-cap">اكتب بتاريخ آخر</button>'
+      +'<button class="link-btn" id="home-disc">اكتشافاتي</button>';
+    h+='<div class="link-row">'+extraChips+'</div>';
   }
 
-  h+='<div class="stats">'
-    +'<button class="stat" id="stat-mem"><div class="num">'+savedCount+'</div><div class="lbl">المعلومات المحفوظة</div></button>'
-    +'<button class="stat" id="stat-disc"><div class="num">'+allDisc.length+'</div><div class="lbl">الاكتشافات</div></button>'
-    +'<button class="stat" id="stat-q"><div class="num">'+openQuestions+'</div><div class="lbl">الأسئلة المفتوحة</div></button>'
-    +'</div>';
+  /* سؤال اليوم: واحد فقط، إن لم يكن هو الخطوة نفسها */
+  var qodShown=false;
+  if(aq.top&&!heroIsQuestion&&homeMode!=='capture'
+     &&homeMode!=='impq'&&homeMode!=='followup'){
+    qodShown=true;
+    h+='<div class="card qod-card"><div class="step-label green">سؤال اليوم</div>'
+      +'<p class="step-title" style="font-size:19px">'+esc(aq.top.text)+'</p>'
+      +'<p class="hero-reason">'+esc(aq.top.why)+'</p>'
+      +'<div class="btn-row"><button class="btn" id="home-q">أجب الآن</button>'
+      +'<button class="btn ghost" id="qod-skip">ليس الآن</button></div></div>';
+  }
 
-  /* «أسبوعك»: simple weekly digest from his own records (v21) */
+  /* أسبوعك بنظرة: ثلاثة أسطر كحد أقصى */
   if(savedCount>0){
     try{
       var wk=C.weeklySummary(state);
-      h+='<div class="sec-label">أسبوعك</div><div class="card">'
-        +wk.lines.map(function(l){
+      h+='<div class="sec-label">أسبوعك بنظرة</div><div class="card">'
+        +wk.lines.slice(0,3).map(function(l){
           return '<p>'+esc(l)+'</p>';}).join('')
         +'</div>';
     }catch(e){}
   }
 
   var attn=[];
-  if(aq.top)attn.push({dot:'green',t:'أهم سؤال عندي لك الآن',
+  if(aq.top&&!qodShown&&!heroIsQuestion)attn.push({dot:'green',t:'أهم سؤال عندي لك الآن',
     b:aq.top.text,act:'aq'});
   if(exp&&C.experimentDue(exp))attn.push({dot:'warn',t:'تجربة تحتاج مراجعة',
     b:exp.title+' — مر أسبوع، ماذا حدث؟',act:'exp'});
@@ -1163,31 +1190,40 @@ function renderNow(){
       act:'stale'});}catch(e){}
   locals.filter(function(d){return d.kind==='contradiction'||d.kind==='value-conflict';})
     .forEach(function(d){attn.push({dot:'warn',t:'معلومات متعارضة تحتاج حسماً',b:d.title,act:'disc'});});
-  /* backup reminder: lowest priority, last, only if the capped
-     list (5 shown) still has room; the ذاكرتي warning always shows */
   try{
     var bkNow=C.backupStatus(state);
     if(bkNow.due&&attn.length<5)
       attn.push({dot:'warn',t:'احفظ نسخة احتياطية',b:bkNow.reason,act:'backup'});
   }catch(e){}
+  function attnItem(a){
+    return '<button class="list-item" data-attn="'+a.act+'"><span class="dot '+a.dot+'"></span>'
+      +'<span class="grow"><span class="t">'+esc(a.t)+'</span><br>'
+      +'<span class="b">'+esc(a.b)+'</span></span>'
+      +'<span class="chev">'+ICON.chev+'</span></button>';}
   h+='<div class="sec-label">يحتاج انتباهك</div>';
   if(!attn.length){
-    h+='<div class="card"><div class="empty">لا شيء يحتاج انتباهك الآن.<br>'
-      +'أكمل يومك، والعين تراقب وتربط.</div></div>';
+    h+='<p class="empty-line">لا شيء يحتاج انتباهك الآن. أكمل يومك، والعين تراقب وتربط.</p>';
   }else{
-    attn.slice(0,5).forEach(function(a){
-      h+='<button class="list-item" data-attn="'+a.act+'"><span class="dot '+a.dot+'"></span>'
-        +'<span class="grow"><span class="t">'+esc(a.t)+'</span><br>'
-        +'<span class="b">'+esc(a.b)+'</span></span>'
-        +'<span class="chev">'+ICON.chev+'</span></button>';});
+    attn.slice(0,3).forEach(function(a){h+=attnItem(a);});
+    if(attn.length>3)
+      h+='<details class="fold"><summary>أرني الباقي ('+(attn.length-3)+')</summary>'
+        +'<div class="fold-body">'
+        +attn.slice(3).map(attnItem).join('')+'</div></details>';
   }
 
+  /* كل شيء آخر: مطوي بمستوى واحد، لا محذوف */
   var recent=state.evidence.filter(function(e){return e.status!=='deleted';})
     .slice().reverse().slice(0,5);
-  h+='<div class="sec-label">آخر المستجدات</div>';
+  h+='<details class="fold"><summary>كل شيء آخر — أرقامك وآخر ما سجلته</summary>'
+    +'<div class="fold-body">'
+    +'<div class="stats">'
+    +'<button class="stat" id="stat-mem"><div class="num">'+savedCount+'</div><div class="lbl">المعلومات المحفوظة</div></button>'
+    +'<button class="stat" id="stat-disc"><div class="num">'+allDisc.length+'</div><div class="lbl">الاكتشافات</div></button>'
+    +'<button class="stat" id="stat-q"><div class="num">'+openQuestions+'</div><div class="lbl">الأسئلة المفتوحة</div></button>'
+    +'</div>'
+    +'<div class="sec-label">آخر المستجدات</div>';
   if(!recent.length){
-    h+='<div class="card"><div class="empty">لا بيانات بعد.<br>'
-      +'أجب عن أول سؤال، أو اكتب شيئاً حدث في الأسفل.</div></div>';
+    h+='<p class="empty-line">لا بيانات بعد. أجب عن أول سؤال، أو اكتب شيئاً حدث في الأسفل.</p>';
   }else{
     recent.forEach(function(e){
       h+='<button class="list-item" data-recent="'+esc(e.id)+'"><span class="grow">'
@@ -1195,6 +1231,7 @@ function renderNow(){
         +'<span class="b">'+esc(typeLabel(e.type))+' · '+fmtDate(e.date)+'</span></span>'
         +'<span class="chev">'+ICON.chev+'</span></button>';});
   }
+  h+='</div></details>';
   el.innerHTML=h;
   bindQuestions(el);bindDiscoveryActions(el,locals);bindImpQuestion(el);bindFollowup(el);bindAdaptive(el);bindDecisionActions(el);
   var bind=function(id,fn){var n=$(id);if(n)n.addEventListener('click',fn);};
@@ -1202,7 +1239,13 @@ function renderNow(){
     var t=document.getElementById('tools');if(t)t.scrollIntoView({behavior:'smooth'});});
   bind('#home-impq',function(){impqDismissed=false;homeMode='impq';render();});
   bind('#home-fu',function(){followupDismissed=false;homeMode='followup';render();});
-  bind('#home-q',function(){homeMode='question';render();});
+  bind('#home-q',function(){homeMode='question';render();window.scrollTo(0,0);});
+  bind('#qod-skip',function(){
+    if(aq.top)C.skipAdaptiveQuestion(state,aq.top.id);
+    save();toast('حسناً، أؤجله لوقت آخر بلا إزعاج.');render();});
+  bind('#home-write',function(){
+    var ta=document.getElementById('composer-text');
+    if(ta){ta.focus();ta.scrollIntoView({block:'center'});}});
   bind('#home-cap',function(){homeMode='capture';render();});
   bind('#home-ctx',function(){homeMode='context';render();window.scrollTo(0,0);});
   bind('#home-dlg',function(){homeMode='dialogue';render();window.scrollTo(0,0);});
@@ -1542,9 +1585,8 @@ function learningHTML(){
       +esc(pat.label)+'</div><p class="disc-desc">'
       +esc(pat.note)+'</p></div>';});
   if(!learn.lessons.length)
-    h+='<div class="card"><div class="empty">لا نتائج مسجلة بعد.'
-      +'<br>عندما تنتهي تجربة أو يحين مراجعة قرار، سجل ما حدث '
-      +'فعلاً وسيظهر درسه هنا بثلاثة أسطر.</div></div>';
+    h+='<p class="empty-line">لا نتائج مسجلة بعد. عندما تنتهي تجربة أو يحين '
+      +'مراجعة قرار، سجل ما حدث فعلاً وسيظهر درسه هنا بثلاثة أسطر.</p>';
   learn.lessons.slice(0,6).forEach(function(l){
     h+=lessonCardHTML(l);});
   return h;
@@ -1559,8 +1601,8 @@ function analysisHTML(){
   h+=staleHTML();
   h+='<div class="sec-label">الإشارات</div>';
   if(!res.signals.length)
-    h+='<div class="card"><div class="empty">لا إشارات تستحق انتباهك الآن.'
-      +'<br>كلما سجلت أكثر عبر الزمن، صارت الإشارات أصدق.</div></div>';
+    h+='<p class="empty-line">لا إشارات تستحق انتباهك الآن — وهذا جيد. '
+      +'كلما سجلت أكثر عبر الزمن، صارت الإشارات أصدق.</p>';
   res.signals.forEach(function(sig){h+=signalCardHTML(sig);});
   if(res.hiddenCount)
     h+='<p class="muted">و'+res.hiddenCount
@@ -1568,9 +1610,8 @@ function analysisHTML(){
   var ob=currentOpportunities();
   h+='<div class="sec-label">فرص ونقاط عمياء</div>';
   if(!ob.opportunities.length&&!ob.blindSpots.length)
-    h+='<div class="card"><div class="empty">'
-      +'لا فرص ولا نقاط عمياء ظاهرة الآن بقواعدي المعلنة.'
-      +'<br>كلما سجلت موارد وأهدافاً، ربطت بينها هنا.</div></div>';
+    h+='<p class="empty-line">لا فرص ولا نقاط عمياء ظاهرة الآن بقواعدي المعلنة. '
+      +'كلما سجلت موارد وأهدافاً، ربطت بينها هنا.</p>';
   ob.opportunities.forEach(function(item){
     h+=opportunityCardHTML(item);});
   ob.blindSpots.forEach(function(item){
@@ -1585,7 +1626,7 @@ function analysisHTML(){
     .filter(function(inf){return inf.status==='CONTRADICTED';});
   h+='<div class="sec-label">التناقضات</div>';
   if(!contradicted.length)
-    h+='<div class="card"><div class="empty">لا تناقضات مسجلة بين أدلتك الآن.</div></div>';
+    h+='<p class="empty-line">لا تناقضات مسجلة بين أدلتك الآن.</p>';
   contradicted.slice(0,5).forEach(function(inf){
     h+='<div class="disc-card"><div class="disc-type warn">استنتاج متعارض</div>'
       +'<div class="disc-title">'+esc(inf.title||inf.idea||'')+'</div>'
@@ -1607,7 +1648,7 @@ function analysisHTML(){
     .filter(function(x){return x.text;});
   h+='<div class="sec-label">الفرضيات</div>';
   if(!hyps.length)
-    h+='<div class="card"><div class="empty">لا فرضيات مسجلة بعد.</div></div>';
+    h+='<p class="empty-line">لا فرضيات مسجلة بعد.</p>';
   hyps.slice(0,6).forEach(function(x){
     h+='<div class="disc-card"><div class="disc-type violet">فرضية تحتاج إلى تحقق</div>'
       +'<div class="disc-title">'+esc(x.text)+'</div>'
@@ -1635,9 +1676,8 @@ function analysisHTML(){
   var myDecisions=(state.decisions||[]).slice().reverse();
   h+='<div class="sec-label">قراراتي</div>';
   if(!myDecisions.length)
-    h+='<div class="card"><div class="empty">لا قرارات محفوظة بعد.'
-      +'<br>من «عندي قرار» في «الآن» احفظ قرارك وخياراتك، '
-      +'وسأربط كل خيار بأدلتك وأراجع معك ما حدث.</div></div>';
+    h+='<p class="empty-line">لا قرارات محفوظة بعد. من «عندي قرار» في «الآن» '
+      +'احفظ قرارك وخياراتك، وسأربط كل خيار بأدلتك وأراجع معك ما حدث.</p>';
   myDecisions.slice(0,6).forEach(function(d){
     var chosen=(d.options||[]).filter(function(o){
       return o.id===d.chosenOptionId;})[0];
@@ -1672,8 +1712,8 @@ function analysisHTML(){
     return x.status==='running';});
   h+='<div class="sec-label">قرارات وتجارب تنتظر تقييمك</div>';
   if(!decisions.length&&!running.length)
-    h+='<div class="card"><div class="empty">لا قرارات مسجلة ولا تجارب جارية الآن.'
-      +'<br>سجل قراراً من «اكتب شيئاً حدث»، أو ابدأ تجربة من اكتشاف.</div></div>';
+    h+='<p class="empty-line">لا قرارات مسجلة ولا تجارب جارية الآن. '
+      +'سجل قراراً من «اكتب شيئاً»، أو ابدأ تجربة من اكتشاف.</p>';
   running.forEach(function(x){
     h+='<div class="disc-card"><div class="disc-type green">تجربة جارية · '
       +esc(daysWord(C.experimentDays(x)))+'</div>'
@@ -1754,6 +1794,8 @@ function renderDiscoveries(){
   h+='<div class="chips">'+filters.map(function(f){
     return '<button class="chip'+(discFilter===f[0]?' active':'')
       +'" data-dfilter="'+f[0]+'">'+f[1]+'</button>';}).join('')+'</div>';
+  if(discFilter!=='analysis')
+    h+='<p class="muted">'+all.length+' اكتشافاً من كلامك، كل واحد بدليله خلف زر.</p>';
 
   if(discFilter==='analysis'){
     h+=analysisHTML();
@@ -1784,10 +1826,11 @@ function renderDiscoveries(){
     shown.forEach(function(x){h+=discCardHTML(x);});
   }
 
-  h+='<div class="sec-label">تجاربي</div>';
+  var runningExp=state.experiments.some(function(x){return x.status==='running';});
+  h+='<details class="fold"'+(runningExp?' open':'')+'><summary>تجاربي ('
+    +state.experiments.length+')</summary><div class="fold-body">';
   if(!state.experiments.length){
-    h+='<div class="card"><div class="empty">لا تجربة بعد.<br>'
-      +'عندما يعجبك اكتشاف، اضغط «أبدأ التجربة».</div></div>';
+    h+='<p class="empty-line">لا تجربة بعد. عندما يعجبك اكتشاف، اضغط «أبدأ التجربة».</p>';
   }
   state.experiments.slice().reverse().forEach(function(x){h+=experimentHTML(x);});
   h+='<div class="card"><details><summary>أبدأ تجربة من عندي</summary>'
@@ -1797,6 +1840,7 @@ function renderDiscoveries(){
     +'<label>كيف تعرف أنها نجحت؟</label><input type="text" id="exp-metric">'
     +'<label>كم تدوم؟</label><input type="text" id="exp-duration" placeholder="أسبوع مثلاً">'
     +'<button class="btn" id="exp-add">ابدأ التجربة</button></details></div>';
+  h+='</div></details>';
   el.innerHTML=h;
   bindDiscoveryActions(el,locals);bindSignalActions(el);bindDecisionActions(el);bindStale(el);
   el.querySelectorAll('[data-dfilter]').forEach(function(b){
@@ -2056,9 +2100,13 @@ function renderMemory(){
   }
   var answered=Object.keys(state.answers).length;
   var h=screenHead('','ذاكرتي','كل ما يعرفه النظام عنك',false);
-  h+='<p class="muted">محفوظ في هاتفك فقط. أجبت عن '+answered+' سؤالاً حتى الآن.</p>'
-    +'<div class="search-wrap">'+ICON.search
-    +'<input type="text" id="mem-search" placeholder="ابحث في ذاكرتك…" value="'+esc(memSearch)+'"></div>';
+  h+='<p class="muted">محفوظ في هاتفك فقط. أجبت عن '+answered+' سؤالاً حتى الآن. '
+    +'البحث فوري، والخريطة عند الطلب في الأسفل.</p>'
+    +'<div class="search-wrap'+(memSearch?' has-clear':'')+'">'+ICON.search
+    +'<input type="text" id="mem-search" placeholder="ابحث في ذاكرتك…" value="'+esc(memSearch)+'">'
+    +(memSearch?'<button class="search-clear" id="mem-search-clear" aria-label="امسح البحث">'
+      +ICON.x+'</button>':'')
+    +'</div>';
   var filters=[['all','الكل'],['personal','معلومات شخصية'],['event','أحداث'],
     ['goal','أهداف'],['decision','قرارات'],['experiment','تجارب'],
     ['knowledge','معرفة'],['hypothesis','فرضيات']];
@@ -2114,13 +2162,23 @@ function renderMemory(){
     if(memFilter==='experiment'&&state.experiments.length&&!memSearch){
       state.experiments.slice().reverse().forEach(function(x){h+=experimentHTML(x);});
     }
+    if(items.length)
+      h+='<p class="muted">'+items.length+' معلومة'
+        +(memSearch?' تطابق «'+esc(memSearch)+'»':'')+'، الأحدث أولاً.</p>';
     if(!items.length&&!(memFilter==='experiment'&&state.experiments.length)){
       h+='<div class="card"><div class="empty">'
         +(memSearch?'لا نتائج بحث عن «'+esc(memSearch)+'».'
           :'لا شيء هنا بعد.<br>كل ما تقوله لي سيظهر هنا مرتباً.')
-        +'</div></div>';
+        +'</div>'
+        +(memSearch?'<button class="btn" id="mem-write-now">اكتبها الآن</button>':'')
+        +'</div>';
     }
+    var lastGroup='';
     items.forEach(function(e){
+      var days=Math.max(0,Math.floor((Date.now()
+        -new Date(e.recordedAt||e.date).getTime())/86400000));
+      var grp=days===0?'اليوم':days===1?'أمس':days<7?'هذا الأسبوع':'قبل ذلك';
+      if(grp!==lastGroup){h+='<div class="group-label">'+grp+'</div>';lastGroup=grp;}
       h+='<button class="list-item" data-mem-open="'+esc(e.id)+'"><span class="grow">'
         +'<span class="t">'+esc(e.title)+'</span><br>'
         +'<span class="b">'+esc(e.body)+'</span><br>'
@@ -2139,12 +2197,15 @@ function renderMemory(){
       +'أسئلة من Muse تنتظر جوابك: '+bridgeSt.pendingClaudeQuestions;
   h+='<div class="card"><h2>جلسة عميقة مع Muse</h2>'
     +'<p class="muted" id="deep-status">'+esc(deepStatus)+'</p>'
-    +'<p>عندما تريد نظرة أعمق، بلا ملفات:</p>'
-    +'<p>١. انسخ نص الجلسة والصقه عند Muse في المحادثة.</p>'
-    +'<p>٢. انسخ رد Muse والصقه هنا كما هو.</p>'
+    +'<div class="stepper">'
+    +'<div class="st"><span class="n">١</span>انسخ نص الجلسة</div>'
+    +'<div class="st"><span class="n">٢</span>الصقه عند Muse</div>'
+    +'<div class="st"><span class="n">٣</span>الصق رده هنا وعاين</div>'
+    +'</div>'
     +'<button class="btn" id="deep-copy">١ — انسخ نص الجلسة</button>'
-    +'<textarea id="deep-paste" placeholder="٢ — الصق رد Muse هنا…"></textarea>'
-    +'<button class="btn" id="deep-paste-btn">أدخل هذا الرد</button>'
+    +'<textarea id="deep-paste" placeholder="٣ — الصق رد Muse هنا كما هو…"></textarea>'
+    +'<button class="btn" id="deep-paste-btn">عاين قبل الإدخال</button>'
+    +'<div id="deep-preview"></div>'
     +'<details><summary>أفضّل الملفات</summary>'
     +'<button class="btn ghost" id="deep-export">نزّل ملف الجلسة</button>'
     +'<button class="btn ghost" id="deep-import">أدخل رد Muse من ملف</button>'
@@ -2205,6 +2266,13 @@ function renderMemory(){
   $('#mem-search').addEventListener('input',function(){memSearch=this.value;
     var pos=this.selectionStart;render();
     var inp=$('#mem-search');inp.focus();inp.setSelectionRange(pos,pos);});
+  var msc=$('#mem-search-clear');
+  if(msc)msc.addEventListener('click',function(){memSearch='';render();
+    var inp=$('#mem-search');if(inp)inp.focus();});
+  var mwn=$('#mem-write-now');
+  if(mwn)mwn.addEventListener('click',function(){
+    var ta=document.getElementById('composer-text');
+    if(ta){ta.value=memSearch;ta.focus();}});
   bindMemItemActions(el);
   bindMergeActions(el);
   el.querySelectorAll('[data-unmerge]').forEach(function(b){
@@ -2231,12 +2299,36 @@ function renderMemory(){
       :'لا نسخة احتياطية بعد';
     var bw=$('#bk-warn');
     if(bw&&!b2.backup.due)bw.remove();}
+  var pendingImport=null;
   function doImport(obj,errMsg){
     if(!obj){toast(errMsg);return;}
     var v=C.validateImport(obj);
     if(!v.ok){toast('لا أستطيع إدخال هذا الرد: '+v.errors.join('؛ '));return;}
     if(!v.counts.discoveries&&!v.counts.questions&&!v.counts.hypotheses&&!v.counts.decisions){
       toast('هذا الرد فارغ، لا اكتشاف ولا سؤال فيه.');return;}
+    /* v24 معاينة قبل تغيير الذاكرة: ترى ما سيدخل، وتؤكد أو تلغي */
+    pendingImport=obj;
+    var pv=document.getElementById('deep-preview');
+    if(pv){
+      pv.innerHTML='<div class="preview-box"><div class="step-label green">معاينة — لم يتغير شيء بعد</div>'
+        +'<p>سيدخل إلى ذاكرتك: '+v.counts.discoveries+' اكتشافات، '
+        +v.counts.questions+' أسئلة، '+v.counts.hypotheses+' فرضيات، '
+        +v.counts.decisions+' قرارات مفتوحة تختار فيها أنت. '
+        +'المكرر يُتجاهل تلقائياً.</p>'
+        +'<div class="btn-row"><button class="btn" id="deep-confirm">أدخله</button>'
+        +'<button class="btn ghost" id="deep-cancel">إلغاء</button></div></div>';
+      pv.scrollIntoView({behavior:'smooth',block:'center'});
+      document.getElementById('deep-confirm').addEventListener('click',function(){
+        var o=pendingImport;pendingImport=null;pv.innerHTML='';
+        if(o)applyImportNow(o);});
+      document.getElementById('deep-cancel').addEventListener('click',function(){
+        pendingImport=null;pv.innerHTML='';
+        toast('ألغيت الإدخال. ذاكرتك كما هي.');});
+      return;
+    }
+    applyImportNow(obj);
+  }
+  function applyImportNow(obj){
     var added=C.applyImport(state,obj);
     if(added.discoveries+added.questions+added.hypotheses+added.decisions>0)
       C.markBackup(state,'import');
@@ -2366,7 +2458,15 @@ document.querySelectorAll('.ctype').forEach(function(b){
 (function(){
   var send=document.getElementById('composer-send');
   var ta=document.getElementById('composer-text');
+  var plus=document.getElementById('composer-plus');
+  var types=document.getElementById('composer-types');
   if(!send||!ta)return;
+  /* النوع اختياري ومطوي: الالتقاط أولاً، التصنيف لاحقاً أو أبداً */
+  if(plus&&types)plus.addEventListener('click',function(){
+    var open=types.hidden;
+    types.hidden=!open;
+    plus.setAttribute('aria-expanded',open?'true':'false');
+    if(open)ta.focus();});
   ta.addEventListener('input',function(){
     ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,110)+'px';});
   send.addEventListener('click',function(){
@@ -2374,7 +2474,20 @@ document.querySelectorAll('.ctype').forEach(function(b){
     if(!txt){toast('اكتب شيئاً أولاً');ta.focus();return;}
     saveCapture(composerType,txt);
     ta.value='';ta.style.height='auto';
-    if(currentSec==='now')render();});
+    if(types)types.hidden=true;
+    if(plus)plus.setAttribute('aria-expanded','false');
+    render();});
+  /* composer فوق لوحة المفاتيح بلا فراغ مضاعف */
+  if(window.visualViewport){
+    var comp=document.getElementById('composer');
+    var fit=function(){
+      var kb=Math.max(0,window.innerHeight
+        -window.visualViewport.height-window.visualViewport.offsetTop);
+      comp.style.bottom=kb>40?(kb+8)+'px':'';
+    };
+    window.visualViewport.addEventListener('resize',fit);
+    window.visualViewport.addEventListener('scroll',fit);
+  }
 })();
 
 /* ---------- boot ---------- */

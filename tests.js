@@ -1671,6 +1671,57 @@ ok(appSrcRev.includes('حقائق قديمة — هل ما زالت صحيحة؟
 ok(C.staleFacts(C.normalizeState(C.emptyState()),revNow).length===0,
   'REV8 empty memory claims no stale facts');
 
+
+// v24 UI redesign (research-2): small first surface, everything one tap away
+const appSrc24=require('fs').readFileSync(__dirname+'/app.js','utf8');
+const idxSrc24=require('fs').readFileSync(__dirname+'/index.html','utf8');
+const cssSrc24=require('fs').readFileSync(__dirname+'/styles.css','utf8');
+ok(appSrc24.includes('status-line')&&appSrc24.includes('معلومة محفوظة في هاتفك')
+  &&appSrc24.includes('خطوتك الآن'),
+  'UI24 now: one status line + one step card');
+ok(appSrc24.includes('سؤال اليوم')&&appSrc24.includes('لماذا تسأل؟')
+  &&appSrc24.includes('qod-skip')&&appSrc24.includes('أسبوعك بنظرة'),
+  'UI24 one question of the day with why/skip + week at a glance');
+ok(appSrc24.includes('يحتاج انتباهك')&&appSrc24.includes('أرني الباقي')
+  &&appSrc24.includes('attn.slice(0,3)'),
+  'UI24 attention capped at 3, rest folded one level');
+ok(appSrc24.includes('كل شيء آخر — أرقامك وآخر ما سجلته')
+  &&appSrc24.includes('آخر المستجدات')&&appSrc24.includes('stat-mem'),
+  'UI24 stats and recent folded, not deleted');
+ok(idxSrc24.includes('id="composer-plus"')&&idxSrc24.includes('نوعه؟ اختياري')
+  &&idxSrc24.includes('اكتب شيئاً حدث أو خطر ببالك')
+  &&idxSrc24.includes('id="composer-send"'),
+  'UI24 quick capture: write and send, type optional and folded');
+ok(!appSrc24.includes("comp.classList.toggle('hidden'")
+  &&appSrc24.includes('visualViewport'),
+  'UI24 capture fixed in every section, above keyboard');
+ok(['عندي قرار','حوار ذكي','قراراتي','تحليل عميق','فرص ونقاط عمياء',
+    'ما تعلمته من نتائجك','حقائق قديمة — هل ما زالت صحيحة؟',
+    'خريطة حياتي','جلسة عميقة مع Muse','نسخة احتياطية من بياناتي',
+    'تجاربي','اكتب بتاريخ آخر','سؤال من Muse','سؤال أعمق']
+    .every(t=>appSrc24.includes(t)),
+  'UI24 every v23 function still reachable by name');
+ok(appSrc24.includes('id="mem-search"')||appSrc24.includes("id=\\\"mem-search\\\"")
+  ||appSrc24.includes('mem-search-clear')&&appSrc24.includes('اكتبها الآن')
+  &&appSrc24.includes('هذا الأسبوع')&&appSrc24.includes('group-label'),
+  'UI24 memory: prominent instant search, clear, timeline groups, write-now');
+ok(appSrc24.includes('stepper')&&appSrc24.includes('عاين قبل الإدخال')
+  &&appSrc24.includes('deep-preview')&&appSrc24.includes('معاينة — لم يتغير شيء بعد')
+  &&appSrc24.includes('deep-confirm')&&appSrc24.includes('deep-cancel'),
+  'UI24 deep session: 3 visible steps + preview before import');
+ok(['data-sec="now"','data-sec="discoveries"','data-sec="memory"',
+    'apple-touch-icon.png','manifest.webmanifest','dir="rtl"','lang="ar"']
+    .every(t=>idxSrc24.includes(t))
+  &&idxSrc24.includes('>'+C.APP_VERSION+'<'),
+  'UI24 three sections, eye icons, RTL, version badge matches');
+ok(cssSrc24.includes('prefers-reduced-motion')
+  &&cssSrc24.includes('env(safe-area-inset-bottom)')
+  &&cssSrc24.includes('100dvh')&&cssSrc24.includes('min-height:44px')
+  &&cssSrc24.includes('.fold>summary'),
+  'UI24 css: 44px targets, safe areas, dvh, reduced motion, folds');
+ok(appSrc24.includes('تم الحفظ في ذاكرتك'),
+  'UI24 capture confirms the save');
+
 // Backup round-trip (plain JSON state)
 const restored = JSON.parse(JSON.stringify({ kind: 'plis-backup', state: s3 }));
 ok(restored.state.evidence.length === s3.evidence.length && restored.state.nodes.length === s3.nodes.length,

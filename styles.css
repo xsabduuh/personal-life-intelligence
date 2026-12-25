@@ -1,9 +1,9 @@
-/* PLIS v9 — Dark Premium، هاتف أولاً (iPhone 13 / 390px) */
+/* PLIS v24 — Dark Premium v9 محفوظة، سطح أول صغير (بحث ثانٍ). هاتف أولاً (iPhone 13 / 390px) */
 :root{
   --bg:#0B0D12; --card:#131720; --card2:#191F2B; --border:#252D3A;
   --text:#F1F4F9; --muted:#929BAA; --primary:#8B83FF;
   --discovery:#56C9A5; --warn:#E8B66A; --danger:#E58A8A;
-  --dock-h:64px; --composer-h:104px;
+  --dock-h:64px; --composer-h:84px;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;overflow-x:hidden}
@@ -50,7 +50,7 @@ body.no-composer #main{padding-bottom:calc(var(--dock-h) + env(safe-area-inset-b
 /* ---------- عناوين الشاشات ---------- */
 .screen-head{display:flex;align-items:flex-start;gap:12px;margin:10px 0 14px}
 .screen-head .grow{flex:1;min-width:0}
-.screen-kicker{font-size:12.5px;color:var(--muted);letter-spacing:.3px}
+.screen-kicker{font-size:12.5px;color:var(--muted)}
 .screen-title{font-size:27px;font-weight:800;line-height:1.3;margin:2px 0}
 .screen-desc{color:var(--muted);font-size:15px;margin:0}
 .icon-btn{
@@ -72,7 +72,7 @@ body.no-composer #main{padding-bottom:calc(var(--dock-h) + env(safe-area-inset-b
   background:linear-gradient(165deg,rgba(139,131,255,.14),var(--card) 55%);
   padding:20px 18px;
 }
-.step-label{font-size:12.5px;font-weight:700;letter-spacing:.4px;color:var(--primary);margin-bottom:8px}
+.step-label{font-size:12.5px;font-weight:700;color:var(--primary);margin-bottom:8px}
 .step-label.green{color:var(--discovery)}
 .step-label.warn{color:var(--warn)}
 .step-title{font-size:21px;font-weight:800;line-height:1.45;margin:4px 0 10px}
@@ -161,7 +161,7 @@ body.no-composer #main{padding-bottom:calc(var(--dock-h) + env(safe-area-inset-b
 
 /* ---------- بطاقة اكتشاف ---------- */
 .disc-card{background:var(--card);border:1px solid var(--border);border-radius:20px;padding:16px;margin:12px 0}
-.disc-type{font-size:12.5px;font-weight:700;color:var(--discovery);letter-spacing:.3px}
+.disc-type{font-size:12.5px;font-weight:700;color:var(--discovery)}
 .disc-type.violet{color:var(--primary)}
 .disc-type.warn{color:var(--warn)}
 .disc-title{font-size:18px;font-weight:800;line-height:1.45;margin:5px 0 6px}
@@ -240,7 +240,7 @@ summary::-webkit-details-marker{display:none}
 .composer-types{display:flex;gap:7px;max-width:640px;margin:0 auto 8px;overflow-x:auto;scrollbar-width:none}
 .composer-types::-webkit-scrollbar{display:none}
 .ctype{
-  flex:none;min-height:38px;padding:7px 15px;border-radius:999px;font-size:14px;font-weight:600;
+  flex:none;min-height:44px;padding:7px 15px;border-radius:999px;font-size:14px;font-weight:600;
   border:1px solid var(--border);background:rgba(19,23,32,.92);color:var(--muted);
 }
 .ctype.active{background:var(--primary);border-color:var(--primary);color:#0B0D12}
@@ -294,3 +294,74 @@ body.no-composer #toast{bottom:calc(var(--dock-h) + env(safe-area-inset-bottom) 
 .dlg-turn p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .dlg-who{font-size:12.5px;font-weight:700;color:var(--primary)}
 .dlg-turn.me .dlg-who{color:#56C9A5}
+
+/* ---------- v24: سطح صغير، طي بمستوى واحد، منطقة إبهام ---------- */
+body{min-height:100dvh}
+#topbar{padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right))}
+#main{padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right))}
+.status-line{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  color:var(--muted);font-size:14px;margin:2px 0 12px;
+}
+.status-line .dot{width:8px;height:8px}
+.status-line b{color:var(--text);font-weight:700}
+.action-row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
+.action-btn{
+  min-height:56px;padding:10px 6px;border-radius:16px;border:1px solid var(--border);
+  background:var(--card);color:var(--text);font-size:15px;font-weight:700;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+}
+.action-btn svg{width:21px;height:21px;color:var(--primary)}
+.action-btn:active{background:var(--card2);border-color:var(--primary)}
+.qod-card{border-color:rgba(86,201,165,.45)}
+.fold{margin:12px 0}
+.fold>summary{
+  min-height:48px;padding:10px 14px;border:1px solid var(--border);border-radius:16px;
+  background:var(--card);color:var(--text);font-size:15px;
+  justify-content:space-between;gap:10px;
+}
+.fold>summary::after{
+  content:"";flex:none;width:9px;height:9px;
+  border-inline-end:2px solid var(--muted);border-bottom:2px solid var(--muted);
+  transform:rotate(45deg);transition:transform .2s;
+}
+.fold[open]>summary::after{transform:rotate(-135deg)}
+.fold>summary:active{background:var(--card2)}
+.fold .fold-body{padding-top:4px}
+.empty-line{color:var(--muted);font-size:14.5px;margin:6px 0 14px}
+.group-label{font-size:13.5px;font-weight:700;color:var(--muted);margin:18px 0 4px}
+.search-clear{
+  position:absolute;inset-inline-end:6px;top:50%;transform:translateY(-50%);
+  width:44px;height:44px;border:none;background:none;color:var(--muted);
+  display:flex;align-items:center;justify-content:center;border-radius:12px;
+}
+.search-clear svg{width:19px;height:19px;position:static;transform:none}
+.search-clear:active{color:var(--text);background:var(--card2)}
+.search-wrap.has-clear input{padding-inline-end:52px}
+.stepper{display:flex;gap:8px;margin:14px 0}
+.stepper .st{flex:1;text-align:center;color:var(--muted);font-size:13px;line-height:1.5}
+.stepper .st .n{
+  display:flex;align-items:center;justify-content:center;margin:0 auto 5px;
+  width:30px;height:30px;border-radius:50%;border:1px solid var(--border);
+  background:var(--card2);color:var(--primary);font-weight:800;font-size:14px;
+}
+.preview-box{
+  border:1px solid rgba(86,201,165,.5);border-radius:16px;
+  padding:14px;margin:12px 0;background:rgba(86,201,165,.07);
+}
+#composer-plus{
+  flex:none;width:46px;height:46px;border-radius:50%;border:1px solid var(--border);
+  background:var(--card2);color:var(--muted);display:flex;align-items:center;justify-content:center;
+}
+#composer-plus svg{width:20px;height:20px}
+#composer-plus:active{color:var(--text);border-color:var(--primary)}
+.composer-types[hidden]{display:none}
+.composer-types-label{flex:none;align-self:center;color:var(--muted);font-size:13.5px;font-weight:600}
+button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{
+  outline:2px solid var(--primary);outline-offset:2px;
+}
+@media (prefers-reduced-motion:reduce){
+  .section.active{animation:none}
+  #toast{transition:none}
+  .fold>summary::after{transition:none}
+}

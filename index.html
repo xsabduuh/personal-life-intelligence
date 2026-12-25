@@ -16,14 +16,14 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<!-- PLIS v20: Dark Premium، هاتف أولاً، نفس البيانات والوظائف -->
+<!-- PLIS v24: سطح أول صغير — خطوة واحدة، سؤال واحد، إدخال واحد؛ كل شيء آخر على بعد لمسة. نفس البيانات والوظائف -->
 <header id="topbar">
   <svg class="eye" viewBox="0 0 64 40" aria-hidden="true"><path d="M2 20 Q32 -8 62 20 Q32 48 2 20 Z" fill="none" stroke="#8B83FF" stroke-width="2.5"/><circle cx="32" cy="20" r="9" fill="none" stroke="#56C9A5" stroke-width="2"/><circle cx="32" cy="20" r="3.5" fill="#F1F4F9"/></svg>
   <div class="topbar-titles">
     <div class="app-name">العين التي ترى وتربط كل شيء</div>
     <div class="app-sub">Personal Life Intelligence System</div>
   </div>
-  <span id="app-version" class="version-badge" dir="ltr">v23</span>
+  <span id="app-version" class="version-badge" dir="ltr">v24</span>
 </header>
 
 <main id="main">
@@ -32,15 +32,19 @@
   <section id="sec-memory" class="section"><div class="empty-state">جاري التحميل…</div></section>
 </main>
 
-<div id="composer" aria-label="إضافة معلومة">
-  <div class="composer-types" role="group" aria-label="نوع الإضافة">
+<div id="composer" aria-label="إضافة سريعة">
+  <div class="composer-types" id="composer-types" hidden role="group" aria-label="نوع الإضافة، اختياري">
+    <span class="composer-types-label">نوعه؟ اختياري</span>
     <button type="button" class="ctype active" data-ctype="event">حدث</button>
     <button type="button" class="ctype" data-ctype="decision">قرار</button>
     <button type="button" class="ctype" data-ctype="goal">هدف</button>
     <button type="button" class="ctype" data-ctype="knowledge">فكرة</button>
   </div>
   <div class="composer-row">
-    <textarea id="composer-text" rows="1" placeholder="اكتب ما حدث أو خطر ببالك…"></textarea>
+    <button type="button" id="composer-plus" aria-label="نوع الإضافة، اختياري" aria-expanded="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+    <textarea id="composer-text" rows="1" placeholder="اكتب شيئاً حدث أو خطر ببالك…"></textarea>
     <button type="button" id="composer-send" aria-label="إرسال">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
     </button>
