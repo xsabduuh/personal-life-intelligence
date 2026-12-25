@@ -40,22 +40,30 @@ function download(name,text){var a=document.createElement('a');
   setTimeout(function(){URL.revokeObjectURL(a.href);},4000);}
 function pickFile(cb){var i=document.createElement('input');i.type='file';i.accept='.json,application/json';
   i.onchange=function(){var f=i.files[0];if(!f)return;f.text().then(cb);};i.click();}
-function copyText(text,okMsg){
+function copyText(text,okMsg,onOk){
   function fallback(){
     var ta=document.createElement('textarea');ta.value=text;
     ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);
     ta.focus();ta.select();
     var done=false;try{done=document.execCommand('copy');}catch(e){}
     document.body.removeChild(ta);
+    if(done&&onOk)onOk();
     toast(done?okMsg:'تعذر النسخ. استعمل زر تنزيل الملف.');}
   if(navigator.clipboard&&navigator.clipboard.writeText){
-    navigator.clipboard.writeText(text).then(function(){toast(okMsg);},fallback);
+    navigator.clipboard.writeText(text).then(function(){
+      if(onOk)onOk();toast(okMsg);},fallback);
   }else fallback();}
 function daysWord(n){
   if(n===0)return 'بدأتها اليوم';
   if(n===1)return 'بدأتها أمس';
   if(n===2)return 'بدأتها قبل يومين';
   return 'بدأتها قبل '+n+' أيام';}
+function agoWord(n){
+  if(n===0)return 'اليوم';
+  if(n===1)return 'أمس';
+  if(n===2)return 'قبل يومين';
+  if(n>=11)return 'قبل '+n+' يوماً';
+  return 'قبل '+n+' أيام';}
 
 /* ---------- navigation: 3 أقسام فقط ---------- */
 document.querySelectorAll('#dock button').forEach(function(b){
@@ -1060,6 +1068,17 @@ function renderNow(){
     +'<button class="stat" id="stat-q"><div class="num">'+openQuestions+'</div><div class="lbl">الأسئلة المفتوحة</div></button>'
     +'</div>';
 
+  /* «أسبوعك»: simple weekly digest from his own records (v21) */
+  if(savedCount>0){
+    try{
+      var wk=C.weeklySummary(state);
+      h+='<div class="sec-label">أسبوعك</div><div class="card">'
+        +wk.lines.map(function(l){
+          return '<p>'+esc(l)+'</p>';}).join('')
+        +'</div>';
+    }catch(e){}
+  }
+
   var attn=[];
   if(aq.top)attn.push({dot:'green',t:'أهم سؤال عندي لك الآن',
     b:aq.top.text,act:'aq'});
@@ -1091,6 +1110,13 @@ function renderNow(){
   }catch(e){}
   locals.filter(function(d){return d.kind==='contradiction'||d.kind==='value-conflict';})
     .forEach(function(d){attn.push({dot:'warn',t:'معلومات متعارضة تحتاج حسماً',b:d.title,act:'disc'});});
+  /* backup reminder: lowest priority, last, only if the capped
+     list (5 shown) still has room; the ذاكرتي warning always shows */
+  try{
+    var bkNow=C.backupStatus(state);
+    if(bkNow.due&&attn.length<5)
+      attn.push({dot:'warn',t:'احفظ نسخة احتياطية',b:bkNow.reason,act:'backup'});
+  }catch(e){}
   h+='<div class="sec-label">يحتاج انتباهك</div>';
   if(!attn.length){
     h+='<div class="card"><div class="empty">لا شيء يحتاج انتباهك الآن.<br>'
@@ -1157,6 +1183,9 @@ function renderNow(){
       else if(a==='merge'){show('memory');
         var mp=document.getElementById('merge-proposals');
         if(mp)mp.scrollIntoView({behavior:'smooth'});}
+      else if(a==='backup'){show('memory');
+        var bt=document.getElementById('tools');
+        if(bt)bt.scrollIntoView({behavior:'smooth'});}
       else show('discoveries');});});
   el.querySelectorAll('[data-recent]').forEach(function(b){
     b.addEventListener('click',function(){
@@ -2047,7 +2076,15 @@ function renderMemory(){
   }
 
   h+='<div class="sec-label" id="tools">أدواتك</div>';
+  var bridgeSt=C.bridgeStatus(state),bkSt=bridgeSt.backup;
+  var deepStatus=bridgeSt.lastSessionAt
+    ?'آخر جلسة: '+agoWord(bridgeSt.daysSinceSession)
+    :(bridgeSt.pendingClaudeQuestions?'':'لم تبدأ جلسة عميقة بعد');
+  if(bridgeSt.pendingClaudeQuestions)
+    deepStatus+=(deepStatus?' · ':'')
+      +'أسئلة من Muse تنتظر جوابك: '+bridgeSt.pendingClaudeQuestions;
   h+='<div class="card"><h2>جلسة عميقة مع Muse</h2>'
+    +'<p class="muted" id="deep-status">'+esc(deepStatus)+'</p>'
     +'<p>عندما تريد نظرة أعمق، بلا ملفات:</p>'
     +'<p>١. انسخ نص الجلسة والصقه عند Muse في المحادثة.</p>'
     +'<p>٢. انسخ رد Muse والصقه هنا كما هو.</p>'
@@ -2062,7 +2099,12 @@ function renderMemory(){
   h+='<div class="card"><details'+(selectedNode?' open':'')+'><summary>خريطة حياتي</summary>'
     +graphHTML()+'</details></div>';
 
-  h+='<div class="card"><details><summary>نسخة احتياطية من بياناتي</summary>'
+  h+='<div class="card"><details'+(bkSt.due?' open':'')+'><summary>نسخة احتياطية من بياناتي</summary>'
+    +'<p class="muted" id="bk-status">'
+    +(bkSt.lastBackupAt?'آخر نسخة احتياطية: '+agoWord(bkSt.daysSinceBackup)
+      :'لا نسخة احتياطية بعد')+'</p>'
+    +(bkSt.due?'<p class="muted" id="bk-warn" style="color:var(--warn)">'
+      +esc(bkSt.reason)+'</p>':'')
     +'<p class="muted">بياناتك في هذا الهاتف فقط. احفظ نسخة عندك حتى لا تضيع.</p>'
     +'<label>كلمة سر النسخة المشفرة</label>'
     +'<input type="password" id="bk-pass" placeholder="اختر كلمة سر واحفظها">'
@@ -2117,20 +2159,43 @@ function renderMemory(){
       C.undoMerge(state,b.dataset.unmerge);save();
       toast('فككت الدمج، ولم يُحذف شيء.');render();});});
   bindExperimentOutcomes(el);
+  /* refresh the bridge/backup status lines in place after marking,
+     without re-rendering (a pasted reply must not be wiped) */
+  function refreshBridgeLines(){
+    var b2=C.bridgeStatus(state);
+    var ds=$('#deep-status');
+    if(ds){var t=b2.lastSessionAt
+        ?'آخر جلسة: '+agoWord(b2.daysSinceSession)
+        :(b2.pendingClaudeQuestions?'':'لم تبدأ جلسة عميقة بعد');
+      if(b2.pendingClaudeQuestions)
+        t+=(t?' · ':'')+'أسئلة من Muse تنتظر جوابك: '
+          +b2.pendingClaudeQuestions;
+      ds.textContent=t;}
+    var bs=$('#bk-status');
+    if(bs)bs.textContent=b2.backup.lastBackupAt
+      ?'آخر نسخة احتياطية: '+agoWord(b2.backup.daysSinceBackup)
+      :'لا نسخة احتياطية بعد';
+    var bw=$('#bk-warn');
+    if(bw&&!b2.backup.due)bw.remove();}
   function doImport(obj,errMsg){
     if(!obj){toast(errMsg);return;}
     var v=C.validateImport(obj);
     if(!v.ok){toast('لا أستطيع إدخال هذا الرد: '+v.errors.join('؛ '));return;}
-    if(!v.counts.discoveries&&!v.counts.questions&&!v.counts.hypotheses){
+    if(!v.counts.discoveries&&!v.counts.questions&&!v.counts.hypotheses&&!v.counts.decisions){
       toast('هذا الرد فارغ، لا اكتشاف ولا سؤال فيه.');return;}
-    var added=C.applyImport(state,obj);save();impqDismissed=false;
-    var msg='دخلت '+added.discoveries+' اكتشافات و'+added.questions+' أسئلة من Muse.';
+    var added=C.applyImport(state,obj);
+    if(added.discoveries+added.questions+added.hypotheses+added.decisions>0)
+      C.markBackup(state,'import');
+    save();impqDismissed=false;
+    var msg='دخلت '+added.discoveries+' اكتشافات و'+added.questions+' أسئلة'
+      +(added.decisions?' و'+added.decisions+' قرارات مفتوحة تختار فيها أنت':'')+' من Muse.';
     if(added.duplicates)msg+=' تجاهلت '+added.duplicates+' مكررة.';
     toast(msg);
     show(added.discoveries?'discoveries':'now');}
   $('#deep-copy').addEventListener('click',function(){
     copyText(JSON.stringify(C.exportPackage(state,QUESTIONS),null,2),
-      'نسخت نص الجلسة. الصقه الآن عند Muse.');});
+      'نسخت نص الجلسة. الصقه الآن عند Muse.',
+      function(){C.markBackup(state,'session');save();refreshBridgeLines();});});
   $('#deep-paste-btn').addEventListener('click',function(){
     var txt=$('#deep-paste').value.trim();
     if(!txt){toast('الصق رد Muse أولاً.');return;}
@@ -2138,6 +2203,7 @@ function renderMemory(){
       'لم أجد رد Muse في هذا النص. انسخ رده كاملاً كما هو.');});
   $('#deep-export').addEventListener('click',function(){
     download('plis-deep-session.json',JSON.stringify(C.exportPackage(state,QUESTIONS),null,2));
+    C.markBackup(state,'session');save();refreshBridgeLines();
     toast('نزّل الملف. أرسله الآن إلى Muse.');});
   $('#deep-import').addEventListener('click',function(){
     pickFile(function(text){
@@ -2145,12 +2211,14 @@ function renderMemory(){
   $('#bk-plain').addEventListener('click',function(){
     download('plis-backup.json',JSON.stringify(
       {kind:'plis-backup',version:1,exportedAt:new Date().toISOString(),state:state},null,2));
+    C.markBackup(state,'backup');save();refreshBridgeLines();
     toast('نزّلت النسخة. احفظها عندك.');});
   $('#bk-enc').addEventListener('click',function(){
     var pass=$('#bk-pass').value;
     if(!pass||pass.length<6){toast('كلمة السر: 6 أحرف على الأقل.');return;}
     encryptBackup(pass).then(function(env){
       download('plis-backup-encrypted.json',JSON.stringify(env,null,2));
+      C.markBackup(state,'backup');save();refreshBridgeLines();
       toast('نزّلت النسخة المشفرة. لا تنسَ كلمة السر.');})
     .catch(function(e){toast('فشل: '+e.message);});});
   $('#bk-import').addEventListener('click',function(){

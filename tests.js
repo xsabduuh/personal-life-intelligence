@@ -92,7 +92,7 @@ ok(C.answerImportedQuestion(s3, 'missing-id', 'x') === null, 'answering unknown 
 const evBefore = s3.evidence.length, impBefore = s3.imported.length;
 const again = C.applyImport(s3, good);
 const again2 = C.applyImport(s3, withOpts);
-ok(again.discoveries === 0 && again.questions === 0 && again.duplicates === 2
+ok(again.discoveries === 0 && again.questions === 0 && again.duplicates === 3 /* discovery+question+hypothesis (v22) */
   && again2.questions === 0 && again2.duplicates === 1
   && s3.evidence.length === evBefore && s3.imported.length === impBefore,
   're-import is deduplicated, nothing doubled');
@@ -1396,6 +1396,235 @@ ok(appSrcLearn.includes('ما تعلمته من نتائجك')
   &&appSrcLearn.includes('يُحفظ كما هو قبل النتيجة')
   &&appSrcLearn.includes('آخر درس تعلمته من نتائجك'),
   'LEARN13 UI: lesson cards in analysis + workspace, unresolved, frozen expectation');
+
+// v20: backup safety + Muse bridge status
+const bkNow=new Date('2026-12-25T12:00:00.000Z');
+const bkAgo=d=>new Date(bkNow.getTime()-d*86400000).toISOString();
+function bkState(nAnswers,nEvidence){
+  const st=C.normalizeState(C.emptyState());
+  for(let i=0;i<nAnswers;i++)st.answers['q'+i]={optionId:'o1'};
+  for(let i=0;i<nEvidence;i++)st.evidence.push({id:'ev-bk'+i,
+    type:'personal',title:'معلومة '+i,body:'نص '+i,source:'user',
+    date:bkAgo(1),recordedAt:bkAgo(1),status:'active',
+    domain:'thinking',tags:[]});
+  return st;}
+// BACK1: old v19-shaped state (no backupInfo) loads with zero loss
+const v19state=JSON.parse(JSON.stringify(bkState(12,3)));
+delete v19state.backupInfo;
+v19state.imported.push({id:'imp-old',kind:'discovery',
+  title:'اكتشاف قديم',idea:'فكرة قديمة',date:bkAgo(2)});
+const restoredV19=C.normalizeState(
+  Object.assign(C.emptyState(),v19state));
+ok(restoredV19.backupInfo
+  &&restoredV19.backupInfo.lastBackupAt===null
+  &&restoredV19.backupInfo.lastSessionAt===null
+  &&restoredV19.backupInfo.lastImportAt===null
+  &&Object.keys(restoredV19.answers).length===12
+  &&restoredV19.evidence.length===3
+  &&restoredV19.imported.length===1,
+  'BACK1 v19 state without backupInfo loads, defaults added, zero loss');
+// BACK2: markBackup sets each kind, invalid kind changes nothing
+const bkS=bkState(0,0);
+ok(C.markBackup(bkS,'backup',bkAgo(0))===bkAgo(0)
+  &&bkS.backupInfo.lastBackupAt===bkAgo(0)
+  &&C.markBackup(bkS,'session',bkAgo(3))===bkAgo(3)
+  &&bkS.backupInfo.lastSessionAt===bkAgo(3)
+  &&C.markBackup(bkS,'import',bkAgo(1))===bkAgo(1)
+  &&bkS.backupInfo.lastImportAt===bkAgo(1)
+  &&C.markBackup(bkS,'nope',bkAgo(0))===null
+  &&bkS.backupInfo.lastBackupAt===bkAgo(0),
+  'BACK2 markBackup sets backup/session/import, rejects unknown kind');
+// BACK3: due when never backed up and real data exists
+const bkDue=C.backupStatus(bkState(10,0),bkNow);
+ok(bkDue.due&&bkDue.daysSinceBackup===null
+  &&bkDue.lastBackupAt===null&&bkDue.answers===10
+  &&bkDue.reason.includes('لم تحفظ نسخة احتياطية بعد'),
+  'BACK3 due: never backed up with 10 answers');
+// BACK4: not due while data is still little
+const bkLittle=C.backupStatus(bkState(3,5),bkNow);
+ok(!bkLittle.due&&bkLittle.answers===3&&bkLittle.evidence===5,
+  'BACK4 not due: little data, no nagging');
+// BACK5: not due when backed up recently
+const bkRecentS=bkState(60,60);
+C.markBackup(bkRecentS,'backup',bkAgo(5));
+const bkRecent=C.backupStatus(bkRecentS,bkNow);
+ok(!bkRecent.due&&bkRecent.daysSinceBackup===5
+  &&bkRecent.lastBackupAt===bkAgo(5),
+  'BACK5 not due: backup 5 days ago');
+// BACK6: due again after more than a month (30 days still fine)
+const bkOldS=bkState(60,0);
+C.markBackup(bkOldS,'backup',bkAgo(31));
+const bkOld=C.backupStatus(bkOldS,bkNow);
+const bkEdgeS=bkState(60,0);
+C.markBackup(bkEdgeS,'backup',bkAgo(30));
+ok(bkOld.due&&bkOld.daysSinceBackup===31
+  &&bkOld.reason.includes('أكثر من شهر')
+  &&!C.backupStatus(bkEdgeS,bkNow).due,
+  'BACK6 due after 31 days, not due at exactly 30');
+// BACK7: evidence alone can make it due; deleted evidence does not count
+const bkEvS=bkState(0,19);
+for(let i=0;i<5;i++)bkEvS.evidence.push({id:'ev-del'+i,
+  type:'personal',title:'محذوفة',body:'x',source:'user',
+  date:bkAgo(1),status:'deleted',domain:'thinking',tags:[]});
+const bkEvBefore=C.backupStatus(bkEvS,bkNow);
+bkEvS.evidence.push({id:'ev-bk19',type:'personal',title:'معلومة',
+  body:'نص',source:'user',date:bkAgo(1),status:'active',
+  domain:'thinking',tags:[]});
+ok(!bkEvBefore.due&&bkEvBefore.evidence===19
+  &&C.backupStatus(bkEvS,bkNow).due,
+  'BACK7 due at 20 active evidence, deleted ones ignored');
+// BACK8: bridgeStatus counts from a state built via applyImport
+const bkBridgeS=bkState(60,0);
+C.applyImport(bkBridgeS,{
+  discoveries:[{title:'اكتشاف أول',idea:'فكرة أولى'},
+    {title:'اكتشاف ثانٍ',idea:'فكرة ثانية'}],
+  questions:[{text:'سؤال أول؟'},{text:'سؤال ثانٍ؟'},
+    {text:'سؤال ثالث؟'}]});
+const bkPending=C.pendingImportedQuestions(bkBridgeS);
+C.answerImportedQuestion(bkBridgeS,bkPending[0].id,'جوابي');
+C.markBackup(bkBridgeS,'session',bkAgo(3));
+C.markBackup(bkBridgeS,'import',bkAgo(0));
+const bkBridge=C.bridgeStatus(bkBridgeS,bkNow);
+ok(bkBridge.pendingClaudeQuestions===2
+  &&bkBridge.importedDiscoveries===2
+  &&bkBridge.lastSessionAt===bkAgo(3)
+  &&bkBridge.daysSinceSession===3
+  &&bkBridge.lastImportAt===bkAgo(0)
+  &&bkBridge.backup.due&&bkBridge.backup.answers===60,
+  'BACK8 bridgeStatus: pending questions, discoveries, session age, backup');
+// BACK9: garbage backupInfo tolerated, valid field preserved
+const bkGarbage=bkState(60,0);
+bkGarbage.backupInfo='junk';
+const bkG1=C.normalizeState(bkGarbage);
+bkGarbage.backupInfo={lastBackupAt:'not-a-date',
+  lastSessionAt:12345,lastImportAt:bkAgo(2)};
+const bkG2=C.normalizeState(bkGarbage);
+ok(bkG1.backupInfo.lastBackupAt===null
+  &&bkG2.backupInfo.lastBackupAt===null
+  &&bkG2.backupInfo.lastSessionAt===null
+  &&bkG2.backupInfo.lastImportAt===bkAgo(2)
+  &&C.backupStatus(bkG2,bkNow).due
+  &&C.bridgeStatus(bkG2,bkNow).daysSinceSession===null,
+  'BACK9 garbage backupInfo becomes null, valid values kept');
+// BACK10: UI lines live in existing ذاكرتي cards + attention item
+const appSrcBk=require('fs')
+  .readFileSync(__dirname+'/app.js','utf8');
+ok(appSrcBk.includes('آخر جلسة: ')
+  &&appSrcBk.includes('لم تبدأ جلسة عميقة بعد')
+  &&appSrcBk.includes('أسئلة من Muse تنتظر جوابك: ')
+  &&appSrcBk.includes('لا نسخة احتياطية بعد')
+  &&appSrcBk.includes('آخر نسخة احتياطية: ')
+  &&appSrcBk.includes('احفظ نسخة احتياطية')
+  &&appSrcBk.includes("markBackup(state,'backup')")
+  &&appSrcBk.includes("markBackup(state,'session')")
+  &&appSrcBk.includes("markBackup(state,'import')"),
+  'BACK10 UI: bridge line, backup line/warning, marking on success paths');
+
+
+// v21: «أسبوعك» weekly digest from his own records
+const wkNow=new Date('2026-12-25T12:00:00.000Z');
+const wkAgo=d=>new Date(wkNow.getTime()-d*86400000).toISOString();
+function wkEv(id,days,domain,status){return {id:id,type:'personal',
+  title:'معلومة '+id,body:'نص '+id,source:'user',date:wkAgo(days),
+  recordedAt:wkAgo(days),status:status||'active',domain:domain,tags:[]};}
+// WEEK1: empty state is an honest quiet week, nothing invented
+const wkEmpty=C.weeklySummary(C.normalizeState(C.emptyState()),wkNow);
+ok(!wkEmpty.hasActivity&&wkEmpty.counts.evidence===0
+  &&wkEmpty.topDomain===null&&wkEmpty.latestLesson===null
+  &&wkEmpty.lines[0].includes('أسبوع هادئ'),
+  'WEEK1 empty state: honest quiet week');
+// WEEK2: only last 7 days count; deleted and old evidence excluded
+const wkS=C.normalizeState(C.emptyState());
+wkS.evidence.push(wkEv('a',1,'work'),wkEv('b',6,'work'),
+  wkEv('c',8,'money'),wkEv('d',2,'health','deleted'));
+const wk2=C.weeklySummary(wkS,wkNow);
+ok(wk2.hasActivity&&wk2.counts.evidence===2
+  &&wk2.lines[0].includes('أضفت 2 معلومة'),
+  'WEEK2 window: 7 days only, deleted excluded');
+// WEEK3: top domain needs at least 2 touches and names it in Arabic
+ok(wk2.topDomain&&wk2.topDomain.domain==='work'
+  &&wk2.lines.some(l=>l.includes('العمل والمهنة')),
+  'WEEK3 top domain named from his records');
+const wkOne=C.normalizeState(C.emptyState());
+wkOne.evidence.push(wkEv('x',1,'health'));
+ok(!C.weeklySummary(wkOne,wkNow).lines
+    .some(l=>l.includes('أكثر ما لمسته')),
+  'WEEK3b one touch is not a pattern');
+// WEEK4: experiments, decisions and outcomes counted by their dates
+const wkS4=C.normalizeState(C.emptyState());
+wkS4.experiments.push({id:'e1',title:'تجربة',status:'running',date:wkAgo(2)},
+  {id:'e2',title:'قديمة',status:'running',date:wkAgo(20)});
+wkS4.decisions.push({id:'d1',title:'قرار',status:'decided',
+  createdAt:wkAgo(3),decidedAt:wkAgo(3)});
+wkS4.outcomes.push({id:'o1',title:'تجربة سابقة',status:'completed',
+  completedAt:wkAgo(1),lesson:'البدء الصغير ينجح',verdictLabel:'نجح'},
+  {id:'o2',title:'أقدم',status:'completed',completedAt:wkAgo(30),
+  lesson:'درس قديم',verdictLabel:'نجح'});
+const wk4=C.weeklySummary(wkS4,wkNow);
+ok(wk4.counts.experimentsStarted===1&&wk4.counts.decisionsMade===1
+  &&wk4.counts.outcomes===1&&wk4.latestLesson
+  &&wk4.latestLesson.lesson==='البدء الصغير ينجح'
+  &&wk4.lines.some(l=>l.includes('آخر درس تعلمته')),
+  'WEEK4 experiments/decisions/outcomes + latest lesson');
+// WEEK5: at most 3 simple lines, no percentages or predictions
+ok(wk4.lines.length<=3&&wk2.lines.length<=3
+  &&!wk4.lines.join(' ').includes('%'),
+  'WEEK5 max 3 lines, no percentages');
+// WEEK6: old v20-shaped state (no weekly field anywhere) works as-is
+const wkOld=JSON.parse(JSON.stringify(wkS4));
+const wk6=C.weeklySummary(C.normalizeState(
+  Object.assign(C.emptyState(),wkOld)),wkNow);
+ok(wk6.counts.outcomes===1&&wk6.hasActivity,
+  'WEEK6 v20 state reads with zero loss, no new field needed');
+// WEEK7: weekly digest travels in the deep-session export for Muse
+const wkPkg=C.exportPackage(wkS4,QUESTIONS);
+ok(wkPkg.weekly&&wkPkg.weekly.kind==='plis-weekly'
+  &&Array.isArray(wkPkg.weekly.lines),
+  'WEEK7 export carries weekly digest');
+// WEEK8: UI card lives in الآن, no new section
+const appSrcWk=require('fs').readFileSync(__dirname+'/app.js','utf8');
+ok(appSrcWk.includes('أسبوعك')&&appSrcWk.includes('C.weeklySummary(state)'),
+  'WEEK8 UI: weekly card in الآن');
+
+
+// ---- v22: Muse reply can bring OPEN decisions; re-import never resets ----
+const impS=C.normalizeState(C.emptyState());
+const impObj={discoveries:[],questions:[],hypotheses:[{text:'فرضية للاختبار',confidence:0.6}],
+  decisions:[{title:'أغيّر عملي أم أبقى؟',options:['أغيّر','أبقى'],criteria:['الدخل','الراحة']}]};
+const impV=C.validateImport(impObj);
+ok(impV.ok&&impV.counts.decisions===1,'IMP1 validateImport counts decisions');
+ok(!C.validateImport({decisions:[{options:['x']}]}).ok,'IMP2 decision without title rejected');
+const impA=C.applyImport(impS,impObj);
+ok(impA.decisions===1&&impS.decisions.length===1
+  &&impS.decisions[0].status==='open'&&impS.decisions[0].chosenOptionId===null
+  &&impS.decisions[0].options.length===2&&impS.decisions[0].source==='imported',
+  'IMP3 imported decision stays open, he chooses');
+const impHypId=Object.keys(impS.hypotheses)[0];
+impS.hypotheses[impHypId].status='supported';
+const impB=C.applyImport(impS,impObj);
+ok(impB.decisions===0&&impB.hypotheses===0&&impB.duplicates===2
+  &&impS.decisions.length===1
+  &&impS.hypotheses[impHypId].status==='supported',
+  'IMP4 re-import duplicates counted, tested hypothesis never reset');
+// a decided decision is never reopened/duplicated by import
+const impDec=impS.decisions[0];
+C.decideOption(impS,impDec.id,impDec.options[0].id,'سبب');
+const impC=C.applyImport(impS,{decisions:[{title:'أغيّر عملي أم أبقى؟',options:['جديد']}]});
+ok(impC.decisions===0&&impS.decisions.length===1&&impS.decisions[0].status!=='open',
+  'IMP5 decided decision not reopened by import');
+// old reply without decisions still imports; export asks for decisions shape
+const impOld=C.applyImport(C.normalizeState(C.emptyState()),
+  {questions:[{text:'سؤال قديم؟'}]});
+ok(impOld.questions===1&&impOld.decisions===0,'IMP6 old reply shape still imports');
+const impPkg=C.exportPackage(impS,QUESTIONS);
+ok(impPkg.instructions.includes('"decisions"')
+  &&impPkg.instructions.includes('لا تحسمها عني'),
+  'IMP7 export instructions request open decisions');
+// UI message mentions open decisions, no new section
+const appSrcImp=require('fs').readFileSync(__dirname+'/app.js','utf8');
+ok(appSrcImp.includes('قرارات مفتوحة تختار فيها أنت')
+  &&appSrcImp.includes('v.counts.decisions'),
+  'IMP8 UI import message covers decisions');
 
 // Backup round-trip (plain JSON state)
 const restored = JSON.parse(JSON.stringify({ kind: 'plis-backup', state: s3 }));

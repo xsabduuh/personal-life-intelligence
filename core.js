@@ -3,11 +3,11 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v19'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v22'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[]};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null}};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
@@ -277,6 +277,7 @@
       ent.createdAt=ent.createdAt||null;ent.updatedAt=ent.updatedAt||ent.createdAt;});
     state.evidence.forEach(function(e){e.entityIds=e.entityIds||[];});
     state.outcomes=Array.isArray(state.outcomes)?state.outcomes:[];
+    state.backupInfo=normalizeBackupInfo(state.backupInfo);
     syncEntities(state);
     syncOutcomeLedger(state);
     return state;
@@ -828,12 +829,13 @@
   function exportPackage(state,questions){
     var cov=coverage(state,questions);
     return {kind:'plis-deep-session',version:1,exportedAt:new Date().toISOString(),
-      instructions:'حلّل هذه الحزمة واكتشف روابط غير بديهية. أعد JSON فقط (يمكن داخل كتلة كود) بالشكل: {"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"","alternatives":[],"unknowns":[]}],"questions":[{"text":"","domain":"goals","options":["",""]}],"hypotheses":[{"text":"","confidence":0.5}]}. سألصق ردك كما هو في التطبيق. لا تخترع حقائق عني؛ كل اكتشاف مربوط بأدلة موجودة.',
+      instructions:'حلّل هذه الحزمة واكتشف روابط غير بديهية. أعد JSON فقط (يمكن داخل كتلة كود) بالشكل: {"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"","alternatives":[],"unknowns":[]}],"questions":[{"text":"","domain":"goals","options":["",""]}],"hypotheses":[{"text":"","confidence":0.5}],"decisions":[{"title":"","options":["",""],"criteria":[""]}]}. القرارات المستوردة تبقى مفتوحة وأنا أختار، لا تحسمها عني. سألصق ردك كما هو في التطبيق. لا تخترع حقائق عني؛ كل اكتشاف مربوط بأدلة موجودة.',
       coverage:cov,values:state.values,
       evidence:state.evidence.filter(function(e){return e.status!=='deleted';}),
       nodes:state.nodes,links:state.links,hypotheses:state.hypotheses,
       experiments:state.experiments,decisions:state.decisions||[],
       outcomes:state.outcomes||[],learning:learningSummary(state),
+      weekly:weeklySummary(state),
       inferences:state.inferences||[],entities:state.entities||[],
       unknowns:DOMAINS.filter(function(d){return cov[d].uncertainty>0.6;}).map(function(d){return {domain:d,uncertainty:cov[d].uncertainty};}),
       nextQuestions:rankedQuestions(state,questions,5).map(function(r){return {id:r.question.id,text:r.question.text,scoring:r.scoring};})};
@@ -841,16 +843,17 @@
   function validateImport(obj){
     var errors=[];
     if(!obj||typeof obj!=='object')return {ok:false,errors:['ليست كائن JSON صالحاً']};
-    ['discoveries','questions','hypotheses'].forEach(function(k){
+    ['discoveries','questions','hypotheses','decisions'].forEach(function(k){
       if(obj[k]!==undefined&&!Array.isArray(obj[k]))errors.push(k+' يجب أن تكون قائمة');
     });
     (obj.discoveries||[]).forEach(function(d,i){if(!d.title||!d.idea)errors.push('اكتشاف '+(i+1)+' ينقصه عنوان أو فكرة');});
     (obj.questions||[]).forEach(function(q,i){if(!q.text)errors.push('سؤال '+(i+1)+' بلا نص');});
+    (obj.decisions||[]).forEach(function(d,i){if(!d||!String(d.title||'').trim())errors.push('قرار '+(i+1)+' بلا عنوان');});
     return {ok:errors.length===0,errors:errors,
-      counts:{discoveries:(obj.discoveries||[]).length,questions:(obj.questions||[]).length,hypotheses:(obj.hypotheses||[]).length}};
+      counts:{discoveries:(obj.discoveries||[]).length,questions:(obj.questions||[]).length,hypotheses:(obj.hypotheses||[]).length,decisions:(obj.decisions||[]).length}};
   }
   function applyImport(state,obj){
-    var now=new Date().toISOString(),added={discoveries:0,questions:0,hypotheses:0,duplicates:0};
+    var now=new Date().toISOString(),added={discoveries:0,questions:0,hypotheses:0,decisions:0,duplicates:0};
     (obj.discoveries||[]).forEach(function(d){
       var dup=state.imported.some(function(x){return x.kind==='discovery'&&x.title===d.title&&x.idea===d.idea;});
       if(dup){added.duplicates++;return;}
@@ -876,9 +879,30 @@
     });
     (obj.hypotheses||[]).forEach(function(h){
       var id='h-imp-'+hash(h.text||'');
+      /* re-import must never reset a hypothesis he already tested */
+      if(state.hypotheses[id]){added.duplicates++;return;}
       state.hypotheses[id]={id:id,text:h.text,confidence:clamp(h.confidence||0.5,0.02,0.98),
         evidence:[],status:'unverified',source:'imported',date:now,createdAt:now,
         epistemic:'HYPOTHESIS',inferenceStatus:'NEEDS_REVIEW',supportLabel:'يحتاج إلى تحقق'};added.hypotheses++;
+    });
+    /* Decisions from Muse arrive OPEN with their options; he alone
+       chooses. Same open title again = duplicate, never a second copy,
+       and a decided decision is never reopened by an import. */
+    (obj.decisions||[]).forEach(function(dd){
+      var title=String((dd&&dd.title)||'').trim();
+      if(!title)return;
+      var exists=(state.decisions||[]).some(function(x){
+        return normalizeText(x.title)===normalizeText(title);});
+      if(exists){added.duplicates++;return;}
+      var opts=(dd.options||[]).map(function(o){
+        return typeof o==='string'?o:(o&&o.text)||'';})
+        .filter(function(o){return !!String(o).trim();});
+      var crit=(dd.criteria||[]).map(function(o){
+        return typeof o==='string'?o:(o&&o.text)||'';})
+        .filter(function(o){return !!String(o).trim();});
+      var dec=createDecision(state,{title:title,options:opts,
+        criteria:crit.length?crit:null});
+      if(dec){dec.source='imported';added.decisions++;}
     });
     return added;
   }
@@ -902,6 +926,149 @@
     state.evidence.push(ev);
     return ev;
   }
+
+  /* ---- Backup safety + Muse bridge status (v20) ----
+     His data lives only on his phone. backupInfo remembers when he
+     last saved a backup, started a deep session, or imported a
+     reply, so the app can gently remind him and show the bridge
+     state in simple words. Additive field: old states gain it in
+     normalizeState with zero loss; garbage values become null. */
+  function validIso(v){
+    if(typeof v!=='string'||!v)return null;
+    var t=Date.parse(v);
+    return isNaN(t)?null:new Date(t).toISOString();}
+  function normalizeBackupInfo(info){
+    var src=(info&&typeof info==='object'&&!Array.isArray(info))?info:{};
+    return {lastBackupAt:validIso(src.lastBackupAt),
+      lastSessionAt:validIso(src.lastSessionAt),
+      lastImportAt:validIso(src.lastImportAt)};}
+  var BACKUP_KIND_FIELD={backup:'lastBackupAt',session:'lastSessionAt',
+    import:'lastImportAt'};
+  function markBackup(state,kind,nowIso){
+    var field=BACKUP_KIND_FIELD[kind];
+    if(!field)return null;
+    state.backupInfo=normalizeBackupInfo(state.backupInfo);
+    var ts=validIso(nowIso)||new Date().toISOString();
+    state.backupInfo[field]=ts;
+    return ts;}
+  function daysSince(iso,now){
+    if(!iso)return null;
+    var then=Date.parse(iso);
+    var ref=(now instanceof Date)?now.getTime()
+      :(typeof now==='number'?now:Date.parse(now));
+    if(isNaN(ref))ref=Date.now();
+    return Math.max(0,Math.floor((ref-then)/86400000));}
+  function backupStatus(state,now){
+    var info=normalizeBackupInfo(state.backupInfo);
+    var answers=Object.keys(state.answers||{}).length;
+    var evidence=(state.evidence||[]).filter(function(e){
+      return e&&e.status!=='deleted';}).length;
+    var days=daysSince(info.lastBackupAt,now);
+    /* remind only when there is real data to lose */
+    var hasData=answers>=10||evidence>=20;
+    var due=hasData&&(!info.lastBackupAt||days>30);
+    var reason='';
+    if(due&&!info.lastBackupAt)
+      reason='لم تحفظ نسخة احتياطية بعد، وبياناتك في هذا الهاتف فقط';
+    else if(due)
+      reason='مرّ أكثر من شهر على آخر نسخة احتياطية، وبياناتك في هذا الهاتف فقط';
+    else if(info.lastBackupAt&&days<=30)
+      reason='نسختك الاحتياطية حديثة، بياناتك محمية أكثر.';
+    return {answers:answers,evidence:evidence,
+      lastBackupAt:info.lastBackupAt,daysSinceBackup:days,
+      due:due,reason:reason};}
+  function bridgeStatus(state,now){
+    var info=normalizeBackupInfo(state.backupInfo);
+    return {lastSessionAt:info.lastSessionAt,
+      lastImportAt:info.lastImportAt,
+      daysSinceSession:daysSince(info.lastSessionAt,now),
+      pendingClaudeQuestions:Array.isArray(state.evidence)
+        ?pendingImportedQuestions(state).length:0,
+      importedDiscoveries:(state.imported||[]).filter(function(d){
+        return d&&d.kind==='discovery';}).length,
+      backup:backupStatus(state,now)};}
+
+
+  /* ---- «أسبوعك»: a simple weekly digest from his own records (v21) ----
+     Last 7 days only, counted from dates he actually recorded:
+     new information, experiments started/finished, decisions made,
+     outcomes recorded with their lesson, and the domain he touched
+     most. No new state, no predictions, no invented activity: a
+     quiet week says so honestly. Travels in the deep-session export
+     so Muse sees his week at a glance. */
+  function weeklySummary(state,now){
+    var ref=(now instanceof Date)?now.getTime()
+      :(typeof now==='number'?now:Date.parse(now));
+    if(isNaN(ref))ref=Date.now();
+    var from=ref-7*86400000;
+    function inWeek(iso){
+      if(!iso)return false;
+      var t=Date.parse(iso);
+      return !isNaN(t)&&t>=from&&t<=ref;}
+    var ev=(state.evidence||[]).filter(function(e){
+      return e&&e.status!=='deleted'
+        &&inWeek(e.recordedAt||e.date);});
+    var byDomain={};
+    ev.forEach(function(e){
+      if(e.domain&&DOMAIN_AR[e.domain])
+        byDomain[e.domain]=(byDomain[e.domain]||0)+1;});
+    var topDomain=null,topCount=0;
+    DOMAINS.forEach(function(d){
+      if((byDomain[d]||0)>topCount){topDomain=d;topCount=byDomain[d];}});
+    var exps=state.experiments||[];
+    var decs=state.decisions||[];
+    var outs=(state.outcomes||[]).filter(function(o){
+      return o&&o.status==='completed'&&inWeek(o.completedAt);});
+    var latestLesson=null;
+    outs.slice().sort(function(a,b){
+      return Date.parse(b.completedAt)-Date.parse(a.completedAt);})
+      .forEach(function(o){
+        if(!latestLesson&&o.lesson)
+          latestLesson={title:o.title||'',lesson:o.lesson,
+            verdictLabel:o.verdictLabel||null};});
+    var counts={
+      evidence:ev.length,
+      experimentsStarted:exps.filter(function(x){
+        return x&&inWeek(x.date);}).length,
+      experimentsDone:exps.filter(function(x){
+        return x&&x.status==='done'
+          &&inWeek(x.completedAt||x.date);}).length,
+      decisionsMade:decs.filter(function(d){
+        return d&&inWeek(d.decidedAt);}).length,
+      outcomes:outs.length};
+    var hasActivity=counts.evidence>0||counts.experimentsStarted>0
+      ||counts.experimentsDone>0||counts.decisionsMade>0
+      ||counts.outcomes>0;
+    var lines=[];
+    if(!hasActivity){
+      lines.push('أسبوع هادئ: لم تُضف شيئاً جديداً في آخر سبعة أيام.');
+      lines.push('معلومة واحدة صغيرة اليوم تكفي لتبقى الصورة حية.');
+    }else{
+      var parts=[];
+      if(counts.evidence)
+        parts.push('أضفت '+counts.evidence+' معلومة');
+      if(counts.experimentsStarted)
+        parts.push('بدأت '+counts.experimentsStarted+' تجربة');
+      if(counts.experimentsDone)
+        parts.push('أنهيت '+counts.experimentsDone+' تجربة');
+      if(counts.decisionsMade)
+        parts.push('حسمت '+counts.decisionsMade+' قراراً');
+      if(counts.outcomes)
+        parts.push('سجلت نتيجة '+counts.outcomes+' من تجاربك وقراراتك');
+      lines.push('في آخر سبعة أيام: '+parts.join('، ')+'.');
+      if(topDomain&&topCount>=2)
+        lines.push('أكثر ما لمسته هذا الأسبوع: '
+          +DOMAIN_AR[topDomain]+' ('+topCount+' معلومة).');
+      if(latestLesson)
+        lines.push('آخر درس تعلمته: '+quote({body:latestLesson.lesson}));
+    }
+    return {kind:'plis-weekly',version:1,
+      from:new Date(from).toISOString(),
+      to:new Date(ref).toISOString(),
+      counts:counts,hasActivity:hasActivity,
+      topDomain:topDomain?{domain:topDomain,
+        label:DOMAIN_AR[topDomain],count:topCount}:null,
+      latestLesson:latestLesson,lines:lines.slice(0,3)};}
 
   /* ---- One deeper question from his own long free words ----
      A long free answer or manual note earns a single «لماذا؟».
@@ -4048,6 +4215,9 @@
     rankDiscovery:rankDiscovery,exportPackage:exportPackage,validateImport:validateImport,
     applyImport:applyImport,pendingImportedQuestions:pendingImportedQuestions,
     answerImportedQuestion:answerImportedQuestion,quote:quote,
+    markBackup:markBackup,backupStatus:backupStatus,
+    bridgeStatus:bridgeStatus,normalizeBackupInfo:normalizeBackupInfo,
+    weeklySummary:weeklySummary,
     pendingFollowup:pendingFollowup,answerFollowup:answerFollowup,skipFollowup:skipFollowup,
     upsertNode:upsertNode,addLink:addLink,graphLayout:graphLayout,uid:uid,hash:hash,clamp:clamp,
     EPISTEMIC_AR:EPISTEMIC_AR,classifyEvidence:classifyEvidence,supportLabel:supportLabel,
