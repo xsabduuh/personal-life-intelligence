@@ -778,7 +778,7 @@ ok(restoredV14.evidence.length===rs.evidence.length
 ok(appSrc.includes('حوار ذكي') && appSrc.includes('dialogueHTML')
   && appSrc.includes('data-dlg-act') && appSrc.includes('dialogueTurn')
   && appSrc.includes('انسخ ملخص الحوار لـ Muse')
-  && appSrc.includes('recordExperimentOutcome'),
+  && appSrc.includes('recordOutcome'),
   'REA10 UI phase 6: smart dialogue inside existing sections');
 
 
@@ -1222,6 +1222,180 @@ ok(appSrcDec.includes('احفظه كقرار بخياراتك')
   && idxSrcDec.includes('>'+C.APP_VERSION+'<'),
   'DEC15 UI: save-as-decision, due review, past decisions, badge matches');
 
+
+
+// ---- Learning From Outcomes v19 (LEARN1–LEARN12) ----
+// expectation frozen before outcome, never edited backwards
+const lnS=C.normalizeState(C.emptyState());
+const lnHypEv=C.addEvidence(lnS,{type:'personal',
+  body:'ربع ساعة تعلم يومياً تناسب طاقتي',domain:'learning',
+  tags:['skill']});
+lnS.hypotheses['h-learn']={id:'h-learn',
+  text:'الخطوات الصغيرة اليومية تنجح معي',
+  evidence:[lnHypEv.id],opposingEvidence:[],
+  epistemic:'HYPOTHESIS',inferenceStatus:'NEEDS_REVIEW',
+  supportLabel:'يحتاج إلى تحقق',history:[]};
+const lnExp=C.createExperiment(lnS,{title:'ربع ساعة إنجليزية يومياً',
+  hypothesis:'أدرس ربع ساعة كل صباح',
+  expected:'سألتزم خمسة أيام من سبعة',
+  metric:'عدد أيام الالتزام',hypothesisId:'h-learn'});
+const lnEntry0=C.outcomeEntry(lnS,'experiment',lnExp.id);
+ok(lnEntry0&&lnEntry0.expected==='سألتزم خمسة أيام من سبعة'
+  &&lnEntry0.expectationFrozen
+  &&lnEntry0.expectationSource==='before-outcome'
+  &&lnEntry0.status==='awaiting',
+  'LEARN1 expectation frozen at experiment start in the ledger');
+const lnFreeze=C.freezeExpectation(lnS,'experiment',lnExp.id,
+  'سألتزم سبعة أيام كاملة');
+lnExp.expected='سألتزم سبعة أيام كاملة'; /* later edit attempt */
+C.syncOutcomeLedger(lnS);
+const lnEntry1=C.outcomeEntry(lnS,'experiment',lnExp.id);
+ok(!lnFreeze.ok&&lnEntry1.expected==='سألتزم خمسة أيام من سبعة'
+  &&lnEntry1.expectationChanged===true,
+  'LEARN2 frozen expectation cannot be edited backwards');
+// outcome reviews hypothesis + lesson saved as classified evidence
+const lnDone=C.recordOutcome(lnS,{kind:'experiment',
+  sourceId:lnExp.id,verdict:'success',
+  actual:'التزمت ستة أيام من سبعة',
+  lesson:'الصباح قبل العمل هو وقتي الذهبي للتعلم',
+  adjustment:'أثبّت الربع ساعة صباحاً'});
+const lnLessonEv=lnS.evidence.find(e=>e.id===lnDone.lessonEvidenceId);
+ok(lnDone.status==='completed'&&lnDone.verdict==='success'
+  &&lnDone.adjustmentSource==='user'
+  &&lnLessonEv&&lnLessonEv.epistemic==='FACT'
+  &&lnLessonEv.tags.includes('lesson')
+  &&lnS.hypotheses['h-learn'].inferenceStatus==='ACTIVE'
+  &&lnS.hypotheses['h-learn'].epistemic==='HYPOTHESIS'
+  &&lnDone.hypothesisSupportAfter==='مدعوم بالأدلة',
+  'LEARN3 outcome strengthens hypothesis in words, lesson is FACT evidence');
+// one outcome is never a general rule / pattern
+const lnSum1=C.learningSummary(lnS);
+ok(lnSum1.lessons.length===1&&lnSum1.patterns.length===0
+  &&lnSum1.note.includes('لا تصنع')
+  &&lnSum1.lessons[0].threeLines.expected.includes('توقعتَ')
+  &&lnSum1.lessons[0].threeLines.actual.includes('حدث فعلاً')
+  &&lnSum1.lessons[0].threeLines.lesson.includes('الدرس'),
+  'LEARN4 single outcome: lesson card, no pattern, no general rule');
+// repeated distinct struggling lessons around a domain -> pattern,
+// signal and adaptive question; verbatim repeat counts once
+const lnS2=C.normalizeState(C.emptyState());
+function lnFail(title,actual,lesson){
+  const x=C.createExperiment(lnS2,{title:title,
+    expected:'سأنجح هذه المرة',metric:'الالتزام'});
+  /* force the learning domain through a linked hypothesis */
+  const ev=C.addEvidence(lnS2,{type:'personal',body:actual+' قيد',
+    domain:'learning',tags:['constraint']});
+  lnS2.hypotheses['h-'+x.id]={id:'h-'+x.id,text:title,
+    evidence:[ev.id],opposingEvidence:[],epistemic:'HYPOTHESIS',
+    inferenceStatus:'NEEDS_REVIEW',
+    supportLabel:'يحتاج إلى تحقق',history:[]};
+  x.hypothesisId='h-'+x.id;
+  const entry=C.outcomeEntry(lnS2,'experiment',x.id);
+  entry.hypothesisId='h-'+x.id;
+  entry.domains=['learning'];
+  return C.recordOutcome(lnS2,{kind:'experiment',sourceId:x.id,
+    verdict:'failure',actual:actual,lesson:lesson});
+}
+lnFail('دراسة مساءً بعد العمل','نمت قبل الدراسة كل مساء',
+  'المساء بعد العمل لا يناسب التعلم');
+lnFail('دروس لغة في الليل','توقفت بعد يومين من السهر',
+  'الليل المتأخر يقتل استمرار التعلم');
+const lnPats=C.outcomePatterns(lnS2);
+const lnSig=C.detectSignals(lnS2).signals
+  .find(sg=>sg.type==='lesson-pattern');
+const lnAq=C.adaptiveQuestions(lnS2,QUESTIONS).candidates
+  .find(c=>c.source==='lesson');
+ok(lnPats.length>=1&&lnPats[0].direction==='struggle'
+  &&lnPats[0].count===2&&lnPats[0].note.includes('لا قاعدة عامة')
+  &&!!lnSig&&!!lnAq&&lnAq.text.includes('ستغيّره'),
+  'LEARN5 repeated distinct lessons -> pattern + signal + adaptive question');
+// verbatim repeated outcome is one outcome, not a pattern
+const lnS3=C.normalizeState(C.emptyState());
+['تجربة أولى','تجربة مكررة'].forEach(t=>{
+  const x=C.createExperiment(lnS3,{title:t,expected:'ينجح'});
+  const entry=C.outcomeEntry(lnS3,'experiment',x.id);
+  entry.domains=['learning'];
+  C.recordOutcome(lnS3,{kind:'experiment',sourceId:x.id,
+    verdict:'failure',actual:'حدث الشيء نفسه تماماً',
+    lesson:'الدرس نفسه حرفياً'});
+});
+ok(C.learningSummary(lnS3).lessons.length===1
+  &&C.outcomePatterns(lnS3).length===0,
+  'LEARN6 verbatim repetition is one outcome, never a pattern');
+// similar recommendation carries the old result as a warning
+const lnWarn=C.similarOutcomeWarning(lnS,
+  'ربع ساعة إنجليزية صباحاً كل يوم',{});
+ok(!!lnWarn&&lnWarn.warning.includes('جرّبت شيئاً قريباً')
+  &&lnWarn.warning.includes('ستة أيام')
+  &&lnWarn.warning.includes('لا توقع'),
+  'LEARN7 similar recommendation warns with the past result');
+// due reviews unified: old running experiment + due decision
+const lnS4=C.normalizeState(C.emptyState());
+const lnOld=C.createExperiment(lnS4,{title:'تجربة قديمة جارية',
+  expected:'نتيجة خلال أسبوع',
+  nowIso:new Date(Date.now()-9*86400000).toISOString()});
+const lnDec=C.createDecision(lnS4,{title:'قرار يحتاج مراجعة؟',
+  options:['أبدأ الآن']});
+C.decideOption(lnS4,lnDec.id,lnDec.options[0].id,
+  {reason:'أجرب',expected:'سيتحسن وضعي خلال أسبوعين',
+   reviewDays:-1});
+const lnDue=C.dueOutcomeReviews(lnS4);
+ok(lnDue.length===2
+  &&lnDue.some(r=>r.kind==='experiment'&&r.id===lnOld.id)
+  &&lnDue.some(r=>r.kind==='decision'
+    &&r.expected==='سيتحسن وضعي خلال أسبوعين'),
+  'LEARN8 due experiment + due decision in one review list');
+// unresolved defers instead of forcing a verdict
+const lnUnres=C.recordOutcome(lnS4,{kind:'experiment',
+  sourceId:lnOld.id,verdict:'unresolved',
+  actual:'لم تتضح النتيجة بعد'});
+ok(lnUnres.status==='unresolved'
+  &&C.dueOutcomeReviews(lnS4)
+    .every(r=>r.id!==lnOld.id)
+  &&lnS4.experiments.find(x=>x.id===lnOld.id).status==='running',
+  'LEARN9 unresolved defers the review, experiment stays running');
+// decision outcome through the same door weakens its hypothesis
+const lnDecDone=C.recordOutcome(lnS4,{kind:'decision',
+  sourceId:lnDec.id,verdict:'failure',
+  actual:'لم يتحسن شيء خلال أسبوعين',
+  lesson:'أسبوعان قصيران لهذا النوع من القرارات'});
+ok(lnDecDone.status==='completed'&&lnDecDone.verdict==='failure'
+  &&lnDecDone.expected==='سيتحسن وضعي خلال أسبوعين'
+  &&lnDecDone.adjustment.includes('لا تكرر'),
+  'LEARN10 decision outcome keeps frozen expectation + adjustment');
+// context + export consumers carry lessons
+const lnCtx=C.buildContext(lnS,{text:'تعلم الإنجليزية ربع ساعة',
+  topic:'learning'});
+const lnPkg=C.exportPackage(lnS,QUESTIONS);
+ok(lnCtx.lessons.length>=1
+  &&lnCtx.lessons[0].lesson.includes('الصباح')
+  &&lnPkg.outcomes.length>=1
+  &&lnPkg.learning.lessons.length===1,
+  'LEARN11 context attaches related lessons, export carries ledger');
+// v18 state without outcomes loads with zero loss, ledger backfills
+const v18state=JSON.parse(JSON.stringify(lnS));
+delete v18state.outcomes;
+/* a real v18 record carries the expectation as first written */
+v18state.experiments[0].expected='سألتزم خمسة أيام من سبعة';
+const restoredV18=C.normalizeState(
+  Object.assign(C.emptyState(),v18state));
+ok(Array.isArray(restoredV18.outcomes)
+  &&restoredV18.outcomes.length===1
+  &&restoredV18.outcomes[0].status==='completed'
+  &&restoredV18.outcomes[0].expected
+    ==='سألتزم خمسة أيام من سبعة'
+  &&restoredV18.evidence.length===lnS.evidence.length
+  &&restoredV18.experiments.length===lnS.experiments.length,
+  'LEARN12 v18 state without outcomes loads, ledger backfilled, zero loss');
+// UI parallel step inside existing sections
+const appSrcLearn=require('fs')
+  .readFileSync(__dirname+'/app.js','utf8');
+ok(appSrcLearn.includes('ما تعلمته من نتائجك')
+  &&appSrcLearn.includes('lessonCardHTML')
+  &&appSrcLearn.includes('غير محسوم بعد')
+  &&appSrcLearn.includes('يُحفظ كما هو قبل النتيجة')
+  &&appSrcLearn.includes('آخر درس تعلمته من نتائجك'),
+  'LEARN13 UI: lesson cards in analysis + workspace, unresolved, frozen expectation');
 
 // Backup round-trip (plain JSON state)
 const restored = JSON.parse(JSON.stringify({ kind: 'plis-backup', state: s3 }));

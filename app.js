@@ -230,10 +230,9 @@ function localCardHTML(d,withActions){
   return h;
 }
 function startExperiment(title,hypothesis,discoveryId,confidence){
-  state.experiments.push({id:C.uid('exp'),title:title,hypothesis:hypothesis||'',
-    expected:'',metric:'',duration:'أسبوع',actual:'',lesson:'',status:'running',
-    confidence:confidence||0.5,discoveryId:discoveryId||null,date:new Date().toISOString()});
-  if(discoveryId)state.discoveries.accepted[discoveryId]=new Date().toISOString();
+  C.createExperiment(state,{title:title,hypothesis:hypothesis||'',
+    duration:'أسبوع',confidence:confidence||0.5,
+    discoveryId:discoveryId||null});
   save();toast('بدأت التجربة. خطوتك الآن في الأعلى.');show('now');
 }
 function bindDiscoveryActions(root,locals){
@@ -417,6 +416,10 @@ function contextHTML(){
         +esc(item.reason)+'</p><p class="muted">'
         +esc(item.missing)+'</p></div>';});
   }
+  if(r.lessons&&r.lessons.length){
+    h+='<div class="sec-label">دروس من نتائجك ترتبط بهذا القرار</div>';
+    r.lessons.forEach(function(l){h+=lessonCardHTML(l);});
+  }
   if(r.reasoning)h+=reasoningHTML(r.reasoning);
   /* v18: save this context as a decision with his own options,
      or reopen the saved decision for the same words */
@@ -532,17 +535,21 @@ function decisionReviewHTML(d){
     +'… ماذا حدث؟</p>'
     +'<p>قررت في «'+esc(d.title)+'»'
     +(chosen?' واخترت: '+esc(chosen.text):'')
-    +(d.reason?' — سببك يومها: '+esc(d.reason):'')+'</p>'
+    +(d.reason?' — سببك يومها: '+esc(d.reason):'')
+    +(d.expected?'<br>توقعت يومها: '+esc(d.expected):'')+'</p>'
     +'<p class="muted">النتيجة كما حدثت فعلاً هي ما يعلّمني، '
     +'نجاحاً كانت أو لا.</p>'
     +'<label>ماذا حدث فعلاً؟</label>'
     +'<textarea id="dec-outcome" placeholder="بكلماتك…"></textarea>'
     +'<label>ماذا تعلمت؟</label>'
     +'<textarea id="dec-lesson" placeholder="الدرس…"></textarea>'
+    +'<label>ما الذي ستعدّله؟ (اختياري)</label>'
+    +'<textarea id="dec-adjust" placeholder="التعديل…"></textarea>'
     +'<button class="btn" data-dec-verdict="worked">حدث كما أردت</button>'
     +'<div class="btn-row">'
     +'<button class="btn ghost" data-dec-verdict="partial">جزئياً</button>'
     +'<button class="btn danger" data-dec-verdict="didnt">لم ينجح</button></div>'
+    +'<button class="btn ghost" data-dec-verdict="unresolved">غير محسوم بعد</button>'
     +'<button class="btn ghost" data-dec-defer="1">أحتاج وقتاً آخر</button>';
 }
 function decisionHTML(d){
@@ -591,6 +598,9 @@ function decisionHTML(d){
       h+='<label>لماذا تختار هذا؟</label>'
         +'<textarea id="dec-reason" placeholder="سببك بكلماتك…">'
         +esc(d.reason||'')+'</textarea>'
+        +'<label>ماذا تتوقع أن يحدث؟ (يُحفظ كما هو قبل النتيجة)</label>'
+        +'<textarea id="dec-expected" placeholder="توقعك بكلماتك…">'
+        +esc(d.expected||'')+'</textarea>'
         +'<p class="muted">متى أراجع معك ما حدث؟</p>'
         +'<div class="chips">'
         +[[7,'بعد أسبوع'],[14,'بعد أسبوعين'],[30,'بعد شهر']]
@@ -619,6 +629,10 @@ function decisionHTML(d){
     h+='<div class="card"><h3>ما لا أعرفه عن هذا القرار</h3>';
     file.unknowns.forEach(function(u){h+='<p>· '+esc(u)+'</p>';});
     h+='</div>';
+  }
+  if(file.lessonWarning){
+    h+='<div class="card"><div class="step-label">درس من نتائجك</div>'
+      +'<p>'+esc(file.lessonWarning)+'</p></div>';
   }
   if(file.pastDecisions.length||file.pastExperiments.length){
     h+='<div class="card"><h3>قرارات وتجارب مشابهة من ذاكرتك</h3>'
@@ -698,8 +712,10 @@ function bindDecisionActions(root){
   root.querySelectorAll('[data-dec-confirm]').forEach(function(b){
     b.addEventListener('click',function(){
       var reasonEl=$('#dec-reason');
+      var expEl=$('#dec-expected');
       var d=C.decideOption(state,ctxDecisionId,b.dataset.decConfirm,
         {reason:reasonEl?reasonEl.value:'',
+         expected:expEl?expEl.value:'',
          reviewDays:decReviewDays});
       if(!d){toast('تعذر تسجيل القرار');return;}
       decChoosing=null;save();
@@ -711,13 +727,18 @@ function bindDecisionActions(root){
       var id=ctxDecisionId&&C.decisionById(state,ctxDecisionId)
         &&C.decisionById(state,ctxDecisionId).status==='decided'
         ?ctxDecisionId:(due?due.id:null);
-      var outEl=$('#dec-outcome'),lesEl=$('#dec-lesson');
+      var outEl=$('#dec-outcome'),lesEl=$('#dec-lesson'),
+        adjEl=$('#dec-adjust');
       var actual=outEl?outEl.value.trim():'';
       if(!id){toast('لا قرار ينتظر مراجعة الآن');return;}
-      if(!actual){toast('اكتب ماذا حدث فعلاً أولاً');return;}
-      var d=C.recordDecisionOutcome(state,id,
-        {actual:actual,lesson:lesEl?lesEl.value:'',
-         verdict:b.dataset.decVerdict});
+      if(b.dataset.decVerdict!=='unresolved'&&!actual){
+        toast('اكتب ماذا حدث فعلاً أولاً');return;}
+      var verdictMap={worked:'success',partial:'partial',
+        didnt:'failure',unresolved:'unresolved'};
+      var d=C.recordOutcome(state,{kind:'decision',sourceId:id,
+        actual:actual,lesson:lesEl?lesEl.value:'',
+        adjustment:adjEl?adjEl.value:'',
+        verdict:verdictMap[b.dataset.decVerdict]});
       if(!d){toast('تعذر تسجيل النتيجة');return;}
       save();
       toast('سجلت ما حدث والدرس. العين تعلمت من قرارك.');
@@ -1058,6 +1079,16 @@ function renderNow(){
   if(obItem)attn.push({dot:obItem.kind==='blind-spot'?'warn':'green',
     t:obItem.kind==='blind-spot'?'نقطة عمياء تحتاج نظرك':'فرصة من مواردك',
     b:obItem.title,act:'opportunity'});
+  try{
+    var learnNow=C.learningSummary(state);
+    if(learnNow.dueReviews.length&&!exp&&!dueDec)
+      attn.push({dot:'warn',t:'نتيجة تنتظر تسجيلها',
+        b:learnNow.dueReviews[0].title+' — ماذا حدث فعلاً؟',
+        act:'lesson'});
+    else if(learnNow.lessons.length)
+      attn.push({dot:'green',t:'آخر درس تعلمته من نتائجك',
+        b:learnNow.lessons[0].threeLines.lesson,act:'lesson'});
+  }catch(e){}
   locals.filter(function(d){return d.kind==='contradiction'||d.kind==='value-conflict';})
     .forEach(function(d){attn.push({dot:'warn',t:'معلومات متعارضة تحتاج حسماً',b:d.title,act:'disc'});});
   h+='<div class="sec-label">يحتاج انتباهك</div>';
@@ -1122,7 +1153,7 @@ function renderNow(){
       else if(a==='impq'){impqDismissed=false;homeMode='impq';render();window.scrollTo(0,0);}
       else if(a==='fu'){followupDismissed=false;homeMode='followup';render();window.scrollTo(0,0);}
       else if(a==='decision-review'&&dueDec){openDecision(dueDec.id);}
-      else if(a==='signal'||a==='opportunity'){discFilter='analysis';show('discoveries');}
+      else if(a==='signal'||a==='opportunity'||a==='lesson'){discFilter='analysis';show('discoveries');}
       else if(a==='merge'){show('memory');
         var mp=document.getElementById('merge-proposals');
         if(mp)mp.scrollIntoView({behavior:'smooth'});}
@@ -1237,6 +1268,11 @@ function discDetailHTML(item){
       +'فالاستنتاج يحتاج مراجعة لا دفاعاً.</p>';
   else h+='<p class="muted">غير متوفر بعد؛ التجربة الصغيرة هي الحكم.</p>';
   h+='</div>';
+  try{var simWarn=C.similarOutcomeWarning(state,
+      d.title+' '+(d.idea||'')+' '+(d.experiment||''),{});
+    if(simWarn)h+='<div class="card"><div class="step-label">'
+      +'درس من نتائجك</div><p>'+esc(simWarn.warning)+'</p></div>';
+  }catch(e){}
   try{h+=reasoningHTML(C.reasoningFile(state,{kind:'discovery',object:d}));}catch(e){}
   h+='<div class="card"><h2>الخطوة التالية المقترحة</h2>'
     +(d.experiment?'<p>'+esc(d.experiment)+'</p>'
@@ -1265,10 +1301,12 @@ function experimentHTML(x){
     h+='<div class="next-line">عندما تنتهي، أخبرني: هل نجحت؟</div>'
       +'<label>ماذا حدث فعلاً؟</label><textarea id="act-'+esc(x.id)+'" placeholder="بكلماتك…"></textarea>'
       +'<label>ماذا تعلمت؟</label><textarea id="les-'+esc(x.id)+'" placeholder="الدرس…"></textarea>'
+      +'<label>ما الذي ستعدّله؟ (اختياري)</label><textarea id="adj-'+esc(x.id)+'" placeholder="التعديل…"></textarea>'
       +'<button class="btn" data-outcome="success" data-exp="'+esc(x.id)+'">نجحت</button>'
       +'<div class="btn-row">'
       +'<button class="btn ghost" data-outcome="partial" data-exp="'+esc(x.id)+'">جزئياً</button>'
       +'<button class="btn danger" data-outcome="failure" data-exp="'+esc(x.id)+'">لم تنجح</button></div>'
+      +'<button class="btn ghost" data-outcome="unresolved" data-exp="'+esc(x.id)+'">غير محسوم بعد</button>'
       +(C.experimentDue(x)
         ?'<button class="btn ghost" data-extend="'+esc(x.id)+'">أحتاج أسبوعاً آخر</button>':'');
   }
@@ -1349,6 +1387,8 @@ function opportunityCardHTML(item){
       +(r.recordedAt?' · '+fmtDate(r.recordedAt):'')
       +'</span></span><span class="chev">'+ICON.chev+'</span></button>';
   });
+  if(item.lessonWarning)
+    h+='<p class="muted">'+esc(item.lessonWarning)+'</p>';
   h+='<p class="muted">'+esc(item.missing)+'</p>'
     +'<p class="muted">حالتها: '+esc(item.supportLabel)
     +' — ربط مقترح من كلامك المسجل، لا وعد بنتيجة ولا توقع.</p>'
@@ -1362,6 +1402,70 @@ function opportunityCardHTML(item){
     +'<button class="btn ghost" data-opp-status="hidden" data-opp="'
     +esc(item.id)+'">أخفها</button></div>';
   return h+'</div>';
+}
+/* ---- Learning From Outcomes v19 (واجهة متوازية): بطاقة درس
+   بثلاثة أسطر — توقعتَ / حدث / الدرس — والدليل خلف زر، داخل
+   التحليل العميق ومساحة العمل، بلا قسم جديد ---- */
+function lessonCardHTML(l){
+  var h='<div class="disc-card"><div class="disc-type '
+    +(l.verdict==='success'?'green':l.verdict==='failure'?'warn':'violet')
+    +'">درس من نتيجة · '+esc(l.verdictLabel||'')+'</div>'
+    +'<div class="disc-title">'+esc(l.title)+'</div>'
+    +threeLines(l.threeLines.expected,l.threeLines.actual,
+      l.threeLines.lesson);
+  if(l.adjustment)
+    h+='<p class="muted">ما الذي يتعدّل: '+esc(l.adjustment)
+      +(l.adjustmentSource==='user'?' (بكلماتك)':' (اقتراح بقاعدة معلنة)')
+      +'</p>';
+  if(l.hypothesis)
+    h+='<p class="muted">الفرضية بعد النتيجة: '
+      +esc(l.hypothesis.supportLabel)
+      +' — تبقى فرضية مختبرة، لا حقيقة.</p>';
+  h+='<details><summary>أرني الدليل</summary>'
+    +'<p class="muted">توقعك محفوظ كما كتبته قبل النتيجة'
+    +(l.metric?' · علامة الحكم: '+esc(l.metric):'')
+    +(l.completedAt?' · سجلت النتيجة في '+fmtDate(l.completedAt):'')
+    +'</p>';
+  if(l.resultEvidenceId)
+    h+='<button class="list-item" data-sig-ev="'
+      +esc(l.resultEvidenceId)+'"><span class="grow">'
+      +'<span class="t">دليل النتيجة كما حدثت</span></span>'
+      +'<span class="chev">'+ICON.chev+'</span></button>';
+  if(l.lessonEvidenceId)
+    h+='<button class="list-item" data-sig-ev="'
+      +esc(l.lessonEvidenceId)+'"><span class="grow">'
+      +'<span class="t">دليل الدرس بكلماتك</span></span>'
+      +'<span class="chev">'+ICON.chev+'</span></button>';
+  h+='</details></div>';
+  return h;
+}
+function learningHTML(){
+  var learn;
+  try{learn=C.learningSummary(state);}catch(e){
+    return '<div class="sec-label">ما تعلمته من نتائجك</div>'
+      +'<div class="card"><div class="empty">'
+      +'تعذر حساب الدروس الآن.</div></div>';}
+  var h='<div class="sec-label">ما تعلمته من نتائجك</div>'
+    +'<p class="muted">'+esc(learn.note)+'</p>';
+  if(learn.dueReviews.length){
+    h+='<div class="card"><p class="b">نتائج تنتظر تسجيلها: '
+      +learn.dueReviews.map(function(r){
+        return esc(r.title);}).join('؛ ')
+      +'</p><p class="muted">سجلها من «خطوتك الآن» أو «تجاربي» '
+      +'أسفله، بثلاثة أزرار وكلماتك.</p></div>';
+  }
+  learn.patterns.forEach(function(pat){
+    h+='<div class="disc-card"><div class="disc-type warn">'
+      +'نمط دروس متكرر</div><div class="disc-title">'
+      +esc(pat.label)+'</div><p class="disc-desc">'
+      +esc(pat.note)+'</p></div>';});
+  if(!learn.lessons.length)
+    h+='<div class="card"><div class="empty">لا نتائج مسجلة بعد.'
+      +'<br>عندما تنتهي تجربة أو يحين مراجعة قرار، سجل ما حدث '
+      +'فعلاً وسيظهر درسه هنا بثلاثة أسطر.</div></div>';
+  learn.lessons.slice(0,6).forEach(function(l){
+    h+=lessonCardHTML(l);});
+  return h;
 }
 function analysisHTML(){
   var res=currentSignals();
@@ -1391,6 +1495,7 @@ function analysisHTML(){
   if(ob.hiddenCount)
     h+='<p class="muted">و'+ob.hiddenCount
       +' عنصراً أخفيته أو حللته، لا أعرضه عليك.</p>';
+  h+=learningHTML();
   /* contradictions with opposing evidence */
   var contradicted=(state.inferences||[]).concat(
     (state.imported||[]).filter(function(d){return d.kind==='discovery';}))
@@ -1626,17 +1731,24 @@ function renderDiscoveries(){
     impqDismissed=false;homeMode='impq';show('now');homeMode='impq';render();});
   $('#exp-add').addEventListener('click',function(){
     var title=$('#exp-title').value.trim();if(!title){toast('اكتب ما التجربة أولاً');return;}
-    state.experiments.push({id:C.uid('exp'),title:title,hypothesis:$('#exp-hyp').value.trim(),
-      expected:$('#exp-expected').value.trim(),metric:$('#exp-metric').value.trim(),
-      duration:$('#exp-duration').value.trim(),actual:'',lesson:'',status:'running',
-      confidence:0.5,date:new Date().toISOString()});
+    C.createExperiment(state,{title:title,
+      hypothesis:$('#exp-hyp').value.trim(),
+      expected:$('#exp-expected').value.trim(),
+      metric:$('#exp-metric').value.trim(),
+      duration:$('#exp-duration').value.trim()||'أسبوع',
+      confidence:0.5});
     save();toast('بدأت التجربة.');show('now');});
   el.querySelectorAll('[data-outcome]').forEach(function(b){
     b.addEventListener('click',function(){
       var x=state.experiments.filter(function(e){return e.id===b.dataset.exp;})[0];if(!x)return;
-      C.recordExperimentOutcome(state,x.id,b.dataset.outcome,
-        $('#act-'+x.id).value,$('#les-'+x.id).value);
-      save();toast('سجلت النتيجة وراجعت بها الفرضية. العين تعلمت.');render();});});
+      var adjEl=$('#adj-'+x.id);
+      C.recordOutcome(state,{kind:'experiment',sourceId:x.id,
+        verdict:b.dataset.outcome,
+        actual:$('#act-'+x.id).value,lesson:$('#les-'+x.id).value,
+        adjustment:adjEl?adjEl.value:''});
+      save();toast(b.dataset.outcome==='unresolved'
+        ?'سجلتها غير محسومة، وأسألك بعد أسبوع آخر.'
+        :'سجلت النتيجة وراجعت بها الفرضية. العين تعلمت.');render();});});
 }
 
 /* ---------- ذاكرتي: كل شيء هنا، ببساطة ---------- */

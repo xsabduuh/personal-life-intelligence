@@ -3,11 +3,11 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v18'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v19'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[]};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[]};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
@@ -276,7 +276,9 @@
       ent.status=ent.status||'active';
       ent.createdAt=ent.createdAt||null;ent.updatedAt=ent.updatedAt||ent.createdAt;});
     state.evidence.forEach(function(e){e.entityIds=e.entityIds||[];});
+    state.outcomes=Array.isArray(state.outcomes)?state.outcomes:[];
     syncEntities(state);
+    syncOutcomeLedger(state);
     return state;
   }
 
@@ -831,6 +833,7 @@
       evidence:state.evidence.filter(function(e){return e.status!=='deleted';}),
       nodes:state.nodes,links:state.links,hypotheses:state.hypotheses,
       experiments:state.experiments,decisions:state.decisions||[],
+      outcomes:state.outcomes||[],learning:learningSummary(state),
       inferences:state.inferences||[],entities:state.entities||[],
       unknowns:DOMAINS.filter(function(d){return cov[d].uncertainty>0.6;}).map(function(d){return {domain:d,uncertainty:cov[d].uncertainty};}),
       nextQuestions:rankedQuestions(state,questions,5).map(function(r){return {id:r.question.id,text:r.question.text,scoring:r.scoring};})};
@@ -1656,7 +1659,7 @@
           &&(spec.domains.indexOf(sig.domain)>=0
             ||sig.evidence.some(function(r){return relevantEv[r.evidenceId];}));})
         .slice(0,3),
-      opportunities:[],blindSpots:[],decisions:[],
+      opportunities:[],blindSpots:[],decisions:[],lessons:[],
       reasoning:null,sufficient:total>0,
       note:total?'جمعت ما يرتبط بقرارك فقط، كل عنصر بمصدره وسبب إدراجه.'
         :'لا سياق كافياً عندي لهذا القرار بعد. أجب عن الفجوات أسفله وسأبني عليها، ولن أخترع شيئاً.'};
@@ -1680,6 +1683,19 @@
       return qkw.some(function(k){return dkw.indexOf(k)>=0;});
     }).slice(0,2).map(function(d){
       return decisionSummary(state,d,new Date(now).toISOString());});
+    /* v19 consumer: lessons from his own past outcomes that
+       share words, a domain or a unified entity with this
+       decision join its context — what he learned, not a forecast */
+    ctxOut.lessons=learningSummary(state,
+      new Date(now).toISOString()).lessons.filter(function(l){
+      var lkw=keywordsOf(l.title+' '+l.expected+' '+l.actual
+        +' '+l.lesson);
+      return qkw.some(function(k){return lkw.indexOf(k)>=0;})
+        ||(l.domains||[]).some(function(d){
+          return spec.domains.indexOf(d)>=0;})
+        ||(l.entityIds||[]).some(function(id){
+          return matchedEntityIds[id];});
+    }).slice(0,3);
     ctxOut.reasoning=reasoningFromContext(state,ctxOut);
     delete ctxOut.reasoning.context;
     return ctxOut;
@@ -1714,7 +1730,8 @@
      state is kept so annoying signals do not repeat. */
   var SIGNAL_TYPE_AR={change:'تغيّر غير معتاد',
     'repeated-problem':'مشكلة تتكرر','goal-shift':'هدف تغيّر اتجاهه',
-    contradiction:'معلومات متعارضة','pattern-change':'نمط مسجل تغيّر'};
+    contradiction:'معلومات متعارضة','pattern-change':'نمط مسجل تغيّر',
+    'lesson-pattern':'درس يتكرر من نتائجك'};
   var SIGNAL_STATUS_AR={new:'جديدة',seen:'شاهدتها',
     hidden:'أخفيتها',resolved:'حُلّت'};
   function signalEvRef(e,relation){
@@ -1944,6 +1961,28 @@
         });
       }
     }
+    /* 6) lesson pattern (v19): two or more DISTINCT completed
+       outcomes struggling around the same entity/domain. One
+       outcome is never a pattern; verbatim repetition neither. */
+    try{
+      outcomePatterns(state).filter(function(pat){
+        return pat.direction==='struggle';}).slice(0,2)
+      .forEach(function(pat){
+        var refs=pat.lessons.map(function(l){
+          var e=l.resultEvidenceId
+            ?liveEvidence(state,l.resultEvidenceId):null;
+          return e?signalEvRef(e,'opposes'):null;}).filter(Boolean);
+        push('lesson-pattern',pat.key,
+          'درس يتكرر: '+pat.label,
+          'القاعدة: '+pat.note+' الدروس: '
+          +pat.lessons.map(function(l){
+            return '«'+String(l.lesson||l.actual).slice(0,60)+'»';
+          }).join('؛ '),
+          refs,{domain:pat.domain||null,
+            entityId:pat.entityId||null,prio:3,
+            supportLabel:'دعم جزئي'});
+      });
+    }catch(e){}
     out.sort(function(a,b){
       if(a._prio!==b._prio)return a._prio-b._prio;
       return String(b.latestAt||'').localeCompare(
@@ -2078,9 +2117,12 @@
     if(x.actual)resultEv=addEvidence(state,{type:'experiment',
       title:'نتيجة تجربة: '+x.title,body:x.actual,source:'user',
       epistemic:'FACT',domain:'thinking',tags:['experiment-result']});
-    if(x.lesson)addEvidence(state,{type:'experiment',
+    var lessonEv=null;
+    if(x.lesson)lessonEv=addEvidence(state,{type:'experiment',
       title:'درس: '+x.title,body:x.lesson,source:'user',
       epistemic:'FACT',domain:'thinking',tags:['lesson']});
+    x.resultEvidenceId=resultEv?resultEv.id:null;
+    x.lessonEvidenceId=lessonEv?lessonEv.id:null;
     var reviewed=null;
     if(resultEv){
       var relation=outcome==='failure'?'opposes':'supports';
@@ -2099,6 +2141,10 @@
     }
     x.reviewedStatus=reviewed
       ?(reviewed.inferenceStatus||reviewed.status):null;
+    completeOutcomeEntry(state,'experiment',x.id,{
+      verdict:outcome,actual:x.actual,lesson:x.lesson,
+      resultEvidenceId:x.resultEvidenceId,
+      lessonEvidenceId:x.lessonEvidenceId,reviewed:reviewed});
     return x;
   }
   function alternativeExplanations(refs,unknowns){
@@ -2616,7 +2662,11 @@
       return item.kind==='opportunity';}).slice(0,3);
     var blinds=visible.filter(function(item){
       return item.kind==='blind-spot';}).slice(0,3);
-    out.forEach(function(item){delete item._prio;});
+    out.forEach(function(item){delete item._prio;
+      /* v19: a similar past outcome warns before repeating it */
+      var lw=similarOutcomeWarning(state,
+        item.title+' '+item.nextStep,{});
+      item.lessonWarning=lw?lw.warning:null;});
     return {kind:'plis-opportunities',version:1,
       generatedAt:new Date(now).toISOString(),
       opportunities:opps,blindSpots:blinds,all:out,
@@ -2765,6 +2815,8 @@
     d.status='decided';d.chosenOptionId=o.id;
     d.decidedAt=now.toISOString();
     d.reason=String(opts.reason||'').trim();
+    if(opts.expected!=null)d.expected=String(opts.expected).trim();
+    if(opts.metric!=null)d.metric=String(opts.metric).trim();
     var days=opts.reviewDays!=null?opts.reviewDays:14;
     d.reviewAt=opts.reviewAt
       ||new Date(now.getTime()+days*86400000).toISOString();
@@ -2778,6 +2830,7 @@
       source:'user',epistemic:'FACT',domain:'thinking',
       tags:['decision-choice']});
     if(ev){ev.decisionId=d.id;d.evidenceId=ev.id;}
+    syncOutcomeLedger(state);
     return d;
   }
   function deferDecisionReview(state,decisionId,days,nowIso){
@@ -2821,20 +2874,31 @@
       source:'user',epistemic:'FACT',domain:'thinking',
       tags:['decision-outcome']});
     if(ev){ev.decisionId=d.id;d.outcome.evidenceId=ev.id;}
+    var lessonEv=null;
     if(d.outcome.lesson){
-      var lev=addEvidence(state,{type:'decision',
+      lessonEv=addEvidence(state,{type:'decision',
         title:'درس من قرار: '+d.title,body:d.outcome.lesson,
         source:'user',epistemic:'FACT',domain:'thinking',
         tags:['lesson','decision-lesson']});
-      if(lev)lev.decisionId=d.id;
+      if(lessonEv){lessonEv.decisionId=d.id;
+        d.outcome.lessonEvidenceId=lessonEv.id;}
     }
+    var reviewedDec=null;
     if(ev&&d.hypothesisId&&verdict){
-      testHypothesis(state,{hypothesisId:d.hypothesisId,
+      reviewedDec=testHypothesis(state,{hypothesisId:d.hypothesisId,
         evidenceId:ev.id,
         relation:verdict==='didnt'?'opposes':'supports',
         reason:verdict==='worked'?'decision-worked'
           :verdict==='partial'?'decision-partial':'decision-didnt'});
     }
+    completeOutcomeEntry(state,'decision',d.id,{
+      verdict:verdict==='worked'?'success'
+        :verdict==='didnt'?'failure':verdict,
+      actual:actual,lesson:d.outcome.lesson,
+      adjustment:opts.adjustment||'',
+      resultEvidenceId:ev?ev.id:null,
+      lessonEvidenceId:lessonEv?lessonEv.id:null,
+      reviewed:reviewedDec});
     return d;
   }
   function evidenceCountPhrase(n,kind){
@@ -2984,7 +3048,12 @@
     if(!pastDecisions.length&&!pastExperiments.length)
       unknowns.push('لا قرار أو تجربة مشابهة مسجلة تقارن بها.');
     var insufficient=totalCounted<2;
+    var lessonWarn=similarOutcomeWarning(state,
+      d.title+' '+d.options.map(function(o){
+        return o.text;}).join(' '),{excludeId:d.id});
     return {kind:'plis-decision-file',version:1,
+      lessonWarning:lessonWarn?lessonWarn.warning:null,
+      expected:d.expected||'',metric:d.metric||'',
       generatedAt:new Date(now).toISOString(),
       decision:{id:d.id,title:d.title,topic:d.topic,
         status:d.status,statusLabel:DECISION_STATUS_AR[d.status],
@@ -3025,6 +3094,469 @@
   }
 
 
+
+  /* ---- Learning From Outcomes v19: what he expected, what
+     actually happened, whether it worked, whether the hypothesis
+     held, and what to adjust. One outcome ledger over experiments
+     and decided decisions. The expectation is frozen when written
+     BEFORE the outcome and is never edited backwards; the verdict
+     is his word (success / partial / failure / unresolved), the
+     result and lesson become classified FACT evidence, and the
+     linked hypothesis is re-evaluated in words only — supported
+     strengthens, failed weakens, never promoted to fact. One
+     outcome is never a general rule and verbatim repetition is
+     never independent outcomes; only two or more DISTINCT
+     outcomes in the same direction around one entity/domain form
+     a lesson pattern, which then feeds signals, adaptive
+     questions and similar-recommendation warnings. No forecast. */
+  var OUTCOME_VERDICT_AR={success:'نجح',partial:'جزئي',
+    failure:'لم ينجح',unresolved:'غير محسوم بعد'};
+  function outcomeEntry(state,kind,sourceId){
+    return (state.outcomes||[]).filter(function(o){
+      return o.kind===kind&&o.sourceId===sourceId;})[0]||null;}
+  function outcomeDomainsEntities(state,kind,src){
+    var domains={},entityIds={};
+    function fromEvidence(e){
+      if(!e)return;
+      if(e.domain)domains[e.domain]=1;
+      (e.entityIds||[]).forEach(function(id){entityIds[id]=1;});}
+    if(kind==='experiment'){
+      if(src.hypothesisId&&state.hypotheses[src.hypothesisId])
+        (state.hypotheses[src.hypothesisId].evidence||[])
+          .forEach(function(id){
+            fromEvidence(liveEvidence(state,id));});
+      if(src.discoveryId){
+        var inf=allInferences(state).filter(function(x){
+          return x.id===src.discoveryId;})[0];
+        if(inf)inferenceRefs(inf).forEach(function(r){
+          fromEvidence(liveEvidence(state,r.evidenceId));});}
+    }else{
+      (src.criteria||[]).forEach(function(c){
+        if(c.evidenceId)
+          fromEvidence(liveEvidence(state,c.evidenceId));});
+      var topicDom={money:'money',work:'work',learning:'learning',
+        health:'health',relationships:'relationships'}[src.topic];
+      if(topicDom)domains[topicDom]=1;
+    }
+    /* a unified entity named in the title belongs to the outcome */
+    var tkw=keywordsOf(src.title||'');
+    activeEntities(state).forEach(function(ent){
+      var ek=entityKeywords(ent);
+      if(tkw.some(function(k){return ek.indexOf(k)>=0;}))
+        entityIds[ent.id]=1;});
+    var dl=Object.keys(domains);
+    return {domains:dl.length?dl:['thinking'],
+      entityIds:Object.keys(entityIds)};
+  }
+  function newOutcomeEntry(state,kind,src){
+    var de=outcomeDomainsEntities(state,kind,src);
+    var expected=String(src.expected||'').trim();
+    var startedAt=kind==='experiment'?(src.date||null)
+      :(src.decidedAt||src.createdAt||null);
+    var entry={id:'out-'+hash(kind+'|'+src.id),kind:kind,
+      sourceId:src.id,title:src.title||'',
+      hypothesisId:src.hypothesisId||null,
+      discoveryId:src.discoveryId||null,
+      expected:expected,metric:String(src.metric||'').trim(),
+      expectedRecordedAt:expected?startedAt:null,
+      expectationFrozen:!!expected,
+      expectationSource:expected?'recorded-at-start':'not-recorded',
+      expectationChanged:false,
+      startedAt:startedAt,
+      dueAt:kind==='decision'?(src.reviewAt||null):null,
+      status:'awaiting',verdict:null,verdictLabel:null,
+      verdictSource:null,actual:'',lesson:'',adjustment:'',
+      adjustmentSource:null,resultEvidenceId:null,
+      lessonEvidenceId:null,hypothesisStatusAfter:null,
+      hypothesisSupportAfter:null,completedAt:null,
+      domains:de.domains,entityIds:de.entityIds,history:[]};
+    state.outcomes.push(entry);
+    return entry;
+  }
+  function derivedAdjustment(verdict){
+    if(verdict==='success')
+      return 'كرّر ما نجح بخطوة قريبة، وراقب هل يتكرر النجاح.';
+    if(verdict==='partial')
+      return 'عدّل الجزء الذي تعثّر فقط، وأبقِ ما عمل كما هو.';
+    if(verdict==='failure')
+      return 'لا تكرر الطريقة نفسها كما هي؛ غيّر عنصراً واحداً '
+        +'واضحاً أو توقف عنها.';
+    return 'انتظر نتيجة أوضح قبل الحكم أو التكرار.';
+  }
+  function completeOutcomeEntry(state,kind,sourceId,opts){
+    opts=opts||{};
+    state.outcomes=Array.isArray(state.outcomes)?state.outcomes:[];
+    var entry=outcomeEntry(state,kind,sourceId);
+    if(!entry){
+      var src=kind==='experiment'
+        ?(state.experiments||[]).filter(function(x){
+          return x.id===sourceId;})[0]
+        :decisionById(state,sourceId);
+      if(!src)return null;
+      entry=newOutcomeEntry(state,kind,src);
+    }
+    if(entry.status==='completed')return entry; /* idempotent */
+    var verdict=['success','partial','failure']
+      .indexOf(opts.verdict)>=0?opts.verdict:null;
+    entry.status='completed';
+    entry.verdict=verdict;
+    entry.verdictLabel=verdict?OUTCOME_VERDICT_AR[verdict]
+      :'غير محسوم بعد';
+    entry.verdictSource=verdict?'user':null;
+    entry.actual=String(opts.actual||'').trim();
+    entry.lesson=String(opts.lesson||'').trim();
+    entry.adjustment=String(opts.adjustment||'').trim()
+      ||derivedAdjustment(verdict);
+    entry.adjustmentSource=String(opts.adjustment||'').trim()
+      ?'user':'system-rule';
+    entry.resultEvidenceId=opts.resultEvidenceId||null;
+    entry.lessonEvidenceId=opts.lessonEvidenceId||null;
+    entry.completedAt=opts.completedAt||new Date().toISOString();
+    var reviewed=opts.reviewed||null;
+    if(!reviewed&&entry.hypothesisId
+        &&state.hypotheses[entry.hypothesisId])
+      reviewed=state.hypotheses[entry.hypothesisId];
+    if(reviewed){
+      entry.hypothesisStatusAfter=reviewed.inferenceStatus
+        ||reviewed.status||null;
+      entry.hypothesisSupportAfter=reviewed.supportLabel||null;}
+    entry.history=(entry.history||[]).concat([{
+      at:entry.completedAt,kind:'completed',verdict:verdict}]);
+    return entry;
+  }
+  /* Keep the ledger in step with experiments/decisions, including
+     ones recorded before v19. A frozen expectation is never
+     overwritten; a later different text is only flagged. */
+  function syncOutcomeLedger(state){
+    state.outcomes=Array.isArray(state.outcomes)?state.outcomes:[];
+    (state.experiments||[]).forEach(function(x){
+      var entry=outcomeEntry(state,'experiment',x.id)
+        ||newOutcomeEntry(state,'experiment',x);
+      var exp=String(x.expected||'').trim();
+      if(exp&&!entry.expected&&entry.status!=='completed'){
+        entry.expected=exp;entry.metric=String(x.metric||'').trim();
+        entry.expectedRecordedAt=x.date||null;
+        entry.expectationFrozen=true;
+        entry.expectationSource='recorded-at-start';}
+      else if(exp&&entry.expected&&exp!==entry.expected)
+        entry.expectationChanged=true;
+      if(x.status==='done'&&entry.status!=='completed')
+        completeOutcomeEntry(state,'experiment',x.id,{
+          verdict:x.outcome||null,actual:x.actual||'',
+          lesson:x.lesson||'',
+          resultEvidenceId:x.resultEvidenceId||null,
+          lessonEvidenceId:x.lessonEvidenceId||null});
+    });
+    (state.decisions||[]).forEach(function(d){
+      if(d.status==='open')return;
+      var entry=outcomeEntry(state,'decision',d.id)
+        ||newOutcomeEntry(state,'decision',d);
+      var exp=String(d.expected||'').trim();
+      if(exp&&!entry.expected&&entry.status!=='completed'){
+        entry.expected=exp;entry.metric=String(d.metric||'').trim();
+        entry.expectedRecordedAt=d.decidedAt||null;
+        entry.expectationFrozen=true;
+        entry.expectationSource='recorded-at-start';}
+      else if(exp&&entry.expected&&exp!==entry.expected)
+        entry.expectationChanged=true;
+      entry.dueAt=d.reviewAt||entry.dueAt;
+      if(d.status==='reviewed'&&d.outcome
+          &&entry.status!=='completed')
+        completeOutcomeEntry(state,'decision',d.id,{
+          verdict:d.outcome.verdict==='worked'?'success'
+            :d.outcome.verdict==='didnt'?'failure'
+            :d.outcome.verdict,
+          actual:d.outcome.actual||'',lesson:d.outcome.lesson||'',
+          resultEvidenceId:d.outcome.evidenceId||null,
+          lessonEvidenceId:d.outcome.lessonEvidenceId||null,
+          completedAt:d.outcome.recordedAt||null});
+    });
+    return state.outcomes;
+  }
+  function createExperiment(state,opts){
+    opts=opts||{};
+    var title=String(opts.title||'').trim();
+    if(!title)return null;
+    var now=opts.nowIso||new Date().toISOString();
+    var x={id:uid('exp'),title:title,
+      hypothesis:String(opts.hypothesis||'').trim(),
+      expected:String(opts.expected||'').trim(),
+      metric:String(opts.metric||'').trim(),
+      duration:opts.duration||'أسبوع',actual:'',lesson:'',
+      status:'running',
+      confidence:opts.confidence!=null?opts.confidence:0.5,
+      discoveryId:opts.discoveryId||null,
+      hypothesisId:opts.hypothesisId||null,date:now};
+    state.experiments=state.experiments||[];
+    state.experiments.push(x);
+    if(x.discoveryId&&state.discoveries&&state.discoveries.accepted)
+      state.discoveries.accepted[x.discoveryId]=now;
+    var entry=newOutcomeEntry(state,'experiment',x);
+    if(entry.expected)entry.expectationSource='before-outcome';
+    return x;
+  }
+  /* Write the expectation before the outcome — once frozen with
+     text it cannot be edited backwards to match what happened. */
+  function freezeExpectation(state,kind,sourceId,expected,metric,nowIso){
+    syncOutcomeLedger(state);
+    var entry=outcomeEntry(state,kind,sourceId);
+    var text=String(expected||'').trim();
+    if(!entry||!text)return {ok:false,entry:entry||null,
+      reason:'لا تجربة أو قرار بهذا الاسم، أو التوقع فارغ.'};
+    if(entry.status==='completed')return {ok:false,entry:entry,
+      reason:'النتيجة سُجلت فعلاً؛ التوقع لا يُكتب بعدها.'};
+    if(entry.expected&&entry.expected!==text)
+      return {ok:false,entry:entry,
+        reason:'توقعك محفوظ كما كتبته قبل النتيجة، '
+          +'ولا يُعدَّل رجعياً.'};
+    if(!entry.expected){
+      entry.expected=text;
+      entry.metric=String(metric||entry.metric||'').trim();
+      entry.expectedRecordedAt=nowIso||new Date().toISOString();
+      entry.expectationFrozen=true;
+      entry.expectationSource='before-outcome';
+      var src=kind==='experiment'
+        ?(state.experiments||[]).filter(function(x){
+          return x.id===sourceId;})[0]
+        :decisionById(state,sourceId);
+      if(src&&!src.expected){src.expected=text;
+        if(metric)src.metric=String(metric).trim();}
+    }
+    return {ok:true,entry:entry};
+  }
+  /* One door for recording what actually happened. Unresolved
+     defers the review instead of forcing a verdict. */
+  function recordOutcome(state,opts){
+    opts=opts||{};
+    var kind=opts.kind,sourceId=opts.sourceId||opts.id;
+    var verdict=opts.verdict;
+    if(['experiment','decision'].indexOf(kind)<0)return null;
+    if(['success','partial','failure','unresolved']
+        .indexOf(verdict)<0)return null;
+    syncOutcomeLedger(state);
+    var entry=outcomeEntry(state,kind,sourceId);
+    if(!entry)return null;
+    if(entry.status==='completed')return entry;
+    var now=opts.nowIso||new Date().toISOString();
+    if(verdict==='unresolved'){
+      entry.status='unresolved';entry.verdict='unresolved';
+      entry.verdictLabel=OUTCOME_VERDICT_AR.unresolved;
+      entry.verdictSource='user';
+      entry.actual=String(opts.actual||'').trim()||entry.actual;
+      entry.adjustment=derivedAdjustment('unresolved');
+      entry.adjustmentSource='system-rule';
+      entry.history=(entry.history||[]).concat([{
+        at:now,kind:'unresolved'}]);
+      if(kind==='experiment'){
+        var x=(state.experiments||[]).filter(function(e){
+          return e.id===sourceId;})[0];
+        if(x)x.extendedAt=now;
+      }else{
+        deferDecisionReview(state,sourceId,14,now);
+        var d=decisionById(state,sourceId);
+        if(d)entry.dueAt=d.reviewAt;
+      }
+      return entry;
+    }
+    if(kind==='experiment'){
+      var done=recordExperimentOutcome(state,sourceId,verdict,
+        opts.actual||'',opts.lesson||'');
+      if(!done)return null;
+    }else{
+      var actual=String(opts.actual||'').trim();
+      if(!actual)return null;
+      var dec=recordDecisionOutcome(state,sourceId,{
+        actual:actual,lesson:opts.lesson||'',
+        adjustment:opts.adjustment||'',
+        verdict:verdict==='success'?'worked'
+          :verdict==='failure'?'didnt':'partial'});
+      if(!dec)return null;
+    }
+    entry=outcomeEntry(state,kind,sourceId);
+    if(entry&&String(opts.adjustment||'').trim()
+        &&entry.adjustmentSource!=='user'){
+      entry.adjustment=String(opts.adjustment).trim();
+      entry.adjustmentSource='user';}
+    return entry;
+  }
+  function distinctCompletedOutcomes(state){
+    syncOutcomeLedger(state);
+    var seen={},out=[];
+    (state.outcomes||[]).filter(function(o){
+      return o.status==='completed';})
+    .sort(function(a,b){
+      return String(a.completedAt||'')
+        .localeCompare(String(b.completedAt||''));})
+    .forEach(function(o){
+      var key=normalizeText((o.actual||'')+' '+(o.lesson||''));
+      if(key&&seen[key])return; /* verbatim repeat is one outcome */
+      if(key)seen[key]=1;
+      out.push(o);});
+    return out;
+  }
+  function lessonCard(state,o){
+    var h=o.hypothesisId&&state.hypotheses[o.hypothesisId]
+      ?state.hypotheses[o.hypothesisId]:null;
+    return {id:o.id,kind:o.kind,sourceId:o.sourceId,title:o.title,
+      expected:o.expected||'',
+      expectedLabel:o.expected
+        ?o.expected:'لم تكتب توقعاً قبل النتيجة، فلا أخترع واحداً الآن.',
+      metric:o.metric||'',actual:o.actual||'',lesson:o.lesson||'',
+      verdict:o.verdict,verdictLabel:o.verdictLabel,
+      adjustment:o.adjustment||'',
+      adjustmentSource:o.adjustmentSource,
+      domains:o.domains||[],entityIds:o.entityIds||[],
+      resultEvidenceId:o.resultEvidenceId,
+      lessonEvidenceId:o.lessonEvidenceId,
+      completedAt:o.completedAt,startedAt:o.startedAt,
+      expectationSource:o.expectationSource,
+      hypothesis:h?{id:h.id,text:h.text,
+        status:o.hypothesisStatusAfter||h.inferenceStatus,
+        supportLabel:o.hypothesisSupportAfter
+          ||h.supportLabel||'يحتاج إلى تحقق'}:null,
+      threeLines:{expected:o.expected
+          ?'توقعتَ: '+o.expected
+          :'لم تكتب توقعاً قبل النتيجة.',
+        actual:'حدث فعلاً: '+(o.actual||o.verdictLabel||''),
+        lesson:'الدرس: '+(o.lesson
+          ||'لم تكتب درساً بعد؛ النتيجة وحدها محفوظة.')}};
+  }
+  /* Two or more distinct outcomes, same direction, one entity or
+     domain: a pattern worth naming — still not a general rule. */
+  function outcomePatterns(state){
+    var done=distinctCompletedOutcomes(state);
+    var groups={};
+    function add(key,label,domain,entityId,o){
+      var dir=o.verdict==='success'?'success':'struggle';
+      var gk=key+'|'+dir;
+      if(!groups[gk])groups[gk]={key:gk,label:label,
+        domain:domain||null,entityId:entityId||null,
+        direction:dir,lessons:[]};
+      if(!groups[gk].lessons.some(function(l){
+        return l.sourceId===o.sourceId&&l.kind===o.kind;}))
+        groups[gk].lessons.push(lessonCard(state,o));
+    }
+    done.forEach(function(o){
+      (o.entityIds||[]).forEach(function(id){
+        var ent=entityById(state,id);
+        if(ent&&ent.status!=='merged')
+          add('entity:'+id,'حول «'+ent.name+'»',
+            (o.domains||[])[0]||null,id,o);});
+      (o.domains||[]).forEach(function(d){
+        if(d==='thinking')return;
+        add('domain:'+d,'في مجال '+(DOMAIN_AR[d]||d),d,null,o);});
+    });
+    var pats=Object.keys(groups).map(function(k){return groups[k];})
+      .filter(function(g){return g.lessons.length>=2;});
+    /* entity patterns explain their lessons; a domain pattern
+       over the very same lessons adds nothing new */
+    pats=pats.filter(function(g){
+      if(g.entityId)return true;
+      var ids=g.lessons.map(function(l){return l.id;}).sort().join(',');
+      return !pats.some(function(other){
+        return other.entityId&&other.direction===g.direction
+          &&other.lessons.map(function(l){return l.id;})
+            .sort().join(',')===ids;});});
+    pats.forEach(function(g){
+      g.count=g.lessons.length;
+      g.note='من '+g.count+' نتائج مختلفة '
+        +(g.direction==='success'?'نجحت':'تعثّرت أو نجحت جزئياً')
+        +' '+g.label+'، بدروس مسجلة منك. هذا نمط يستحق '
+        +'الانتباه، لا قاعدة عامة ولا توقع لما سيحدث.';
+      g.supportLabel='دعم جزئي';});
+    pats.sort(function(a,b){
+      if(b.count!==a.count)return b.count-a.count;
+      return a.key<b.key?-1:1;});
+    return pats.slice(0,4);
+  }
+  function dueOutcomeReviews(state,nowIso){
+    syncOutcomeLedger(state);
+    var now=nowIso||new Date().toISOString();
+    var out=[];
+    (state.experiments||[]).forEach(function(x){
+      if(!experimentDue(x,now))return;
+      var entry=outcomeEntry(state,'experiment',x.id);
+      out.push({kind:'experiment',id:x.id,title:x.title,
+        expected:entry?entry.expected:(x.expected||''),
+        metric:entry?entry.metric:(x.metric||''),
+        daysWaiting:experimentDays(x,now),
+        dueAt:null});});
+    dueDecisionReviews(state,now).forEach(function(d){
+      var entry=outcomeEntry(state,'decision',d.id);
+      out.push({kind:'decision',id:d.id,title:d.title,
+        expected:entry?entry.expected:(d.expected||''),
+        metric:entry?entry.metric:(d.metric||''),
+        daysWaiting:d.reviewAt?Math.max(0,Math.floor(
+          (new Date(now).getTime()
+            -new Date(d.reviewAt).getTime())/86400000)):0,
+        dueAt:d.reviewAt});});
+    return out;
+  }
+  function learningSummary(state,nowIso){
+    syncOutcomeLedger(state);
+    var done=distinctCompletedOutcomes(state);
+    var lessons=done.slice().reverse().map(function(o){
+      return lessonCard(state,o);});
+    var patterns=outcomePatterns(state);
+    var due=dueOutcomeReviews(state,nowIso);
+    var counts={completed:lessons.length,
+      awaiting:(state.outcomes||[]).filter(function(o){
+        return o.status!=='completed';}).length,
+      due:due.length,
+      success:lessons.filter(function(l){
+        return l.verdict==='success';}).length,
+      partial:lessons.filter(function(l){
+        return l.verdict==='partial';}).length,
+      failure:lessons.filter(function(l){
+        return l.verdict==='failure';}).length};
+    return {kind:'plis-learning',version:1,
+      generatedAt:new Date().toISOString(),
+      lessons:lessons,patterns:patterns,dueReviews:due,
+      hypothesisOutcomes:lessons.filter(function(l){
+        return !!l.hypothesis;}),
+      counts:counts,insufficient:!lessons.length,
+      note:!lessons.length
+        ?'لا نتائج مسجلة بعد، فلا دروس أدّعيها. عندما تنتهي '
+          +'تجربة أو يحين مراجعة قرار، سجل ما حدث فعلاً '
+          +'وسأتعلم منه معك.'
+        :(lessons.length===1
+          ?'نتيجة واحدة محفوظة بدرسها. نتيجة واحدة لا تصنع '
+            +'قاعدة عامة؛ أنتظر نتائج أخرى قبل أي نمط.'
+          :'دروس من نتائجك الفعلية، بتوقعك كما كتبته قبلها. '
+            +'الأنماط من نتائج مختلفة فقط، لا توقعات.')};
+  }
+  /* A new recommendation that resembles a tried one carries the
+     old result with it: «جرّبت شيئاً قريباً وكانت النتيجة...» */
+  function similarOutcomeWarning(state,text,opts){
+    opts=opts||{};
+    var tkw=keywordsOf(text||'');
+    if(tkw.length<2)return null;
+    var matches=distinctCompletedOutcomes(state)
+      .filter(function(o){return o.sourceId!==opts.excludeId;})
+      .map(function(o){
+        var okw=keywordsOf(o.title+' '+o.expected+' '+o.actual
+          +' '+o.lesson);
+        var shared=tkw.filter(function(k){
+          return okw.indexOf(k)>=0;});
+        return {o:o,shared:shared};})
+      .filter(function(m){return m.shared.length>=2;})
+      .sort(function(a,b){
+        return b.shared.length-a.shared.length;})
+      .slice(0,2);
+    if(!matches.length)return null;
+    var first=matches[0].o;
+    return {warning:'جرّبت شيئاً قريباً وكانت النتيجة: '
+        +(first.actual||first.verdictLabel||'')
+        +(first.lesson?' — الدرس يومها: '+first.lesson:'')
+        +'. التشابه بالكلمات المسجلة، لا توقع أن يتكرر ما حدث.',
+      matches:matches.map(function(m){
+        var card=lessonCard(state,m.o);
+        card.sharedWords=m.shared.map(function(k){
+          return SYNONYM_DISPLAY[k]||k;});
+        return card;})};
+  }
+
+
   /* ---- Adaptive Questioning v16: the most useful question ----
      Candidates come only from declared sources: reasoning gaps,
      hypotheses needing verification, unresolved signals, decision
@@ -3044,7 +3576,8 @@
     domain:'مجال ضعيف التغطية',imported:'سؤال من Muse',
     followup:'سؤال أعمق عن كلامك',bank:'سؤال مدروس من بنك الأسئلة',
     'blind-spot':'نقطة عمياء في ذاكرتك',
-    'decision-review':'مراجعة قرار سابق'};
+    'decision-review':'مراجعة قرار سابق',
+    lesson:'درس تكرر من نتائجك'};
   var QUESTION_DAILY_CAP=3;
   var DOMAIN_QUESTION={
     money:'ما وضعك المالي الحقيقي الآن: دخل، التزامات، وهامش أمان؟',
@@ -3234,6 +3767,26 @@
             opt('defer','أحتاج وقتاً آخر',['decision-defer'],
               {verdict:null})]});
       }
+    }catch(e){}
+    /* 3d) a repeated lesson (v19): two distinct outcomes taught
+       the same thing — ask what he will change this time */
+    try{
+      var patTop=outcomePatterns(state)[0];
+      if(patTop)push({id:'aq-lesson-'+hash(patTop.key),
+        source:'lesson',
+        subject:{kind:'lesson-pattern',id:patTop.key},
+        text:'تكرر درس في نتائجك: '+patTop.label
+          +' — ما الذي ستغيّره هذه المرة؟',
+        why:'أسألك هذا لأن '+patTop.note,
+        effect:'يُحفظ تعديلك دليلاً منك ويرتبط بالدروس '
+          +'السابقة، فلا نكرر الطريقة نفسها بلا تغيير.',
+        domain:patTop.domain||'thinking',
+        entityIds:patTop.entityId?[patTop.entityId]:[],
+        impact:0.95,uncertainty:0.7,relevance:0.95,burden:0.2,
+        options:[opt('adjust','سأغيّر هذا، أكتبه أسفل',
+            ['lesson-adjustment']),
+          opt('unknown','لا أعرف بعد ما أغيّر',['unknown'],
+            {relation:null})]});
     }catch(e){}
     /* 4) decision context gaps (given context, else general) */
     /* decision gaps only for an actual decision context the user
@@ -3464,6 +4017,9 @@
         }else closed='blind-spot-answered';
         setOpportunityStatus(state,subject.id,
           option&&option.id==='unknown'?'seen':'resolved');
+      }else if(candidate.source==='lesson'){
+        ev.tags=(ev.tags||[]).concat(['lesson-adjustment']);
+        closed='lesson-adjustment-recorded';
       }else if(candidate.source==='context-gap'){
         closed='context-gap-filled';
       }else if(candidate.source==='entity'){
@@ -3539,7 +4095,17 @@
     deferDecisionReview:deferDecisionReview,
     dueDecisionReviews:dueDecisionReviews,
     decisionFile:decisionFile,decisionSummary:decisionSummary,
-    decisionById:decisionById};
+    decisionById:decisionById,
+    OUTCOME_VERDICT_AR:OUTCOME_VERDICT_AR,
+    createExperiment:createExperiment,
+    syncOutcomeLedger:syncOutcomeLedger,
+    freezeExpectation:freezeExpectation,
+    recordOutcome:recordOutcome,
+    outcomeEntry:outcomeEntry,
+    outcomePatterns:outcomePatterns,
+    dueOutcomeReviews:dueOutcomeReviews,
+    learningSummary:learningSummary,
+    similarOutcomeWarning:similarOutcomeWarning};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.PLISCore=api;
 })(typeof window!=='undefined'?window:globalThis);
