@@ -3,7 +3,7 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v24'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v25'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
@@ -20,7 +20,7 @@
      HYPOTHESIS (needs verification), UNKNOWN (not available).
      Content type (goal/event/decision/...) stays separate. */
   var EPISTEMIC_AR={FACT:'حقيقة صرّحت بها',INFERENCE:'استنتاج من النظام',
-    HYPOTHESIS:'فرضية تحتاج إلى تحقق',UNKNOWN:'غير متوفرة بعد'};
+    HYPOTHESIS:'فكرة لم تثبت بعد',UNKNOWN:'غير متوفرة بعد'};
   function classifyEvidence(e){
     if(!e)return 'UNKNOWN';
     if(e.epistemic&&EPISTEMIC_AR[e.epistemic])return e.epistemic;
@@ -727,7 +727,7 @@
       experiment:experiment,alternatives:alternatives||[],unknowns:unknowns||[],
       stages:{
         evidence:'جُمعت '+evidence.length+' قطعة دليل من ذاكرتك، كلها بمصدر وتاريخ.',
-        logic:'فحص منطقي: لا تناقض مباشراً بين الأدلة المستخدمة؛ الربط فرضية قابلة للاختبار لا حقيقة.',
+        logic:'فحص منطقي: لا تناقض مباشراً بين الأدلة المستخدمة؛ الربط فكرة نجربها، ليست حقيقة.',
         uncertainty:'هذا استنتاج لا حقيقة: '+supportLabel(new Set(evidence.map(function(e){return e.body;})).size,0,'ACTIVE')+'، والتجربة الصغيرة هي الحكم.',
         graph:(function(){
           if(evidence.length>=2){
@@ -1182,7 +1182,7 @@
      never traversed as if valid. */
   var GRAPH_KIND_AR={evidence:'معلومة',goal:'هدف',event:'حدث',decision:'قرار',
     person:'شخص',resource:'مورد',skill:'مهارة',knowledge:'معرفة',
-    entity:'شيء وحّدته',hypothesis:'فرضية',inference:'استنتاج',
+    entity:'شيء جمعته',hypothesis:'فكرة لم تثبت',inference:'ما أظنه',
     experiment:'تجربة',domain:'مجال',topic:'موضوع',project:'مشروع'};
   function graphNodeKind(type){
     return ['goal','event','decision','person','resource','skill',
@@ -1535,8 +1535,8 @@
     ['resources','مواردك'],['goals','أهدافك'],
     ['commitments','التزاماتك وقراراتك'],['time','وقتك'],
     ['constraints','قيودك'],['people','الأشخاص'],
-    ['experiments','تجارب سابقة'],['hypotheses','فرضيات واستنتاجات'],
-    ['unknowns','مجهولات تنتظر جوابك']];
+    ['experiments','تجارب سابقة'],['hypotheses','أفكار أظنها ولم تثبت'],
+    ['unknowns','ما لا أعرفه بعد، ينتظر جوابك']];
   /* Facets a decision of this topic usually needs; a missing facet
      is an explicit gap turned into a question, not filled in. */
   var CONTEXT_FACETS={
@@ -1725,7 +1725,7 @@
         body:(x.status==='done'
           ?'نتيجتها: '+(x.actual||x.outcomeLabel||'مسجلة')
             +(x.lesson?' · الدرس: '+x.lesson:'')
-          :'جارية'+(x.hypothesis?' · فرضيتها: '+x.hypothesis:'')),
+          :'جارية'+(x.hypothesis?' · فكرتها: '+x.hypothesis:'')),
         source:'user',recordedAt:x.date||null,occurredAt:null,
         validUntil:null,domain:null,domainLabel:null,
         status:x.status||'running',supportLabel:x.outcomeLabel||null,
@@ -1749,8 +1749,8 @@
         occurredAt:null,validUntil:null,domain:null,domainLabel:null,
         status:h.inferenceStatus||'NEEDS_REVIEW',
         supportLabel:h.supportLabel||'يحتاج إلى تحقق',entities:[]},
-        3,evHit?'فرضية تعتمد على معلومة في سياقك'
-          :'فرضية عن كلمات من سؤالك');
+        3,evHit?'فكرة تعتمد على معلومة حول قرارك'
+          :'فكرة عن كلمات من سؤالك');
     });
     allInferences(state).forEach(function(inf){
       var refs=inferenceRefs(inf);
@@ -1779,7 +1779,7 @@
         entities:[]},3,
         inf.status==='CONTRADICTED'
           ?'استنتاج متعارض مع أدلته — يظهر مع تعارضه لا كحقيقة'
-          :(supHit?'استنتاج يعتمد على معلومة في سياقك'
+          :(supHit?'ظن يعتمد على معلومة حول قرارك'
             :'استنتاج عن كلمات من سؤالك'));
       /* opposing evidence of a contradicted inference joins the
          context explicitly, labelled as opposing */
@@ -1790,7 +1790,7 @@
             if(e&&!(e.validUntil
               &&new Date(e.validUntil).getTime()<now))
               addItem(evidenceItem(e),3,
-                'دليل يعارض استنتاجاً في سياقك');
+                'دليل يعارض فكرة حول قرارك');
           });
       }
     });
@@ -1830,7 +1830,7 @@
       opportunities:[],blindSpots:[],decisions:[],lessons:[],
       reasoning:null,sufficient:total>0,
       note:total?'جمعت ما يرتبط بقرارك فقط، كل عنصر بمصدره وسبب إدراجه.'
-        :'لا سياق كافياً عندي لهذا القرار بعد. أجب عن الفجوات أسفله وسأبني عليها، ولن أخترع شيئاً.'};
+        :'لا أعرف ما يكفي حول هذا القرار بعد. أجب عن الأسئلة أسفله وسأبني عليها، ولن أخترع شيئاً.'};
     /* v17 consumer: opportunities / blind spots tied to this
        decision's topic, evidence or words join its context */
     var obCtx=opportunitiesAndBlindSpots(state,new Date(now).toISOString());
@@ -1874,9 +1874,9 @@
     var ctx=buildContext(state,query,nowIso);
     return {kind:'plis-context-session',version:1,
       exportedAt:new Date().toISOString(),
-      instructions:'هذا سياق قرار واحد من ذاكرتي، جمعته أنا وأرسلته بنفسي. '
+      instructions:'هذا ما حول قرار واحد من ذاكرتي، جمعته أنا وأرسلته بنفسي. '
         +'حلّل القرار في ضوء هذه العناصر فقط، بمصادرها وتصنيفها '
-        +'(حقيقة/استنتاج/فرضية/مجهول)، وانتبه للمتعارض منها وللفجوات. '
+        +'(حقيقة قلتها/ما أظنه/فكرة لم تثبت/ما لا نعرفه)، وانتبه للمتعارض منها وللفجوات. '
         +'لا تخترع حقائق عني. أعد JSON فقط بالشكل: '
         +'{"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"",'
         +'"alternatives":[],"unknowns":[]}],"questions":[{"text":"","domain":"goals",'
@@ -1976,7 +1976,7 @@
         push('change','exp:'+x.id+':'+dayOf(x.extendedAt||x.date),
           'تجربة تنتظر نتيجتها: '+String(x.title||'').slice(0,60),
           'القاعدة: مرّ أسبوع أو أكثر على تجربة جارية ولم تسجل نتيجتها بعد، '
-          +'فلا نعرف هل نجحت فرضيتها أم لا.',
+          +'فلا نعرف هل نجحت فكرتها أم لا.',
           [],{experimentId:x.id,prio:2,supportLabel:'يحتاج إلى تحقق'});
     });
     /* 2) conflicting information: contradicted inferences with
@@ -2393,7 +2393,7 @@
       insufficient:insufficient,
       note:insufficient
         ?'غير كافٍ للحكم: أحتاج دليلين مختلفين على الأقل من كلامك، ولن أخترع تفسيراً.'
-        :'هذا استدلال لا حقيقة: ما أعرفه منفصل عما أستنتجه عما لا أعرفه، والتجربة الصغيرة هي الحكم.',
+        :'هذا ظن مني لا حقيقة: ما أعرفه منفصل عما أظنه عما لا أعرفه، والتجربة الصغيرة هي الحكم.',
       test:{title:'اختبار صغير يميّز بين التفسيرات',
         hypothesis:experimentText
           ||(alternatives.length>=2
@@ -2413,14 +2413,14 @@
           .filter(function(x){return x.text===subject.text;})[0];
       if(!h)return reasoningFromParts(state,
         {kind:kind,title:subject.text||'',epistemic:'HYPOTHESIS',
-         status:'NEEDS_REVIEW'},[],['ما الدليل الذي يؤيد هذه الفرضية أو يعارضها؟']);
+         status:'NEEDS_REVIEW'},[],['ما الدليل الذي يؤيد هذه الفكرة أو يعارضها؟']);
       reevaluateHypothesis(state,h,null);
       var refs=refsFromIds(state,h.evidence,'supports')
         .concat(refsFromIds(state,h.opposingEvidence,'opposes'));
       return reasoningFromParts(state,
         {kind:kind,id:h.id,title:h.text,epistemic:'HYPOTHESIS',
          status:h.inferenceStatus,history:h.history||[]},
-        refs,refs.length?[]:['ما الدليل الذي يؤيد هذه الفرضية أو يعارضها؟']);
+        refs,refs.length?[]:['ما الدليل الذي يؤيد هذه الفكرة أو يعارضها؟']);
     }
     if(kind==='inference'||kind==='discovery'){
       var inf=subject.object||allInferences(state).filter(function(x){
@@ -2452,11 +2452,11 @@
       if(!sig)return reasoningFromParts(state,
         {kind:kind,id:subject.id||null,title:subject.text||'',
          epistemic:'INFERENCE',status:'NEEDS_REVIEW'},[],
-        ['ما أدلة هذه الإشارة؟']);
+        ['ما دليل هذا التنبيه؟']);
       return reasoningFromParts(state,
         {kind:kind,id:sig.id,title:sig.title,idea:sig.reason,
          epistemic:'INFERENCE',status:sig.status},
-        sig.evidence||[],['ما الذي تغيّر منذ ظهرت هذه الإشارة؟']);
+        sig.evidence||[],['ما الذي تغيّر منذ ظهر هذا التنبيه؟']);
     }
     /* decision / free text: reason over the decision context */
     var ctx=buildContext(state,
@@ -2530,7 +2530,7 @@
   function dialogueExport(state){
     return {kind:'plis-dialogue-session',version:1,
       exportedAt:new Date().toISOString(),
-      instructions:'هذا حوار واستدلال من تطبيقي، أرسلته بنفسي. '
+      instructions:'هذا حوار من تطبيقي، أرسلته بنفسي. '
         +'افصل ما أعرفه عما تستنتجه عما لا تعرفه، وقارن التفسيرات '
         +'البديلة بأدلتها، ولا تخترع حقائق عني. أعد JSON فقط بالشكل: '
         +'{"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"",'
@@ -2559,9 +2559,9 @@
      expired items generate nothing, repetition is not evidence,
      chronology is not causation, and no probability is shown. */
   var OPPORTUNITY_TYPE_AR={opportunity:'فرصة من مواردك',
-    'silent-domain':'نقطة عمياء · مجال صامت',
-    'hypothesis-no-oppose':'نقطة عمياء · فرضية بلا معارض',
-    'stale-goal':'نقطة عمياء · هدف بلا خطوة'};
+    'silent-domain':'شيء قد لا تراه · مجال ساكت',
+    'hypothesis-no-oppose':'شيء قد لا تراه · فكرة بلا معارض',
+    'stale-goal':'شيء قد لا تراه · هدف بلا خطوة'};
   var OPPORTUNITY_STATUS_AR={new:'جديدة',seen:'شاهدتها',
     hidden:'أخفيتها',resolved:'حُلّت'};
   function opportunitiesAndBlindSpots(state,nowIso){
@@ -2735,19 +2735,19 @@
       return a.created-b.created;});
     hypItems.forEach(function(x){
       push('blind-spot','hypothesis-no-oppose','hyp:'+x.h.id,
-        'فرضية بلا دليل معارض واحد: '
+        'فكرة بلا دليل معارض واحد: '
           +String(x.h.text).slice(0,70),
-        'القاعدة: هذه الفرضية نشطة ولها أدلة مؤيدة مسجلة، '
+        'القاعدة: هذه الفكرة قائمة ولها أدلة مؤيدة مسجلة، '
           +'ولا دليل معارض واحد في ذاكرتك. غياب المعارض '
           +'لا يجعلها حقيقة؛ يعني فقط أننا لم نبحث عنه بعد.',
         'ينقصه: دليل واحد قد يعارضها، أو تجربة صغيرة تختبرها.',
-        'ابحث عن مرة واحدة لم تصح فيها هذه الفرضية، '
+        'ابحث عن مرة واحدة لم تصح فيها هذه الفكرة، '
           +'وسجلها كما حدثت.',
         x.sup.slice(0,4),
         {hypothesisId:x.h.id,
          domain:(x.sup[0]&&x.sup[0].domain)||null,prio:2,
          supportLabel:'يحتاج إلى تحقق',
-         question:'فرضية عندي بلا دليل معارض واحد: «'
+         question:'فكرة عندي بلا دليل معارض واحد: «'
            +String(x.h.text).slice(0,90)
            +'» — هل عندك ما يعارضها من حياتك؟'});
     });
@@ -2844,9 +2844,9 @@
         ?'بياناتك المسجلة قليلة بعد، فلا أخترع فرصاً ولا نقاطاً '
           +'عمياء. ما تراه هنا من كلامك المسجل فقط.'
         :(opps.length||blinds.length
-          ?'فرص من مواردك ونقاط عمياء في ذاكرتك، بقواعد معلنة '
+          ?'فرص من ما عندك وأشياء قد لا تراها، '
             +'وأدلة من كلامك، لا توقعات ولا وعود بنتيجة.'
-          :'لا فرص ولا نقاط عمياء ظاهرة الآن بقواعدي المعلنة.')};
+          :'لا فرص ولا أشياء خفية ظاهرة الآن.')};
   }
   function setOpportunityStatus(state,itemId,status){
     if(!OPPORTUNITY_STATUS_AR[status])return null;
@@ -3242,7 +3242,7 @@
         ?'بيانات قليلة — لا يكفي للحكم. ما تراه أدلة مسجلة '
           +'فقط، ولن أخترع الباقي.'
         :'هذا ملف أدلة لا حكم: كل خيار بأدلته المؤيدة '
-          +'والمعارضة ومجهولاته، والاختيار لك.'};
+          +'والمعارضة وما لا نعرفه عنه، والاختيار لك.'};
   }
   /* One-line-per-option verbal summary for context packages. */
   function decisionSummary(state,d,nowIso){
@@ -3738,12 +3738,12 @@
      is worth asking it says so instead of inventing a question.
      Answering closes the loop: classified evidence that updates
      the hypothesis / gap / signal / context it came from. */
-  var QUESTION_SOURCE_AR={'reasoning-gap':'فجوة في استدلال',
-    hypothesis:'فرضية تحتاج إلى تحقق',signal:'إشارة غير محلولة',
-    'context-gap':'فجوة في سياق قرار',entity:'شيء وحّدته بلا معلومات كافية',
+  var QUESTION_SOURCE_AR={'reasoning-gap':'شيء ناقص في فهمي',
+    hypothesis:'فكرة لم تثبت',signal:'تنبيه لم يُحسم',
+    'context-gap':'شيء ناقص حول قرار',entity:'شيء جمعته ومعلوماته قليلة',
     domain:'مجال ضعيف التغطية',imported:'سؤال من Muse',
     followup:'سؤال أعمق عن كلامك',bank:'سؤال مدروس من بنك الأسئلة',
-    'blind-spot':'نقطة عمياء في ذاكرتك',
+    'blind-spot':'شيء قد لا تراه',
     'decision-review':'مراجعة قرار سابق',
     lesson:'درس تكرر من نتائجك'};
   var QUESTION_DAILY_CAP=3;
@@ -3816,10 +3816,10 @@
       if(!h.text||h.inferenceStatus==='INVALIDATED')return;
       if(h.inferenceStatus==='ACTIVE'&&(h.supportCount||0)>=2)return;
       push({source:'hypothesis',subject:{kind:'hypothesis',id:id},
-        text:'فرضية عندي تحتاج حسمك: «'+String(h.text).slice(0,90)
+        text:'فكرة عندي تحتاج كلمتك: «'+String(h.text).slice(0,90)
           +'» — هل عندك ما يؤيدها أو يعارضها من حياتك؟',
-        why:'أسألك هذا لأن جوابك يختبر فرضية قائمة بدل أن تبقى تخميناً.',
-        effect:'تُحدَّث حالة الفرضية بدليل منك، مؤيداً كان أو معارضاً.',
+        why:'أسألك هذا لأن جوابك يختبر فكرة قائمة بدل أن تبقى تخميناً.',
+        effect:'تتغير حالة الفكرة بدليل منك، مؤيداً كان أو معارضاً.',
         impact:0.9,uncertainty:h.inferenceStatus==='CONTRADICTED'?1:0.85,
         relevance:0.85,burden:0.25,
         options:[opt('supports','عندي ما يؤيدها',['hypothesis-test'],
@@ -3849,10 +3849,10 @@
           &&sig.status!=='resolved';}).slice(0,4)
         .forEach(function(sig){
           push({source:'signal',subject:{kind:'signal',id:sig.id},
-            text:'إشارة لاحظتها: «'+String(sig.title).slice(0,90)
+            text:'تنبيه لاحظته: «'+String(sig.title).slice(0,90)
               +'» — هل ما زالت صحيحة اليوم؟',
-            why:'أسألك هذا لأن الإشارة بلا حسم تبقى ضجيجاً لا فهماً.',
-            effect:'تُحسم الإشارة: تبقى، تتغير، أو تُغلق كمحلولة.',
+            why:'أسألك هذا لأن التنبيه بلا حسم يبقى ضجيجاً لا فهماً.',
+            effect:'يُحسم التنبيه: يبقى، يتغير، أو ينتهي.',
             domain:sig.domain||null,entityIds:sig.entityId?[sig.entityId]:[],
             impact:0.8,uncertainty:0.8,relevance:0.8,burden:0.15,
             options:[opt('still','ما زالت صحيحة',['signal-check'],
@@ -3880,7 +3880,7 @@
           goalId:bsTop.goalId||null},
         text:bsTop.question||bsTop.title,
         domain:bsTop.domain||'thinking',
-        why:'أسألك هذا لأنها نقطة عمياء في ذاكرتك: '+bsTop.title
+        why:'أسألك هذا لأنه شيء قد لا تراه: '+bsTop.title
           +' — '+bsTop.missing,
         effect:'جوابك يسد هذه النقطة العمياء أو يحوّلها إلى '
           +'معلومة مسجلة، فلا تبقى تخميناً.',
@@ -3965,8 +3965,8 @@
         subject:{kind:'context-gap',id:gap.facet,facet:gap.facet,
           topic:ctx.query?ctx.query.topic:'general'},
         text:gap.question,
-        why:'أسألك هذا لأنه وجه ناقص في سياق قرارك، وبلا جوابه أخمّن.',
-        effect:'يدخل جوابك سياق القرار فوراً ويُغلق هذه الفجوة.',
+        why:'أسألك هذا لأنه شيء ناقص حول قرارك، وبلا جوابه أخمّن.',
+        effect:'يدخل جوابك حول القرار فوراً ويغلق هذا النقص.',
         impact:0.75,uncertainty:0.85,relevance:0.85,burden:0.2,
         options:[opt('known','أكتب جوابي أسفل',['context-gap',gap.facet])]});
     });
@@ -4011,7 +4011,7 @@
       push({id:'aq-bank-'+q.id,source:'bank',
         subject:{kind:'bank',id:q.id},
         text:q.text,domain:q.domain,domains:q.domains.slice(),
-        why:'أسألك هذا لأنه يقلل أكبر مجهول عندي الآن ويرتبط بأهدافك، بأقل عبء عليك.',
+        why:'أسألك هذا لأنه يقلل أكبر ما لا أعرفه الآن ويرتبط بأهدافك، بأقل عبء عليك.',
         effect:'يفتح جوابك روابط وأسئلة متابعة مدروسة في مجالاته.',
         impact:clamp(q.voi,0,1),uncertainty:r.scoring.uncertainty,
         relevance:clamp(q.goalRel,0,1),burden:clamp(q.burden,0,1),

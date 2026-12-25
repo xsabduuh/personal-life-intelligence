@@ -571,8 +571,8 @@ ok(restoredV12.evidence.length === sg.evidence.length
   && C.graphIntegrity(restoredV12).ok,
   'KG10 v12 backup imports with zero loss, graph engine works on it');
 // UI phase 4: interactive exploration inside existing sections
-ok(appSrc.includes('استكشف علاقاتك') && appSrc.includes('مسار بين شيئين')
-  && appSrc.includes('روابط مقترحة تنتظر كلمتك')
+ok(appSrc.includes('انظر إلى علاقاتك') && appSrc.includes('مسار بين شيئين')
+  && appSrc.includes('روابط أقترحها وتنتظر كلمتك')
   && appSrc.includes('data-link-yes') && appSrc.includes('data-link-no')
   && appSrc.includes('graphNeighbors') && appSrc.includes('graphPath'),
   'KG11 UI phase 4: interactive relation exploration in existing sections');
@@ -694,9 +694,9 @@ ok(restoredV13.evidence.length===ss.evidence.length
   && Array.isArray(C.detectSignals(restoredV13).signals),
   'SIG13 v13 backup imports with zero loss, signals work on it');
 // UI phase 5 deep analysis inside existing sections
-ok(appSrc.includes('تحليل عميق') && appSrc.includes('analysisHTML')
-  && appSrc.includes('data-sig-status') && appSrc.includes('الفرضيات')
-  && appSrc.includes('التناقضات') && appSrc.includes('قرارات وتجارب تنتظر تقييمك')
+ok(appSrc.includes('نظرة أعمق') && appSrc.includes('analysisHTML')
+  && appSrc.includes('data-sig-status') && appSrc.includes('أفكار أظنها ولم تثبت بعد')
+  && appSrc.includes('كلام متعارض') && appSrc.includes('تنتظر كلمتك')
   && appSrc.includes('detectSignals'),
   'SIG14 UI phase 5: deep analysis inside existing sections');
 
@@ -764,7 +764,7 @@ const discFile = C.reasoningFile(rs,{kind:'discovery',id:rInf.id});
 const ctxRea = C.buildContext(rs,{text:'قرار مالي عن الادخار',topic:'money'});
 ok(discFile.alternatives.some(a=>a.key==='single-constraint')
   && ctxRea.reasoning && Array.isArray(ctxRea.reasoning.alternatives)
-  && appSrc.includes('reasoningHTML') && appSrc.includes('ملف الاستدلال'),
+  && appSrc.includes('reasoningHTML') && appSrc.includes('كيف فكرت في هذا؟'),
   'REA8 discovery and context consumers use the reasoning engine');
 // v14 backup (no dialogue) imports losslessly
 const v14state = JSON.parse(JSON.stringify(rs));
@@ -775,7 +775,7 @@ ok(restoredV14.evidence.length===rs.evidence.length
   && C.reasoningFile(restoredV14,{kind:'hypothesis',id:'h-rea'}).known.length>=2,
   'REA9 v14 backup imports with zero loss, reasoning works on it');
 // UI phase 6 smart dialogue inside existing sections
-ok(appSrc.includes('حوار ذكي') && appSrc.includes('dialogueHTML')
+ok(appSrc.includes('نتكلم معاً') && appSrc.includes('dialogueHTML')
   && appSrc.includes('data-dlg-act') && appSrc.includes('dialogueTurn')
   && appSrc.includes('انسخ ملخص الحوار لـ Muse')
   && appSrc.includes('recordOutcome'),
@@ -1020,7 +1020,7 @@ const bsQ=C.adaptiveQuestions(bsS,QUESTIONS);
 const bsCand=bsQ.candidates.find(c=>c.source==='blind-spot');
 const bankCand=bsQ.candidates.find(c=>c.source==='bank');
 ok(ctxOpp.opportunities.length>=1 && ctxBs.blindSpots.length>=1
-  && bsCand && bsCand.why.includes('نقطة عمياء')
+  && bsCand && bsCand.why.includes('قد لا تراه')
   && (!bankCand || bsCand.voi.score>bankCand.voi.score),
   'OPP10 context attaches items, blind-spot question before bank');
 // answering the blind-spot question closes the loop
@@ -1033,11 +1033,11 @@ ok(bsOut && bsOut.closed==='blind-spot-answered'
   'OPP11 answering a blind spot closes it with classified evidence');
 // UI: parallel section inside analysis + one attention item
 const appSrcOpp=require('fs').readFileSync(__dirname+'/app.js','utf8');
-ok(appSrcOpp.includes('فرص ونقاط عمياء')
+ok(appSrcOpp.includes('فرص وأشياء قد لا تراها')
   && appSrcOpp.includes('opportunityCardHTML')
   && appSrcOpp.includes('data-opp-status')
-  && appSrcOpp.includes('نقطة عمياء تحتاج نظرك')
-  && appSrcOpp.includes('فرص ونقاط عمياء مرتبطة بقرارك'),
+  && appSrcOpp.includes('شيء قد لا تراه، انظر إليه')
+  && appSrcOpp.includes('فرص وأشياء قد لا تراها مرتبطة بقرارك'),
   'OPP12 UI: section in analysis, attention item, context items');
 
 
@@ -1218,7 +1218,7 @@ ok(appSrcDec.includes('احفظه كقرار بخياراتك')
   && appSrcDec.includes('أحتاج وقتاً آخر')
   && appSrcDec.includes('قراراتي')
   && appSrcDec.includes('افتح ملف القرار')
-  && appSrcDec.includes('قرار حان وقت مراجعته')
+  && appSrcDec.includes('قرار حان وقت النظر في نتيجته')
   && idxSrcDec.includes('>'+C.APP_VERSION+'<'),
   'DEC15 UI: save-as-decision, due review, past decisions, badge matches');
 
@@ -1392,7 +1392,7 @@ const appSrcLearn=require('fs')
   .readFileSync(__dirname+'/app.js','utf8');
 ok(appSrcLearn.includes('ما تعلمته من نتائجك')
   &&appSrcLearn.includes('lessonCardHTML')
-  &&appSrcLearn.includes('غير محسوم بعد')
+  &&appSrcLearn.includes('لم يتضح بعد')
   &&appSrcLearn.includes('يُحفظ كما هو قبل النتيجة')
   &&appSrcLearn.includes('آخر درس تعلمته من نتائجك'),
   'LEARN13 UI: lesson cards in analysis + workspace, unresolved, frozen expectation');
@@ -1509,11 +1509,11 @@ ok(bkG1.backupInfo.lastBackupAt===null
 // BACK10: UI lines live in existing ذاكرتي cards + attention item
 const appSrcBk=require('fs')
   .readFileSync(__dirname+'/app.js','utf8');
-ok(appSrcBk.includes('آخر جلسة: ')
-  &&appSrcBk.includes('لم تبدأ جلسة عميقة بعد')
+ok(appSrcBk.includes('آخر مرة تكلمت مع Muse: ')
+  &&appSrcBk.includes('لم تتكلم مع Muse من هنا بعد')
   &&appSrcBk.includes('أسئلة من Muse تنتظر جوابك: ')
-  &&appSrcBk.includes('لا نسخة احتياطية بعد')
-  &&appSrcBk.includes('آخر نسخة احتياطية: ')
+  &&appSrcBk.includes('لم تحفظ نسخة بعد')
+  &&appSrcBk.includes('آخر نسخة حفظتها: ')
   &&appSrcBk.includes('احفظ نسخة احتياطية')
   &&appSrcBk.includes("markBackup(state,'backup')")
   &&appSrcBk.includes("markBackup(state,'session')")
@@ -1663,7 +1663,7 @@ ok(revRestored.revalidationStates&&revRestored.evidence.length===revS.evidence.l
 const revPkg=C.exportPackage(revS,QUESTIONS);
 ok(Array.isArray(revPkg.staleFacts),'REV6 export carries stale facts to Muse');
 const appSrcRev=require('fs').readFileSync(__dirname+'/app.js','utf8');
-ok(appSrcRev.includes('حقائق قديمة — هل ما زالت صحيحة؟')
+ok(appSrcRev.includes('معلومات قديمة — هل ما زالت صحيحة؟')
   &&appSrcRev.includes('data-stale-confirm')
   &&appSrcRev.includes('ثبّتني على الشاشة الرئيسية')
   &&appSrcRev.includes('storage.persist'),
@@ -1672,55 +1672,56 @@ ok(C.staleFacts(C.normalizeState(C.emptyState()),revNow).length===0,
   'REV8 empty memory claims no stale facts');
 
 
-// v24 UI redesign (research-2): small first surface, everything one tap away
+// v25 UI redesign (his order): five clear sections, easy Arabic everywhere,
+// everything kept. Replaces the v24 surface tests he rejected.
 const appSrc24=require('fs').readFileSync(__dirname+'/app.js','utf8');
 const idxSrc24=require('fs').readFileSync(__dirname+'/index.html','utf8');
 const cssSrc24=require('fs').readFileSync(__dirname+'/styles.css','utf8');
-ok(appSrc24.includes('status-line')&&appSrc24.includes('معلومة محفوظة في هاتفك')
-  &&appSrc24.includes('خطوتك الآن'),
-  'UI24 now: one status line + one step card');
-ok(appSrc24.includes('سؤال اليوم')&&appSrc24.includes('لماذا تسأل؟')
-  &&appSrc24.includes('qod-skip')&&appSrc24.includes('أسبوعك بنظرة'),
-  'UI24 one question of the day with why/skip + week at a glance');
-ok(appSrc24.includes('يحتاج انتباهك')&&appSrc24.includes('أرني الباقي')
-  &&appSrc24.includes('attn.slice(0,3)'),
-  'UI24 attention capped at 3, rest folded one level');
-ok(appSrc24.includes('كل شيء آخر — أرقامك وآخر ما سجلته')
-  &&appSrc24.includes('آخر المستجدات')&&appSrc24.includes('stat-mem'),
-  'UI24 stats and recent folded, not deleted');
-ok(idxSrc24.includes('id="composer-plus"')&&idxSrc24.includes('نوعه؟ اختياري')
-  &&idxSrc24.includes('اكتب شيئاً حدث أو خطر ببالك')
-  &&idxSrc24.includes('id="composer-send"'),
-  'UI24 quick capture: write and send, type optional and folded');
-ok(!appSrc24.includes("comp.classList.toggle('hidden'")
-  &&appSrc24.includes('visualViewport'),
-  'UI24 capture fixed in every section, above keyboard');
-ok(['عندي قرار','حوار ذكي','قراراتي','تحليل عميق','فرص ونقاط عمياء',
-    'ما تعلمته من نتائجك','حقائق قديمة — هل ما زالت صحيحة؟',
-    'خريطة حياتي','جلسة عميقة مع Muse','نسخة احتياطية من بياناتي',
-    'تجاربي','اكتب بتاريخ آخر','سؤال من Muse','سؤال أعمق']
-    .every(t=>appSrc24.includes(t)),
-  'UI24 every v23 function still reachable by name');
-ok(appSrc24.includes('id="mem-search"')||appSrc24.includes("id=\\\"mem-search\\\"")
-  ||appSrc24.includes('mem-search-clear')&&appSrc24.includes('اكتبها الآن')
-  &&appSrc24.includes('هذا الأسبوع')&&appSrc24.includes('group-label'),
-  'UI24 memory: prominent instant search, clear, timeline groups, write-now');
-ok(appSrc24.includes('stepper')&&appSrc24.includes('عاين قبل الإدخال')
-  &&appSrc24.includes('deep-preview')&&appSrc24.includes('معاينة — لم يتغير شيء بعد')
-  &&appSrc24.includes('deep-confirm')&&appSrc24.includes('deep-cancel'),
-  'UI24 deep session: 3 visible steps + preview before import');
-ok(['data-sec="now"','data-sec="discoveries"','data-sec="memory"',
+ok(['data-sec="now"','data-sec="discoveries"','data-sec="decisions"',
+    'data-sec="memory"','data-sec="tools"',
+    'id="sec-decisions"','id="sec-tools"',
+    'يومي','اكتشافات','قراراتي','ذاكرتي','أدواتي',
     'apple-touch-icon.png','manifest.webmanifest','dir="rtl"','lang="ar"']
     .every(t=>idxSrc24.includes(t))
   &&idxSrc24.includes('>'+C.APP_VERSION+'<'),
-  'UI24 three sections, eye icons, RTL, version badge matches');
+  'UI25 five clear sections in dock, RTL, version badge matches');
+ok(appSrc24.includes('renderDecisions')&&appSrc24.includes('renderTools')
+  &&appSrc24.includes('قراراتي وتجاربي')&&appSrc24.includes('تنتظر كلمتك')
+  &&appSrc24.includes('تجاربي (')&&appSrc24.includes('ما تعلمته من نتائجك')
+  &&appSrc24.includes('عندي قرار جديد'),
+  'UI25 decisions+experiments+lessons have their own section');
+ok(appSrc24.includes('الكلام مع Muse')&&appSrc24.includes('نسخة احتياطية من بياناتي')
+  &&appSrc24.includes('امحُ كل شيء وابدأ من جديد')
+  &&appSrc24.includes('deep-preview')&&appSrc24.includes('انظر أولاً — لم يتغير شيء بعد')
+  &&appSrc24.includes('deep-confirm')&&appSrc24.includes('deep-cancel'),
+  'UI25 tools section: Muse talk with preview, backup, reset');
+ok(appSrc24.includes('status-line')&&appSrc24.includes('معلومة محفوظة في هاتفك')
+  &&appSrc24.includes('خطوتك الآن')&&appSrc24.includes('سؤال اليوم')
+  &&appSrc24.includes('أسبوعك باختصار')&&appSrc24.includes('ينتظر انتباهك'),
+  'UI25 my day: status, one step, one question, week, attention');
+ok(['عندي قرار','نتكلم معاً','نظرة أعمق','فرص وأشياء قد لا تراها',
+    'خريطة علاقاتي','اكتب شيئاً حدث في يوم آخر','سؤال من Muse',
+    'سؤال عن السبب','أفكار أظنها ولم تثبت بعد','كلام متعارض',
+    'تنبيهات من كلامك','كيف فكرت في هذا؟','ما لا نعرفه بعد']
+    .every(t=>appSrc24.includes(t)),
+  'UI25 every function still reachable under easy names');
+ok(!/تحليل عميق|جلسة عميقة|ملف الاستدلال|نقاط عمياء|حوار ذكي/.test(appSrc24)
+  &&!appSrc24.includes('الفرضيات')&&!appSrc24.includes('الإشارات'),
+  'UI25 hard words gone from the visible interface');
+ok(idxSrc24.includes('id="composer-plus"')&&idxSrc24.includes('نوعه؟ اختياري')
+  &&idxSrc24.includes('اكتب ما حدث أو ما خطر ببالك')
+  &&idxSrc24.includes('id="composer-send"')
+  &&appSrc24.includes('تم الحفظ في ذاكرتك')&&appSrc24.includes('visualViewport'),
+  'UI25 quick capture in every section, confirms the save');
+ok(appSrc24.includes('mem-search-clear')&&appSrc24.includes('اكتبها الآن')
+  &&appSrc24.includes('هذا الأسبوع')&&appSrc24.includes('group-label')
+  &&appSrc24.includes('خريطة علاقاتي'),
+  'UI25 memory: search, timeline groups, relations map visible');
 ok(cssSrc24.includes('prefers-reduced-motion')
   &&cssSrc24.includes('env(safe-area-inset-bottom)')
   &&cssSrc24.includes('100dvh')&&cssSrc24.includes('min-height:44px')
-  &&cssSrc24.includes('.fold>summary'),
-  'UI24 css: 44px targets, safe areas, dvh, reduced motion, folds');
-ok(appSrc24.includes('تم الحفظ في ذاكرتك'),
-  'UI24 capture confirms the save');
+  &&cssSrc24.includes('#dock button'),
+  'UI25 css: 44px targets, safe areas, dvh, reduced motion');
 
 // Backup round-trip (plain JSON state)
 const restored = JSON.parse(JSON.stringify({ kind: 'plis-backup', state: s3 }));
