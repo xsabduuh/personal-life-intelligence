@@ -3,11 +3,11 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v22'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v23'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null}};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null},revalidationStates:{}};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
@@ -278,6 +278,7 @@
     state.evidence.forEach(function(e){e.entityIds=e.entityIds||[];});
     state.outcomes=Array.isArray(state.outcomes)?state.outcomes:[];
     state.backupInfo=normalizeBackupInfo(state.backupInfo);
+    state.revalidationStates=state.revalidationStates||{};
     syncEntities(state);
     syncOutcomeLedger(state);
     return state;
@@ -835,7 +836,7 @@
       nodes:state.nodes,links:state.links,hypotheses:state.hypotheses,
       experiments:state.experiments,decisions:state.decisions||[],
       outcomes:state.outcomes||[],learning:learningSummary(state),
-      weekly:weeklySummary(state),
+      weekly:weeklySummary(state),staleFacts:staleFacts(state),
       inferences:state.inferences||[],entities:state.entities||[],
       unknowns:DOMAINS.filter(function(d){return cov[d].uncertainty>0.6;}).map(function(d){return {domain:d,uncertainty:cov[d].uncertainty};}),
       nextQuestions:rankedQuestions(state,questions,5).map(function(r){return {id:r.question.id,text:r.question.text,scoring:r.scoring};})};
@@ -4208,6 +4209,76 @@
   }
 
 
+  /* ---- v23: memory that stays true over time ----
+     Research step (2026-12-25, see research-roadmap.md): facts
+     carry a validity window and are superseded, never deleted
+     (Graphiti, Apache-2.0 — idea reimplemented, no code copied),
+     and review is spaced like FSRS (MIT — idea only): an old
+     fact is resurfaced once, his word confirms / changes /
+     postpones it. Nothing is auto-expired and nothing is
+     presented as still true just because it was once said. */
+  var REVALIDATE_AFTER_DAYS=45;
+  function factLastConfirmedAt(e){
+    var times=[e.confirmedAt,e.updatedAt,e.recordedAt,e.date]
+      .filter(Boolean).map(function(t){return new Date(t).getTime();})
+      .filter(function(t){return !isNaN(t);});
+    return times.length?new Date(Math.max.apply(null,times)).toISOString():null;
+  }
+  function staleFacts(state,nowIso,limit){
+    var now=nowIso?new Date(nowIso).getTime():Date.now();
+    var snoozed=state.revalidationStates||{};
+    var out=[];
+    (state.evidence||[]).forEach(function(e){
+      if(e.status==='deleted')return;
+      if(classifyEvidence(e)!=='FACT')return;
+      if(['personal','goal','knowledge'].indexOf(e.type)<0)return;
+      if(e.tags&&(e.tags.indexOf('imported-question')>=0
+        ||e.tags.indexOf('lesson')>=0
+        ||e.tags.indexOf('outcome')>=0))return;
+      if(e.validUntil&&new Date(e.validUntil).getTime()<now)return;
+      var last=factLastConfirmedAt(e);if(!last)return;
+      var ageDays=Math.floor((now-new Date(last).getTime())/86400000);
+      if(ageDays<REVALIDATE_AFTER_DAYS)return;
+      var sn=snoozed[e.id];
+      if(sn&&sn.snoozedUntil&&new Date(sn.snoozedUntil).getTime()>now)return;
+      out.push({evidenceId:e.id,title:e.title||'',body:e.body,
+        type:e.type,domain:e.domain||null,recordedAt:e.recordedAt||e.date,
+        lastConfirmedAt:last,ageDays:ageDays,
+        reason:'قلت هذا قبل '+ageDays+' يوماً ولم تؤكده منذ ذلك الحين. '
+          +'هل ما زال صحيحاً؟'});
+    });
+    out.sort(function(a,b){return b.ageDays-a.ageDays;});
+    return out.slice(0,limit||3);
+  }
+  function confirmFact(state,evidenceId,nowIso){
+    var e=evidenceById(state,evidenceId);
+    if(!e||e.status==='deleted')return null;
+    var now=nowIso||new Date().toISOString();
+    e.confirmedAt=now;
+    e.history=(e.history||[]).concat([{body:e.body,
+      date:e.recordedAt||e.date,editedAt:now,kind:'confirmed'}]);
+    if(state.revalidationStates)delete state.revalidationStates[evidenceId];
+    return e;
+  }
+  function supersedeFact(state,evidenceId,newBody,nowIso){
+    /* Real change in his life: previous value stays in history
+       with its dates (updateEvidence 'change'), the new value is
+       confirmed as of now. Nothing is erased. */
+    var e=updateEvidence(state,evidenceId,newBody,{kind:'change'});
+    if(!e)return null;
+    e.confirmedAt=nowIso||new Date().toISOString();
+    if(state.revalidationStates)delete state.revalidationStates[evidenceId];
+    return e;
+  }
+  function snoozeRevalidation(state,evidenceId,days,nowIso){
+    state.revalidationStates=state.revalidationStates||{};
+    var now=nowIso?new Date(nowIso).getTime():Date.now();
+    state.revalidationStates[evidenceId]={
+      snoozedUntil:new Date(now+(days||30)*86400000).toISOString()};
+    return state.revalidationStates[evidenceId];
+  }
+
+
   var api={APP_VERSION:APP_VERSION,DOMAINS:DOMAINS,DOMAIN_AR:DOMAIN_AR,emptyState:emptyState,coverage:coverage,
     parseImportText:parseImportText,experimentDays:experimentDays,experimentDue:experimentDue,
     scoreQuestion:scoreQuestion,selectNextQuestion:selectNextQuestion,rankedQuestions:rankedQuestions,
@@ -4275,7 +4346,9 @@
     outcomePatterns:outcomePatterns,
     dueOutcomeReviews:dueOutcomeReviews,
     learningSummary:learningSummary,
-    similarOutcomeWarning:similarOutcomeWarning};
+    similarOutcomeWarning:similarOutcomeWarning,
+    staleFacts:staleFacts,confirmFact:confirmFact,
+    supersedeFact:supersedeFact,snoozeRevalidation:snoozeRevalidation};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.PLISCore=api;
 })(typeof window!=='undefined'?window:globalThis);

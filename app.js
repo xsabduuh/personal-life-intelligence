@@ -959,6 +959,54 @@ function bindAdaptive(root){
       toast('حسناً، لن أسألك عن هذا مجدداً.');render();});});
 }
 
+function isStandalone(){
+  try{return window.matchMedia('(display-mode: standalone)').matches
+    ||window.navigator.standalone===true;}catch(e){return false;}}
+function standaloneBannerHTML(savedCount){
+  if(!savedCount||isStandalone())return '';
+  return '<div class="card"><div class="step-label">حماية ذاكرتك</div>'
+    +'<p>أنت تفتحني من Safari. ثبّتني على الشاشة الرئيسية: '
+    +'زر المشاركة ثم «إضافة إلى الشاشة الرئيسية» — '
+    +'Safari قد يحذف بيانات المواقع غير المستعملة، '
+    +'وذاكرتك هنا على هاتفك فقط.</p></div>';
+}
+function staleHTML(){
+  var stale=[];try{stale=C.staleFacts(state);}catch(e){}
+  var h='<div class="sec-label">حقائق قديمة — هل ما زالت صحيحة؟</div>';
+  if(!stale.length)
+    return h+'<div class="card"><div class="empty">'
+      +'لا حقائق قديمة تنتظر تأكيدك الآن.<br>'
+      +'ما قلته منذ زمن سأعيد سؤالك عنه هنا، حتى لا أبني على ماضٍ تغيّر.</div></div>';
+  stale.forEach(function(s){
+    h+='<div class="disc-card"><div class="disc-type warn">'
+      +'أعد التحقق · قبل '+s.ageDays+' يوماً</div>'
+      +'<div class="disc-title">«'+esc(s.body)+'»</div>'
+      +'<p class="disc-desc">'+esc(s.reason)+'</p>'
+      +'<button class="btn" data-stale-confirm="'+esc(s.evidenceId)+'">ما زال صحيحاً</button>'
+      +'<details><summary>تغيّر — أكتب الجديد</summary>'
+      +'<textarea id="stale-new-'+esc(s.evidenceId)+'" placeholder="ما الصحيح الآن؟"></textarea>'
+      +'<button class="btn" data-stale-change="'+esc(s.evidenceId)+'">احفظ الجديد</button></details>'
+      +'<button class="btn ghost" data-stale-snooze="'+esc(s.evidenceId)+'">اسألني بعد شهر</button>'
+      +'</div>';});
+  return h;
+}
+function bindStale(root){
+  root.querySelectorAll('[data-stale-confirm]').forEach(function(b){
+    b.addEventListener('click',function(){
+      C.confirmFact(state,b.dataset.staleConfirm);save();
+      toast('أكدته. سأبني عليه بثقة.');render();});});
+  root.querySelectorAll('[data-stale-change]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var ta=document.getElementById('stale-new-'+b.dataset.staleChange);
+      var txt=ta?ta.value.trim():'';
+      if(!txt){toast('اكتب الجديد أولاً');return;}
+      C.supersedeFact(state,b.dataset.staleChange,txt);save();
+      toast('حفظت الجديد، والقديم باقٍ في تاريخه.');render();});});
+  root.querySelectorAll('[data-stale-snooze]').forEach(function(b){
+    b.addEventListener('click',function(){
+      C.snoozeRevalidation(state,b.dataset.staleSnooze,30);save();
+      toast('حسناً، بعد شهر.');render();});});
+}
 function renderNow(){
   var el=$('#sec-now');
   var answered=Object.keys(state.answers).length;
@@ -976,7 +1024,7 @@ function renderNow(){
   var openQuestions=aq.candidates.length;
   var dueDec=C.dueDecisionReviews(state)[0]||null;
   var h=screenHead('Personal Life Intelligence System','نظرة على حياتك',
-    'ما يستحق انتباهك الآن',true);
+    'ما يستحق انتباهك الآن',true)+standaloneBannerHTML(savedCount);
 
   if(homeMode==='dialogue'){
     el.innerHTML=h+dialogueHTML();
@@ -1108,6 +1156,11 @@ function renderNow(){
       attn.push({dot:'green',t:'آخر درس تعلمته من نتائجك',
         b:learnNow.lessons[0].threeLines.lesson,act:'lesson'});
   }catch(e){}
+  try{var staleNow=C.staleFacts(state,undefined,1);
+    if(staleNow.length)attn.push({dot:'warn',
+      t:'حقيقة قديمة — هل ما زالت صحيحة؟',
+      b:'«'+staleNow[0].body+'» · قبل '+staleNow[0].ageDays+' يوماً',
+      act:'stale'});}catch(e){}
   locals.filter(function(d){return d.kind==='contradiction'||d.kind==='value-conflict';})
     .forEach(function(d){attn.push({dot:'warn',t:'معلومات متعارضة تحتاج حسماً',b:d.title,act:'disc'});});
   /* backup reminder: lowest priority, last, only if the capped
@@ -1179,7 +1232,7 @@ function renderNow(){
       else if(a==='impq'){impqDismissed=false;homeMode='impq';render();window.scrollTo(0,0);}
       else if(a==='fu'){followupDismissed=false;homeMode='followup';render();window.scrollTo(0,0);}
       else if(a==='decision-review'&&dueDec){openDecision(dueDec.id);}
-      else if(a==='signal'||a==='opportunity'||a==='lesson'){discFilter='analysis';show('discoveries');}
+      else if(a==='signal'||a==='opportunity'||a==='lesson'||a==='stale'){discFilter='analysis';show('discoveries');}
       else if(a==='merge'){show('memory');
         var mp=document.getElementById('merge-proposals');
         if(mp)mp.scrollIntoView({behavior:'smooth'});}
@@ -1503,6 +1556,7 @@ function analysisHTML(){
     +'<p class="muted">'+esc(res.note)
     +' كل إشارة تسمي قاعدتها وأدلتها، وتستطيع إخفاءها أو حلّها '
     +'فلا تتكرر عليك.</p></div>';
+  h+=staleHTML();
   h+='<div class="sec-label">الإشارات</div>';
   if(!res.signals.length)
     h+='<div class="card"><div class="empty">لا إشارات تستحق انتباهك الآن.'
@@ -1744,7 +1798,7 @@ function renderDiscoveries(){
     +'<label>كم تدوم؟</label><input type="text" id="exp-duration" placeholder="أسبوع مثلاً">'
     +'<button class="btn" id="exp-add">ابدأ التجربة</button></details></div>';
   el.innerHTML=h;
-  bindDiscoveryActions(el,locals);bindSignalActions(el);bindDecisionActions(el);
+  bindDiscoveryActions(el,locals);bindSignalActions(el);bindDecisionActions(el);bindStale(el);
   el.querySelectorAll('[data-dfilter]').forEach(function(b){
     b.addEventListener('click',function(){discFilter=b.dataset.dfilter;render();});});
   el.querySelectorAll('[data-disc-detail]').forEach(function(b){
@@ -2324,7 +2378,7 @@ document.querySelectorAll('.ctype').forEach(function(b){
 })();
 
 /* ---------- boot ---------- */
-load().then(function(){render();});
+load().then(function(){render();try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}});
 if('serviceWorker' in navigator){
   window.addEventListener('load',function(){
     navigator.serviceWorker.register('sw.js').catch(function(){});});

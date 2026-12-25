@@ -1626,6 +1626,51 @@ ok(appSrcImp.includes('قرارات مفتوحة تختار فيها أنت')
   &&appSrcImp.includes('v.counts.decisions'),
   'IMP8 UI import message covers decisions');
 
+
+// v23 revalidation: old facts resurfaced, his word decides
+const revS=C.normalizeState(C.emptyState());
+const revNow='2026-12-25T00:00:00.000Z';
+const revOld=C.addEvidence(revS,{body:'أعمل في مقهى الحي',type:'personal'});
+revOld.recordedAt='2026-10-01T00:00:00.000Z';revOld.date=revOld.recordedAt;
+const revFresh=C.addEvidence(revS,{body:'هدفي تعلم الإنجليزية',type:'goal'});
+revFresh.recordedAt='2026-12-20T00:00:00.000Z';revFresh.date=revFresh.recordedAt;
+const revInf=C.addEvidence(revS,{body:'استنتاج قديم',type:'personal',source:'imported'});
+revInf.recordedAt='2026-09-01T00:00:00.000Z';revInf.date=revInf.recordedAt;
+let revStale=C.staleFacts(revS,revNow);
+ok(revStale.length===1&&revStale[0].evidenceId===revOld.id&&revStale[0].ageDays>=45,
+  'REV1 old fact resurfaced, fresh and inference excluded');
+C.confirmFact(revS,revOld.id,revNow);
+ok(C.staleFacts(revS,revNow).length===0
+  &&revOld.history.some(h=>h.kind==='confirmed'),
+  'REV2 confirm refreshes and records history');
+const revOld2=C.addEvidence(revS,{body:'أسكن مع جدتي',type:'personal'});
+revOld2.recordedAt='2026-09-15T00:00:00.000Z';revOld2.date=revOld2.recordedAt;
+C.supersedeFact(revS,revOld2.id,'انتقلت إلى غرفة وحدي',revNow);
+ok(revOld2.body==='انتقلت إلى غرفة وحدي'
+  &&revOld2.history.some(h=>h.body==='أسكن مع جدتي'&&h.kind==='change')
+  &&C.staleFacts(revS,revNow).length===0,
+  'REV3 supersede keeps previous value with change kind');
+const revOld3=C.addEvidence(revS,{body:'أدخن علبة في اليوم',type:'personal'});
+revOld3.recordedAt='2026-09-15T00:00:00.000Z';revOld3.date=revOld3.recordedAt;
+C.snoozeRevalidation(revS,revOld3.id,30,revNow);
+ok(C.staleFacts(revS,revNow).length===0
+  &&C.staleFacts(revS,'2027-02-01T00:00:00.000Z').length===1,
+  'REV4 snooze postpones then resurfaces');
+const revOldState=JSON.parse(JSON.stringify(revS));delete revOldState.revalidationStates;
+const revRestored=C.normalizeState(revOldState);
+ok(revRestored.revalidationStates&&revRestored.evidence.length===revS.evidence.length,
+  'REV5 v22 state without field imports without loss');
+const revPkg=C.exportPackage(revS,QUESTIONS);
+ok(Array.isArray(revPkg.staleFacts),'REV6 export carries stale facts to Muse');
+const appSrcRev=require('fs').readFileSync(__dirname+'/app.js','utf8');
+ok(appSrcRev.includes('حقائق قديمة — هل ما زالت صحيحة؟')
+  &&appSrcRev.includes('data-stale-confirm')
+  &&appSrcRev.includes('ثبّتني على الشاشة الرئيسية')
+  &&appSrcRev.includes('storage.persist'),
+  'REV7 UI revalidation card and standalone protection present');
+ok(C.staleFacts(C.normalizeState(C.emptyState()),revNow).length===0,
+  'REV8 empty memory claims no stale facts');
+
 // Backup round-trip (plain JSON state)
 const restored = JSON.parse(JSON.stringify({ kind: 'plis-backup', state: s3 }));
 ok(restored.state.evidence.length === s3.evidence.length && restored.state.nodes.length === s3.nodes.length,
