@@ -3,11 +3,11 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v16'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v18'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{}};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[]};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
@@ -256,6 +256,18 @@
     state.dialogue=Array.isArray(state.dialogue)?state.dialogue:[];
     state.questionStates=state.questionStates||{};
     state.questionSession=state.questionSession||{};
+    state.opportunityStates=state.opportunityStates||{};
+    state.decisions=Array.isArray(state.decisions)?state.decisions:[];
+    state.decisions.forEach(function(d){
+      d.options=Array.isArray(d.options)?d.options:[];
+      d.criteria=Array.isArray(d.criteria)?d.criteria:[];
+      d.status=d.status||'open';
+      d.createdAt=d.createdAt||null;
+      d.chosenOptionId=d.chosenOptionId||null;
+      d.decidedAt=d.decidedAt||null;
+      d.reason=d.reason||'';
+      d.reviewAt=d.reviewAt||null;
+      d.outcome=d.outcome||null;});
     state.entities=state.entities||[];
     state.entityMergeRejections=state.entityMergeRejections||{};
     state.entities.forEach(function(ent){
@@ -308,6 +320,8 @@
   });
   function canonicalToken(tok){
     if(SYNONYM_MAP[tok])return SYNONYM_MAP[tok];
+    /* clitic + article: والتصوير / بالتصوير mean التصوير */
+    if(/^[وبف]ال/.test(tok)&&tok.length>5)tok=tok.slice(1);
     if(tok.indexOf('ال')===0&&tok.length>4){
       var bare=tok.slice(2);
       if(SYNONYM_MAP[bare])return SYNONYM_MAP[bare];
@@ -816,7 +830,8 @@
       coverage:cov,values:state.values,
       evidence:state.evidence.filter(function(e){return e.status!=='deleted';}),
       nodes:state.nodes,links:state.links,hypotheses:state.hypotheses,
-      experiments:state.experiments,inferences:state.inferences||[],entities:state.entities||[],
+      experiments:state.experiments,decisions:state.decisions||[],
+      inferences:state.inferences||[],entities:state.entities||[],
       unknowns:DOMAINS.filter(function(d){return cov[d].uncertainty>0.6;}).map(function(d){return {domain:d,uncertainty:cov[d].uncertainty};}),
       nextQuestions:rankedQuestions(state,questions,5).map(function(r){return {id:r.question.id,text:r.question.text,scoring:r.scoring};})};
   }
@@ -1641,9 +1656,30 @@
           &&(spec.domains.indexOf(sig.domain)>=0
             ||sig.evidence.some(function(r){return relevantEv[r.evidenceId];}));})
         .slice(0,3),
+      opportunities:[],blindSpots:[],decisions:[],
       reasoning:null,sufficient:total>0,
       note:total?'جمعت ما يرتبط بقرارك فقط، كل عنصر بمصدره وسبب إدراجه.'
         :'لا سياق كافياً عندي لهذا القرار بعد. أجب عن الفجوات أسفله وسأبني عليها، ولن أخترع شيئاً.'};
+    /* v17 consumer: opportunities / blind spots tied to this
+       decision's topic, evidence or words join its context */
+    var obCtx=opportunitiesAndBlindSpots(state,new Date(now).toISOString());
+    function obRelevant(item){
+      return (item.domain&&spec.domains.indexOf(item.domain)>=0)
+        ||item.evidence.some(function(r){return relevantEv[r.evidenceId];})
+        ||keywordsOf(item.title).some(function(k){
+          return qkw.indexOf(k)>=0;});}
+    ctxOut.opportunities=obCtx.opportunities.filter(obRelevant).slice(0,2);
+    ctxOut.blindSpots=obCtx.blindSpots.filter(obRelevant).slice(0,2);
+    /* v18 consumer: a saved decision whose own words match this
+       query joins its context as a verbal summary (full file in
+       «عندي قرار»); matching is declared keyword overlap only */
+    ctxOut.decisions=(state.decisions||[]).filter(function(d){
+      if(d.status==='reviewed')return false;
+      var dkw=keywordsOf(d.title+' '+(d.options||[]).map(function(o){
+        return o.text;}).join(' '));
+      return qkw.some(function(k){return dkw.indexOf(k)>=0;});
+    }).slice(0,2).map(function(d){
+      return decisionSummary(state,d,new Date(now).toISOString());});
     ctxOut.reasoning=reasoningFromContext(state,ctxOut);
     delete ctxOut.reasoning.context;
     return ctxOut;
@@ -1982,7 +2018,8 @@
     if(!sup.length&&!opp.length)h.inferenceStatus='NEEDS_REVIEW';
     else if(opp.length&&!sup.length)h.inferenceStatus='INVALIDATED';
     else if(opp.length)h.inferenceStatus='CONTRADICTED';
-    else if(reason==='evidence-changed'||reason==='experiment-partial')
+    else if(reason==='evidence-changed'||reason==='experiment-partial'
+      ||reason==='decision-partial')
       h.inferenceStatus='NEEDS_REVIEW';
     else h.inferenceStatus='ACTIVE';
     h.epistemic='HYPOTHESIS'; /* tested, never promoted to fact */
@@ -2290,6 +2327,704 @@
   }
 
 
+
+  /* ---- Opportunity & Blind Spot v17: what is unlinked, unseen ----
+     Declared rules only, from his own recorded memory. An
+     opportunity is a recorded resource / skill / supporting
+     person that no recorded relation ties to a recorded goal in
+     its domain (or sharing his own words): «عندك X وهدفك Y،
+     لم يُربطا بعد» with both pieces of evidence, never a promise
+     of an outcome. A blind spot is a silent domain a goal or
+     decision depends on, an active hypothesis / inference with
+     supporting evidence and not one opposing piece, or a goal
+     with no experiment or recorded step for a month. Every item
+     names its rule, its evidence with source / date / class, and
+     what is missing. Seen / hidden / resolved is kept in
+     opportunityStates (additive state, like signalStates), the
+     main display is capped at 3 + 3, deleted / invalidated /
+     expired items generate nothing, repetition is not evidence,
+     chronology is not causation, and no probability is shown. */
+  var OPPORTUNITY_TYPE_AR={opportunity:'فرصة من مواردك',
+    'silent-domain':'نقطة عمياء · مجال صامت',
+    'hypothesis-no-oppose':'نقطة عمياء · فرضية بلا معارض',
+    'stale-goal':'نقطة عمياء · هدف بلا خطوة'};
+  var OPPORTUNITY_STATUS_AR={new:'جديدة',seen:'شاهدتها',
+    hidden:'أخفيتها',resolved:'حُلّت'};
+  function opportunitiesAndBlindSpots(state,nowIso){
+    var now=nowIso?new Date(nowIso).getTime():Date.now();
+    var states=state.opportunityStates||{};
+    var DAY=86400000;
+    function at(e){
+      var t=new Date((e&&(e.recordedAt||e.date))||0).getTime();
+      return t||0;}
+    function liveOk(e){
+      return e&&e.status!=='deleted'
+        &&!(e.tags&&e.tags.indexOf('imported-question')>=0
+          &&e.status!=='answered')
+        &&!(e.validUntil&&new Date(e.validUntil).getTime()<now);}
+    var live=(state.evidence||[]).filter(liveOk);
+    function distinct(list){
+      var seen={},out=[];
+      list.forEach(function(e){
+        var k=normalizeText(e.body||'');
+        if(k&&seen[k])return; /* repetition is not new evidence */
+        if(k)seen[k]=1;out.push(e);});
+      return out;}
+    var out=[],seenId={};
+    function push(kind,type,key,title,reason,missing,nextStep,refs,extra){
+      var id=(kind==='opportunity'?'opp-':'bs-')+hash(type+'|'+key);
+      if(seenId[id])return null;seenId[id]=1;
+      var st=states[id]||{};
+      var item={id:id,kind:kind,type:type,
+        typeLabel:OPPORTUNITY_TYPE_AR[type],
+        title:title,reason:reason,missing:missing,nextStep:nextStep,
+        evidence:distinctRefs(refs||[]),
+        status:st.status||'new',statusLabel:null,
+        domain:(extra&&extra.domain)||null,
+        goalId:(extra&&extra.goalId)||null,
+        hypothesisId:(extra&&extra.hypothesisId)||null,
+        inferenceId:(extra&&extra.inferenceId)||null,
+        entityId:(extra&&extra.entityId)||null,
+        question:(extra&&extra.question)||null,
+        supportLabel:(extra&&extra.supportLabel)||'يحتاج إلى تحقق',
+        latestAt:(refs||[]).map(function(r){
+          return r.recordedAt||'';}).sort().slice(-1)[0]||null,
+        _prio:(extra&&extra.prio)||5};
+      item.statusLabel=OPPORTUNITY_STATUS_AR[item.status]||item.status;
+      out.push(item);return item;
+    }
+    var goals=distinct(live.filter(function(e){
+      return e.type==='goal'||(e.tags||[]).indexOf('goal')>=0;}));
+    /* --- opportunities: recorded resource x recorded goal --- */
+    function resourceKind(e){
+      var t=e.tags||[];
+      if(t.indexOf('resource-unused')>=0)
+        return 'مورد قلت إنه غير مستغل';
+      if(t.indexOf('skill')>=0||e.type==='skill')
+        return 'مهارة مسجلة عندك';
+      if(t.indexOf('person')>=0&&t.indexOf('support')>=0)
+        return 'شخص داعم مسجل عندك';
+      if(e.type==='resource')return 'مورد مسجل عندك';
+      return null;}
+    var goalIds={};goals.forEach(function(g){goalIds[g.id]=1;});
+    var resources=distinct(live.filter(function(e){
+      return !!resourceKind(e)&&!goalIds[e.id];}))
+      .sort(function(a,b){return at(b)-at(a);});
+    function alreadyLinked(r,g){
+      if((r.entityIds||[]).some(function(id){
+        return (g.entityIds||[]).indexOf(id)>=0;}))return true;
+      var rNodes={},gNodes={};
+      (state.nodes||[]).forEach(function(n){
+        if(n.evidenceId===r.id)rNodes[n.id]=1;
+        if(n.evidenceId===g.id)gNodes[n.id]=1;});
+      if((state.links||[]).some(function(l){
+        return l.status!=='invalidated'
+          &&((rNodes[l.from]&&gNodes[l.to])
+            ||(gNodes[l.from]&&rNodes[l.to]));}))return true;
+      return (state.experiments||[]).some(function(x){
+        if(!x.discoveryId)return false;
+        var inf=allInferences(state).filter(function(i){
+          return i.id===x.discoveryId;})[0];
+        if(!inf)return false;
+        var ids=inferenceRefs(inf).map(function(rr){
+          return rr.evidenceId;});
+        return ids.indexOf(r.id)>=0&&ids.indexOf(g.id)>=0;});
+    }
+    var usedGoal={};
+    resources.forEach(function(r){
+      var rkw=keywordsOf(r.body),best=null,bestScore=-1;
+      goals.forEach(function(g){
+        if(usedGoal[g.id]||g.id===r.id)return;
+        if(normalizeText(g.body)===normalizeText(r.body))return;
+        var shared=keywordsOf(g.body).filter(function(k){
+          return rkw.indexOf(k)>=0;});
+        var sameDomain=!!(g.domain&&r.domain&&g.domain===r.domain);
+        if(!sameDomain&&!shared.length)return;
+        if(alreadyLinked(r,g))return;
+        var score=(sameDomain?2:0)+shared.length*3;
+        if(score>bestScore){bestScore=score;
+          best={g:g,shared:shared,sameDomain:sameDomain};}
+      });
+      if(!best)return;
+      usedGoal[best.g.id]=1;
+      push('opportunity','opportunity',r.id+'|'+best.g.id,
+        'عندك '+quote(r)+' وهدفك '+quote(best.g)+'، لم يُربطا بعد',
+        'القاعدة: '+resourceKind(r)+' وهدف مسجل '
+          +(best.sameDomain
+            ?'في المجال نفسه ('+(DOMAIN_AR[r.domain]||r.domain)+')'
+            :'يتشاركان كلمات من كلامك')
+          +'، ولا رابط مسجل بينهما في ذاكرتك بعد. '
+          +'هذا ربط مقترح للنظر، لا وعد بنتيجة.',
+        'ينقصه: هل ما زال هذا المورد متاحاً فعلاً، '
+          +'وما أصغر خطوة تربطه بالهدف؟',
+        'جرّب خطوة صغيرة واحدة هذا الأسبوع توظف ما عندك '
+          +'في هدفك، وسجل ما حدث.',
+        [evRef(r),evRef(best.g)],
+        {domain:best.g.domain||r.domain,goalId:best.g.id,prio:2,
+         supportLabel:'مدعوم بالأدلة',
+         question:'عندك '+quote(r)+' وهدفك '+quote(best.g)
+           +' ولم يُربطا بعد. ما أصغر خطوة تربطهما؟'});
+    });
+    /* --- blind spot (a): silent domain a goal/decision needs --- */
+    var recent=live.filter(function(e){return now-at(e)<30*DAY;});
+    var silentAnchor={};
+    DOMAINS.forEach(function(dom){
+      var anchors=distinct(live.filter(function(e){
+        return e.domain===dom
+          &&(e.type==='goal'||e.type==='decision'
+            ||(e.tags||[]).indexOf('goal')>=0)
+          &&now-at(e)>=30*DAY;}));
+      if(!anchors.length)return;
+      if(recent.some(function(e){return e.domain===dom;}))return;
+      var recentElse=recent.filter(function(e){
+        return e.domain!==dom;});
+      if(recentElse.length<3)return; /* silence needs a contrast */
+      var anchor=anchors[anchors.length-1];
+      silentAnchor[anchor.id]=1;
+      var latestDom=live.filter(function(e){
+        return e.domain===dom;})
+        .sort(function(a,b){return at(b)-at(a);})[0];
+      var refs=[evRef(anchor)];
+      if(latestDom&&latestDom.id!==anchor.id)
+        refs.push(evRef(latestDom));
+      push('blind-spot','silent-domain',dom+'|'+anchor.id,
+        'مجال '+(DOMAIN_AR[dom]||dom)+' صامت منذ شهر',
+        'القاعدة: عندك '+(anchor.type==='decision'?'قرار':'هدف')
+          +' مسجل يعتمد على هذا المجال '+quote(anchor)
+          +'، ولا معلومة حديثة فيه منذ شهر، بينما واصلت '
+          +'التسجيل في مجالات أخرى. الصمت ملاحظة لا تفسير.',
+        'ينقصه: معلومة حديثة واحدة عن هذا المجال كما هو اليوم.',
+        'اكتب سطراً واحداً: ما الجديد في هذا المجال اليوم؟',
+        refs,{domain:dom,goalId:anchor.id,prio:1,
+          supportLabel:'يحتاج إلى تحقق',
+          question:'مجال '+(DOMAIN_AR[dom]||dom)
+            +' صامت منذ شهر وهدفك '+quote(anchor)
+            +' يعتمد عليه. ما الجديد فيه اليوم؟'});
+    });
+    /* --- blind spot (b): active hypothesis/inference, no oppose --- */
+    var hypItems=[];
+    Object.keys(state.hypotheses||{}).forEach(function(id){
+      var h=state.hypotheses[id];
+      if(!h.text||h.inferenceStatus==='INVALIDATED'
+        ||h.inferenceStatus==='CONTRADICTED')return;
+      var sup=distinctRefs(refsFromIds(state,h.evidence,'supports'));
+      var opp=distinctRefs(
+        refsFromIds(state,h.opposingEvidence,'opposes'));
+      if(opp.length||!sup.length)return;
+      var created=new Date(h.createdAt||h.date||0).getTime();
+      if(sup.length<2&&!(created&&now-created>=30*DAY))return;
+      hypItems.push({h:h,sup:sup,created:created||0});
+    });
+    hypItems.sort(function(a,b){
+      if(b.sup.length!==a.sup.length)
+        return b.sup.length-a.sup.length;
+      return a.created-b.created;});
+    hypItems.forEach(function(x){
+      push('blind-spot','hypothesis-no-oppose','hyp:'+x.h.id,
+        'فرضية بلا دليل معارض واحد: '
+          +String(x.h.text).slice(0,70),
+        'القاعدة: هذه الفرضية نشطة ولها أدلة مؤيدة مسجلة، '
+          +'ولا دليل معارض واحد في ذاكرتك. غياب المعارض '
+          +'لا يجعلها حقيقة؛ يعني فقط أننا لم نبحث عنه بعد.',
+        'ينقصه: دليل واحد قد يعارضها، أو تجربة صغيرة تختبرها.',
+        'ابحث عن مرة واحدة لم تصح فيها هذه الفرضية، '
+          +'وسجلها كما حدثت.',
+        x.sup.slice(0,4),
+        {hypothesisId:x.h.id,
+         domain:(x.sup[0]&&x.sup[0].domain)||null,prio:2,
+         supportLabel:'يحتاج إلى تحقق',
+         question:'فرضية عندي بلا دليل معارض واحد: «'
+           +String(x.h.text).slice(0,90)
+           +'» — هل عندك ما يعارضها من حياتك؟'});
+    });
+    allInferences(state).forEach(function(inf){
+      reevaluateInference(state,inf,null);
+      if(inf.status==='INVALIDATED'||inf.status==='CONTRADICTED')
+        return;
+      var refs=inferenceRefs(inf);
+      var sup=distinctRefs(refs.filter(function(r){
+        return r.relation!=='opposes';}).map(function(r){
+        var e=liveEvidence(state,r.evidenceId);
+        return e?evRef(e,'supports'):null;}).filter(Boolean));
+      var opp=refs.some(function(r){
+        return r.relation==='opposes'
+          &&liveEvidence(state,r.evidenceId);});
+      if(opp||sup.length<2)return;
+      push('blind-spot','hypothesis-no-oppose','inf:'+inf.id,
+        'استنتاج بلا دليل معارض واحد: '
+          +String(inf.title||inf.idea||'').slice(0,70),
+        'القاعدة: هذا الاستنتاج نشط وله أدلة مؤيدة مسجلة، '
+          +'ولا دليل معارض واحد في ذاكرتك. غياب المعارض '
+          +'لا يجعله حقيقة؛ يعني فقط أننا لم نبحث عنه بعد.',
+        'ينقصه: دليل واحد قد يعارضه، أو تجربة صغيرة تختبره.',
+        'ابحث عن مرة واحدة لم يصح فيها هذا الاستنتاج، '
+          +'وسجلها كما حدثت.',
+        sup.slice(0,4),
+        {inferenceId:inf.id,
+         domain:(sup[0]&&sup[0].domain)||null,prio:2,
+         supportLabel:'يحتاج إلى تحقق',
+         question:'استنتاج عندي بلا دليل معارض واحد: «'
+           +String(inf.title||inf.idea||'').slice(0,90)
+           +'» — هل عندك ما يعارضه من حياتك؟'});
+    });
+    /* --- blind spot (c): goal, no experiment/step for a month --- */
+    goals.forEach(function(g){
+      if(silentAnchor[g.id])return;
+      if(now-at(g)<30*DAY)return;
+      var gkw=keywordsOf(g.body);
+      var stepped=recent.some(function(e){
+        if(e.id===g.id)return false;
+        var t=e.tags||[];
+        var isStep=e.type==='experiment'
+          ||t.indexOf('goal-step')>=0
+          ||t.indexOf('experiment-result')>=0
+          ||t.indexOf('lesson')>=0;
+        if(!isStep)return false;
+        return e.domain===g.domain
+          ||(e.entityIds||[]).some(function(id){
+            return (g.entityIds||[]).indexOf(id)>=0;})
+          ||keywordsOf(e.body).some(function(k){
+            return gkw.indexOf(k)>=0;});});
+      var expLinked=(state.experiments||[]).some(function(x){
+        var xAt=new Date(x.date||0).getTime();
+        if(x.status!=='running'&&!(xAt&&now-xAt<30*DAY))
+          return false;
+        var xkw=keywordsOf((x.title||'')+' '+(x.hypothesis||''));
+        return xkw.some(function(k){return gkw.indexOf(k)>=0;});});
+      if(stepped||expLinked)return;
+      push('blind-spot','stale-goal','goal:'+g.id,
+        'هدف بلا تجربة ولا خطوة منذ شهر: '+quote(g),
+        'القاعدة: هذا الهدف مسجل منذ شهر أو أكثر، ولا تجربة '
+          +'مرتبطة به ولا خطوة مسجلة نحوه في الشهر الأخير. '
+          +'قد يكون تغيّر أو فقط لم تبدأه؛ أنت تحسم.',
+        'ينقصه: أصغر خطوة ممكنة نحوه، أو قرار صريح بتأجيله.',
+        'اختر خطوة صغيرة واحدة هذا الأسبوع، أو قل إنه مؤجل.',
+        [evRef(g)],
+        {domain:g.domain,goalId:g.id,prio:3,
+         supportLabel:'يحتاج إلى تحقق',
+         question:'هدفك '+quote(g)
+           +' بلا تجربة ولا خطوة منذ شهر. ما أصغر خطوة نحوه؟'});
+    });
+    out.sort(function(a,b){
+      if(a._prio!==b._prio)return a._prio-b._prio;
+      var d=String(b.latestAt||'').localeCompare(
+        String(a.latestAt||''));
+      return d||(a.id<b.id?-1:1);});
+    var visible=out.filter(function(item){
+      return item.status!=='hidden'&&item.status!=='resolved';});
+    var opps=visible.filter(function(item){
+      return item.kind==='opportunity';}).slice(0,3);
+    var blinds=visible.filter(function(item){
+      return item.kind==='blind-spot';}).slice(0,3);
+    out.forEach(function(item){delete item._prio;});
+    return {kind:'plis-opportunities',version:1,
+      generatedAt:new Date(now).toISOString(),
+      opportunities:opps,blindSpots:blinds,all:out,
+      hiddenCount:out.length-visible.length,
+      insufficient:live.length<8,
+      note:live.length<8
+        ?'بياناتك المسجلة قليلة بعد، فلا أخترع فرصاً ولا نقاطاً '
+          +'عمياء. ما تراه هنا من كلامك المسجل فقط.'
+        :(opps.length||blinds.length
+          ?'فرص من مواردك ونقاط عمياء في ذاكرتك، بقواعد معلنة '
+            +'وأدلة من كلامك، لا توقعات ولا وعود بنتيجة.'
+          :'لا فرص ولا نقاط عمياء ظاهرة الآن بقواعدي المعلنة.')};
+  }
+  function setOpportunityStatus(state,itemId,status){
+    if(!OPPORTUNITY_STATUS_AR[status])return null;
+    state.opportunityStates=state.opportunityStates||{};
+    state.opportunityStates[itemId]={status:status,
+      at:new Date().toISOString()};
+    return state.opportunityStates[itemId];
+  }
+
+
+  /* ---- Decision Engine v18: his options, his evidence ----
+     A decision is saved in his own words: title, options he wrote,
+     criteria from his recorded goals / values / constraints plus
+     his own. decisionFile gathers, per option, the recorded
+     evidence that supports it (a recorded goal / resource / skill
+     sharing his words), opposes it (a recorded constraint /
+     problem sharing his words), or merely relates — declared
+     lexical rules only, every item listed with its source.
+     Comparison is verbal evidence counts («عندك دليلان مؤيدان
+     ودليل معارض») with the evidence itself shown; there is no
+     numeric score, no ranking presented as truth, and no
+     prediction. Thin data says «بيانات قليلة — لا يكفي للحكم».
+     Deciding and recording the outcome are FACT evidence in his
+     words; a review date (default two weeks) brings the eye back
+     to ask what actually happened, and that outcome can test a
+     linked hypothesis. Deleted / expired evidence never counts,
+     repetition is not evidence. Additive state: decisions[]. */
+  var DECISION_STATUS_AR={open:'مفتوح، لم يُحسم بعد',
+    decided:'قررته، وننتظر نتيجته',reviewed:'راجعته وسجلت نتيجته'};
+  function decisionById(state,id){
+    return (state.decisions||[]).filter(function(d){
+      return d.id===id;})[0]||null;}
+  function decisionOption(decision,optionId){
+    return ((decision&&decision.options)||[]).filter(function(o){
+      return o.id===optionId;})[0]||null;}
+  /* Criteria he already cares about, from his own record: goals
+     and constraints sharing words with the decision (or in its
+     topic domains), and values that kept appearing in answers. */
+  function suggestedCriteria(state,title,topic){
+    var out=[],seen={};
+    var tkw=keywordsOf(title||'');
+    var spec=CONTEXT_TOPICS[contextTopicOf(title||'',topic)];
+    var cand=[];
+    (state.evidence||[]).forEach(function(e){
+      if(e.status==='deleted')return;
+      if(e.validUntil&&new Date(e.validUntil).getTime()<Date.now())return;
+      var tags=e.tags||[];
+      var kind=(e.type==='goal'||tags.indexOf('goal')>=0)?'goal'
+        :(tags.indexOf('constraint')>=0||tags.indexOf('problem')>=0)
+          ?'constraint':null;
+      if(!kind)return;
+      var ekw=keywordsOf((e.title||'')+' '+(e.body||''));
+      var shared=tkw.some(function(k){return ekw.indexOf(k)>=0;});
+      if(!shared&&spec.domains.indexOf(e.domain)<0)return;
+      var key=normalizeText(e.body||'');
+      if(!key||seen[key])return;seen[key]=1;
+      cand.push({shared:shared?1:0,
+        at:e.recordedAt||e.date||'',
+        crit:{id:uid('crit'),text:String(e.body||'').slice(0,90),
+          kind:kind,source:'recorded',evidenceId:e.id}});
+    });
+    /* his own shared words first, then most recent */
+    cand.sort(function(a,b){
+      if(b.shared!==a.shared)return b.shared-a.shared;
+      return String(b.at).localeCompare(String(a.at));});
+    cand.slice(0,4).forEach(function(c){out.push(c.crit);});
+    Object.keys(state.values||{})
+      .filter(function(k){return k.indexOf('value:')===0
+        &&state.values[k]>=2;})
+      .sort(function(a,b){return state.values[b]-state.values[a];})
+      .slice(0,2).forEach(function(k){
+        var VALUE_AR={money:'المال',family:'العائلة',
+          freedom:'الحرية',health:'الصحة',learning:'التعلم'};
+        out.push({id:uid('crit'),
+          text:'قيمة ظهرت في أجوبتك: '
+            +(VALUE_AR[k.slice(6)]||k.slice(6)),
+          kind:'value',source:'recorded',evidenceId:null});});
+    return out;
+  }
+  function createDecision(state,opts){
+    opts=opts||{};
+    var title=String(opts.title||'').trim();
+    if(!title)return null;
+    state.decisions=Array.isArray(state.decisions)?state.decisions:[];
+    /* saving the same open decision twice is not two decisions */
+    var dup=state.decisions.filter(function(d){
+      return d.status==='open'
+        &&normalizeText(d.title)===normalizeText(title);})[0];
+    if(dup)return dup;
+    var now=new Date().toISOString();
+    var d={id:uid('dec'),title:title,topic:opts.topic||null,
+      options:[],criteria:[],createdAt:now,status:'open',
+      chosenOptionId:null,decidedAt:null,reason:'',reviewAt:null,
+      outcome:null,hypothesisId:opts.hypothesisId||null,
+      evidenceId:null,history:[]};
+    state.decisions.push(d);
+    (opts.options||[]).forEach(function(t){
+      addDecisionOption(state,d.id,t);});
+    if(opts.criteria&&opts.criteria.length)
+      opts.criteria.forEach(function(t){
+        addDecisionCriterion(state,d.id,t);});
+    else d.criteria=suggestedCriteria(state,title,opts.topic);
+    return d;
+  }
+  function addDecisionOption(state,decisionId,text){
+    var d=decisionById(state,decisionId);
+    var t=String(text||'').trim();
+    if(!d||!t)return null;
+    var dup=d.options.filter(function(o){
+      return normalizeText(o.text)===normalizeText(t);})[0];
+    if(dup)return dup;
+    var o={id:uid('opt'),text:t,createdAt:new Date().toISOString()};
+    d.options.push(o);
+    return o;
+  }
+  function addDecisionCriterion(state,decisionId,text){
+    var d=decisionById(state,decisionId);
+    var t=String(text||'').trim();
+    if(!d||!t)return null;
+    var dup=d.criteria.filter(function(c){
+      return normalizeText(c.text)===normalizeText(t);})[0];
+    if(dup)return dup;
+    var c={id:uid('crit'),text:t,kind:'own',source:'user',
+      evidenceId:null};
+    d.criteria.push(c);
+    return c;
+  }
+  function decideOption(state,decisionId,optionId,opts){
+    opts=opts||{};
+    var d=decisionById(state,decisionId);
+    var o=decisionOption(d,optionId);
+    if(!d||!o)return null;
+    var now=opts.nowIso?new Date(opts.nowIso):new Date();
+    d.status='decided';d.chosenOptionId=o.id;
+    d.decidedAt=now.toISOString();
+    d.reason=String(opts.reason||'').trim();
+    var days=opts.reviewDays!=null?opts.reviewDays:14;
+    d.reviewAt=opts.reviewAt
+      ||new Date(now.getTime()+days*86400000).toISOString();
+    if(opts.hypothesisId)d.hypothesisId=opts.hypothesisId;
+    d.history=(d.history||[]).concat([{at:d.decidedAt,
+      kind:'decided',optionId:o.id}]);
+    var ev=addEvidence(state,{type:'decision',
+      title:'قرار: '+d.title,
+      body:'قررت في «'+d.title+'» أن أختار: '+o.text
+        +(d.reason?' — سببي: '+d.reason:''),
+      source:'user',epistemic:'FACT',domain:'thinking',
+      tags:['decision-choice']});
+    if(ev){ev.decisionId=d.id;d.evidenceId=ev.id;}
+    return d;
+  }
+  function deferDecisionReview(state,decisionId,days,nowIso){
+    var d=decisionById(state,decisionId);
+    if(!d||d.status!=='decided')return null;
+    var now=nowIso?new Date(nowIso).getTime():Date.now();
+    d.reviewAt=new Date(now+(days||14)*86400000).toISOString();
+    d.history=(d.history||[]).concat([{at:new Date(now).toISOString(),
+      kind:'review-deferred',reviewAt:d.reviewAt}]);
+    return d;
+  }
+  function dueDecisionReviews(state,nowIso){
+    var now=nowIso?new Date(nowIso).getTime():Date.now();
+    return (state.decisions||[]).filter(function(d){
+      return d.status==='decided'&&!d.outcome&&d.reviewAt
+        &&new Date(d.reviewAt).getTime()<=now;})
+      .sort(function(a,b){
+        return String(a.reviewAt).localeCompare(String(b.reviewAt));});
+  }
+  /* What actually happened, in his words, plus his lesson. Both
+     become classified FACT evidence; a linked hypothesis is
+     tested by the verdict, never promoted to fact. */
+  function recordDecisionOutcome(state,decisionId,opts){
+    opts=opts||{};
+    var d=decisionById(state,decisionId);
+    var actual=String(opts.actual||opts.outcome||'').trim();
+    if(!d||d.status!=='decided'||!actual)return null;
+    var now=new Date().toISOString();
+    var verdict=['worked','partial','didnt'].indexOf(opts.verdict)>=0
+      ?opts.verdict:null;
+    d.outcome={actual:actual,lesson:String(opts.lesson||'').trim(),
+      verdict:verdict,recordedAt:now,evidenceId:null};
+    d.status='reviewed';
+    d.history=(d.history||[]).concat([{at:now,kind:'reviewed',
+      verdict:verdict}]);
+    var chosen=decisionOption(d,d.chosenOptionId);
+    var ev=addEvidence(state,{type:'decision',
+      title:'نتيجة قرار: '+d.title,
+      body:'في قرار «'+d.title+'» اخترت «'
+        +(chosen?chosen.text:'')+'»، وما حدث فعلاً: '+actual,
+      source:'user',epistemic:'FACT',domain:'thinking',
+      tags:['decision-outcome']});
+    if(ev){ev.decisionId=d.id;d.outcome.evidenceId=ev.id;}
+    if(d.outcome.lesson){
+      var lev=addEvidence(state,{type:'decision',
+        title:'درس من قرار: '+d.title,body:d.outcome.lesson,
+        source:'user',epistemic:'FACT',domain:'thinking',
+        tags:['lesson','decision-lesson']});
+      if(lev)lev.decisionId=d.id;
+    }
+    if(ev&&d.hypothesisId&&verdict){
+      testHypothesis(state,{hypothesisId:d.hypothesisId,
+        evidenceId:ev.id,
+        relation:verdict==='didnt'?'opposes':'supports',
+        reason:verdict==='worked'?'decision-worked'
+          :verdict==='partial'?'decision-partial':'decision-didnt'});
+    }
+    return d;
+  }
+  function evidenceCountPhrase(n,kind){
+    if(kind==='supports'){
+      if(n===1)return 'دليل واحد مؤيد';
+      if(n===2)return 'دليلان مؤيدان';
+      if(n<=10)return n+' أدلة مؤيدة';
+      return n+' دليلاً مؤيداً';}
+    if(n===1)return 'دليل واحد معارض';
+    if(n===2)return 'دليلان معارضان';
+    if(n<=10)return n+' أدلة معارضة';
+    return n+' دليلاً معارضاً';
+  }
+  function optionEvidenceSummary(sup,opp){
+    if(!sup&&!opp)return 'لا أدلة مسجلة لهذا الخيار بعد';
+    if(sup&&opp)return 'عندك '+evidenceCountPhrase(sup,'supports')
+      +' و'+evidenceCountPhrase(opp,'opposes');
+    if(sup)return 'عندك '+evidenceCountPhrase(sup,'supports')
+      +'، ولا دليل معارض مسجل';
+    return 'عندك '+evidenceCountPhrase(opp,'opposes')
+      +'، ولا دليل مؤيد مسجل';
+  }
+  /* The full file for one decision. Declared matching only:
+     shared words between the option (as he wrote it) and recorded
+     evidence; goals/resources/skills support, constraints and
+     problems oppose, the rest merely relates. Unknowns are
+     stated per option; past similar decisions and experiments
+     are shown with their outcomes, never as a forecast. */
+  function decisionFile(state,decisionId,nowIso){
+    var d=decisionById(state,decisionId);
+    if(!d)return null;
+    var now=nowIso?new Date(nowIso).getTime():Date.now();
+    var live=(state.evidence||[]).filter(function(e){
+      if(e.status==='deleted')return false;
+      if(e.decisionId===d.id)return false; /* not its own record */
+      if(e.tags&&e.tags.indexOf('imported-question')>=0
+        &&e.status!=='answered')return false;
+      if(e.validUntil&&new Date(e.validUntil).getTime()<now)
+        return false;
+      return true;});
+    var totalCounted=0;
+    var options=d.options.map(function(o){
+      var okw=keywordsOf(o.text);
+      var supporting=[],opposing=[],related=[];
+      live.forEach(function(e){
+        var ekw=keywordsOf((e.title||'')+' '+(e.body||''));
+        var shared=okw.filter(function(k){
+          return ekw.indexOf(k)>=0;});
+        if(!shared.length)return;
+        var tags=e.tags||[];
+        var ref=evRef(e,'supports');
+        ref.sharedWords=shared.map(function(k){
+          return SYNONYM_DISPLAY[k]||k;});
+        if(tags.indexOf('constraint')>=0
+            ||tags.indexOf('problem')>=0
+            ||tags.indexOf('behaviour-gap')>=0
+            ||tags.indexOf('debt')>=0){
+          ref.relation='opposes';opposing.push(ref);}
+        else if(e.type==='goal'||tags.indexOf('goal')>=0
+            ||tags.indexOf('desire')>=0
+            ||tags.indexOf('resource')>=0
+            ||tags.indexOf('resource-unused')>=0
+            ||tags.indexOf('skill')>=0
+            ||tags.indexOf('opportunity')>=0
+            ||tags.some(function(t){
+              return t.indexOf('value-')===0;}))
+          supporting.push(ref);
+        else{ref.relation='related';related.push(ref);}
+      });
+      supporting=distinctRefs(supporting);
+      opposing=distinctRefs(opposing);
+      related=distinctRefs(related);
+      totalCounted+=supporting.length+opposing.length;
+      var goalsTouched=supporting.filter(function(r){
+        return r.type==='goal'||(r.tags||[]).indexOf('goal')>=0;});
+      var constraintsTouched=opposing.slice();
+      var criteriaLines=d.criteria.map(function(c){
+        var ckw=keywordsOf(c.text);
+        var cev=c.evidenceId?liveEvidence(state,c.evidenceId):null;
+        if(cev)ckw=ckw.concat(keywordsOf(
+          (cev.title||'')+' '+(cev.body||'')));
+        var touches=okw.some(function(k){
+          return ckw.indexOf(k)>=0;});
+        return {criterionId:c.id,text:c.text,kind:c.kind,
+          source:c.source,
+          line:!touches
+            ?'لا دليل مسجل يربط هذا الخيار بـ«'+c.text+'»'
+            :c.kind==='constraint'
+              ?'يمس قيداً يهمك: «'+c.text+'» — انتبه له'
+              :'ينسجم مع ما يهمك: «'+c.text+'»'};});
+      var unknowns=[];
+      if(!supporting.length)
+        unknowns.push('لا دليل مسجل يؤيد هذا الخيار بعد — '
+          +'غياب تسجيل، لا حكم عليه.');
+      if(!opposing.length)
+        unknowns.push('لا دليل معارض مسجل لهذا الخيار — '
+          +'قد يكون غياب تسجيل، لا غياب خطر.');
+      if(d.criteria.length&&!criteriaLines.some(function(l){
+          return l.line.indexOf('لا دليل')!==0;}))
+        unknowns.push('لا أعرف أثر هذا الخيار على معاييرك '
+          +'المسجلة، فلا كلمات مشتركة بينهما في ذاكرتي.');
+      var insufficient=supporting.length+opposing.length<1;
+      return {optionId:o.id,text:o.text,
+        chosen:d.chosenOptionId===o.id,
+        summary:optionEvidenceSummary(
+          supporting.length,opposing.length),
+        supporting:supporting,opposing:opposing,related:related,
+        goalsTouched:goalsTouched,
+        constraintsTouched:constraintsTouched,
+        criteria:criteriaLines,unknowns:unknowns,
+        insufficient:insufficient,
+        note:insufficient
+          ?'بيانات قليلة — لا يكفي للحكم على هذا الخيار.'
+          :'الأدلة نفسها أسفله؛ العدد وصف لما سجلته، '
+            +'لا نتيجة محسومة ولا ترتيب.'};
+    });
+    /* past similar: shared words, outcomes shown, no forecast */
+    var dkw=keywordsOf(d.title+' '+d.options.map(function(o){
+      return o.text;}).join(' '));
+    var pastDecisions=(state.decisions||[]).filter(function(x){
+      if(x.id===d.id||x.status==='open')return false;
+      var xkw=keywordsOf(x.title+' '+x.options.map(function(o){
+        return o.text;}).join(' '));
+      return dkw.some(function(k){return xkw.indexOf(k)>=0;});
+    }).slice(0,3).map(function(x){
+      var ch=decisionOption(x,x.chosenOptionId);
+      return {id:x.id,title:x.title,chosen:ch?ch.text:'',
+        decidedAt:x.decidedAt,reason:x.reason||'',
+        outcome:x.outcome?x.outcome.actual:'',
+        lesson:x.outcome?x.outcome.lesson:''};});
+    var pastExperiments=(state.experiments||[]).filter(function(x){
+      if(x.status!=='done')return false;
+      var xkw=keywordsOf((x.title||'')+' '+(x.hypothesis||''));
+      return dkw.some(function(k){return xkw.indexOf(k)>=0;});
+    }).slice(0,3).map(function(x){
+      return {id:x.id,title:x.title,
+        outcome:x.actual||x.outcomeLabel||'',
+        lesson:x.lesson||''};});
+    var unknowns=[];
+    if(!options.length)
+      unknowns.push('لم تكتب خياراتك بعد — اكتبها بكلماتك '
+        +'وسأربط كل خيار بأدلتك.');
+    if(options.length&&!options.some(function(o){
+        return o.goalsTouched.length;}))
+      unknowns.push('لا هدف مسجل يمسه أي خيار بكلماته — '
+        +'ما الهدف الذي يخدمه هذا القرار؟');
+    if(!pastDecisions.length&&!pastExperiments.length)
+      unknowns.push('لا قرار أو تجربة مشابهة مسجلة تقارن بها.');
+    var insufficient=totalCounted<2;
+    return {kind:'plis-decision-file',version:1,
+      generatedAt:new Date(now).toISOString(),
+      decision:{id:d.id,title:d.title,topic:d.topic,
+        status:d.status,statusLabel:DECISION_STATUS_AR[d.status],
+        createdAt:d.createdAt,decidedAt:d.decidedAt,
+        chosenOptionId:d.chosenOptionId,reason:d.reason,
+        reviewAt:d.reviewAt,
+        outcome:d.outcome?{actual:d.outcome.actual,
+          lesson:d.outcome.lesson,verdict:d.outcome.verdict,
+          recordedAt:d.outcome.recordedAt}:null},
+      criteria:d.criteria.map(function(c){
+        return {id:c.id,text:c.text,kind:c.kind,
+          source:c.source};}),
+      options:options,unknowns:unknowns,
+      pastDecisions:pastDecisions,
+      pastExperiments:pastExperiments,
+      insufficient:insufficient,
+      note:insufficient
+        ?'بيانات قليلة — لا يكفي للحكم. ما تراه أدلة مسجلة '
+          +'فقط، ولن أخترع الباقي.'
+        :'هذا ملف أدلة لا حكم: كل خيار بأدلته المؤيدة '
+          +'والمعارضة ومجهولاته، والاختيار لك.'};
+  }
+  /* One-line-per-option verbal summary for context packages. */
+  function decisionSummary(state,d,nowIso){
+    var file=decisionFile(state,d.id,nowIso);
+    var chosen=decisionOption(d,d.chosenOptionId);
+    return {id:d.id,title:d.title,status:d.status,
+      statusLabel:DECISION_STATUS_AR[d.status],
+      chosen:chosen?chosen.text:'',decidedAt:d.decidedAt,
+      reviewAt:d.reviewAt,
+      outcome:d.outcome?d.outcome.actual:'',
+      lesson:d.outcome?d.outcome.lesson:'',
+      options:file?file.options.map(function(o){
+        return {text:o.text,summary:o.summary,
+          insufficient:o.insufficient};}):[],
+      insufficient:file?file.insufficient:true,
+      note:file?file.note:''};
+  }
+
+
   /* ---- Adaptive Questioning v16: the most useful question ----
      Candidates come only from declared sources: reasoning gaps,
      hypotheses needing verification, unresolved signals, decision
@@ -2307,7 +3042,9 @@
     hypothesis:'فرضية تحتاج إلى تحقق',signal:'إشارة غير محلولة',
     'context-gap':'فجوة في سياق قرار',entity:'شيء وحّدته بلا معلومات كافية',
     domain:'مجال ضعيف التغطية',imported:'سؤال من Muse',
-    followup:'سؤال أعمق عن كلامك',bank:'سؤال مدروس من بنك الأسئلة'};
+    followup:'سؤال أعمق عن كلامك',bank:'سؤال مدروس من بنك الأسئلة',
+    'blind-spot':'نقطة عمياء في ذاكرتك',
+    'decision-review':'مراجعة قرار سابق'};
   var QUESTION_DAILY_CAP=3;
   var DOMAIN_QUESTION={
     money:'ما وضعك المالي الحقيقي الآن: دخل، التزامات، وهامش أمان؟',
@@ -2424,6 +3161,79 @@
               opt('resolved','حُلّت، لم تعد قائمة',['signal-check'],
                 {signalStatus:'resolved'})]});
         });
+    }catch(e){}
+    /* 3b) one blind-spot question (v17): declared cause, ranked
+       above a generic bank question, never a flood */
+    try{
+      var bsTop=opportunitiesAndBlindSpots(state,
+        new Date(now).toISOString()).blindSpots.filter(function(b){
+          /* a hypothesis question already asks this with its
+             opposing option; do not ask the same thing twice */
+          return !(b.type==='hypothesis-no-oppose'&&b.hypothesisId
+            &&out.some(function(c){return c.source==='hypothesis'
+              &&c.subject&&c.subject.id===b.hypothesisId;}));})[0];
+      if(bsTop)push({id:'aq-blind-'+bsTop.id,source:'blind-spot',
+        subject:{kind:'blind-spot',id:bsTop.id,blindType:bsTop.type,
+          hypothesisId:bsTop.hypothesisId||null,
+          inferenceId:bsTop.inferenceId||null,
+          goalId:bsTop.goalId||null},
+        text:bsTop.question||bsTop.title,
+        domain:bsTop.domain||'thinking',
+        why:'أسألك هذا لأنها نقطة عمياء في ذاكرتك: '+bsTop.title
+          +' — '+bsTop.missing,
+        effect:'جوابك يسد هذه النقطة العمياء أو يحوّلها إلى '
+          +'معلومة مسجلة، فلا تبقى تخميناً.',
+        /* declared VOI: tied to his recorded goal/hypothesis and
+           unknown by definition, so it ranks before a generic
+           bank question */
+        impact:1,uncertainty:1,relevance:1,burden:0.2,
+        options:bsTop.type==='hypothesis-no-oppose'
+          ?[opt('opposes','عندي ما يعارضها',['hypothesis-test'],
+              {relation:'opposes'}),
+            opt('unknown','لا أعرف ما يعارضها بعد',['unknown'],
+              {relation:null})]
+          :bsTop.type==='stale-goal'
+          ?[opt('step','خطوة صغيرة سأفعلها، أكتبها أسفل',
+              ['goal-step']),
+            opt('unknown','لا خطوة بعد',['unknown'],
+              {relation:null})]
+          :[opt('known','أكتب الجديد أسفل',['blind-spot-answer']),
+            opt('unknown','لا جديد أعرفه بعد',['unknown'],
+              {relation:null})]});
+    }catch(e){}
+    /* 3c) a decision review that came due (v18): what actually
+       happened is the most valuable answer he can give — ranked
+       below a due experiment signal, above a generic bank
+       question, by declared VOI values */
+    try{
+      var dueDec=dueDecisionReviews(state,
+        new Date(now).toISOString())[0];
+      if(dueDec){
+        var chosenOpt=decisionOption(dueDec,dueDec.chosenOptionId);
+        var decDays=dueDec.decidedAt?Math.max(0,Math.floor(
+          (now-new Date(dueDec.decidedAt).getTime())/86400000)):0;
+        push({id:'aq-decision-review-'+dueDec.id,
+          source:'decision-review',
+          subject:{kind:'decision',id:dueDec.id},
+          text:'قررت «'+String(dueDec.title).slice(0,80)+'»'
+            +(chosenOpt?' واخترت «'+String(chosenOpt.text).slice(0,60)
+              +'»':'')
+            +(decDays>=13?' قبل أسبوعين':' قبل '+decDays+' يوماً')
+            +' — ماذا حدث فعلاً؟',
+          why:'أسألك هذا لأن موعد مراجعة قرارك حان، ونتيجته '
+            +'الفعلية تعلّمني أكثر من أي سؤال عام.',
+          effect:'تُسجل النتيجة والدرس دليلاً منك، ويُغلق '
+            +'القرار أو يُؤجل بطلبك.',
+          impact:1,uncertainty:0.95,relevance:1,burden:0.15,
+          options:[opt('worked','حدث كما أردت',['decision-outcome'],
+              {verdict:'worked'}),
+            opt('partial','جزئياً',['decision-outcome'],
+              {verdict:'partial'}),
+            opt('didnt','لم ينجح',['decision-outcome'],
+              {verdict:'didnt'}),
+            opt('defer','أحتاج وقتاً آخر',['decision-defer'],
+              {verdict:null})]});
+      }
     }catch(e){}
     /* 4) decision context gaps (given context, else general) */
     /* decision gaps only for an actual decision context the user
@@ -2579,6 +3389,24 @@
     }else if(candidate.source==='followup'){
       ev=answerFollowup(state,subject.id,label);
       if(!ev)return null;closed='followup-answered';
+    }else if(candidate.source==='decision-review'){
+      if(option&&option.id==='defer'&&!free){
+        if(!deferDecisionReview(state,subject.id,14,opts.nowIso))
+          return null;
+        ev=addEvidence(state,{type:'decision',
+          title:candidate.text,body:'أحتاج وقتاً آخر قبل مراجعة '
+            +'هذا القرار.',source:'user',epistemic:'FACT',
+          domain:'thinking',tags:['decision-defer']});
+        closed='decision-deferred';
+      }else{
+        var decDone=recordDecisionOutcome(state,subject.id,
+          {actual:free||label,
+           verdict:option?option.verdict:null});
+        if(!decDone)return null;
+        ev=decDone.outcome&&decDone.outcome.evidenceId
+          ?evidenceById(state,decDone.outcome.evidenceId):null;
+        closed='decision-reviewed';
+      }
     }else{
       var facetSpec=candidate.source==='context-gap'
         ?(FACET_EVIDENCE[subject.facet]||{}):{};
@@ -2622,6 +3450,20 @@
       }else if(candidate.source==='signal'&&option&&option.signalStatus){
         setSignalStatus(state,subject.id,option.signalStatus);
         closed='signal-'+option.signalStatus;
+      }else if(candidate.source==='blind-spot'){
+        if(subject.hypothesisId&&option&&option.relation){
+          var hb=testHypothesis(state,
+            {hypothesisId:subject.hypothesisId,evidenceId:ev.id,
+             relation:option.relation,reason:'blind-spot-answer'});
+          closed=hb?('hypothesis-'+hb.inferenceStatus)
+            :'blind-spot-answered';
+        }else if(subject.inferenceId&&option
+            &&option.relation==='opposes'){
+          var ib=addCounterEvidence(state,subject.inferenceId,ev.id);
+          closed=ib?('inference-'+ib.status):'blind-spot-answered';
+        }else closed='blind-spot-answered';
+        setOpportunityStatus(state,subject.id,
+          option&&option.id==='unknown'?'seen':'resolved');
       }else if(candidate.source==='context-gap'){
         closed='context-gap-filled';
       }else if(candidate.source==='entity'){
@@ -2683,7 +3525,21 @@
     topAdaptiveQuestion:topAdaptiveQuestion,
     answerAdaptiveQuestion:answerAdaptiveQuestion,
     skipAdaptiveQuestion:skipAdaptiveQuestion,
-    questionSession:questionSession};
+    questionSession:questionSession,
+    OPPORTUNITY_TYPE_AR:OPPORTUNITY_TYPE_AR,
+    OPPORTUNITY_STATUS_AR:OPPORTUNITY_STATUS_AR,
+    opportunitiesAndBlindSpots:opportunitiesAndBlindSpots,
+    setOpportunityStatus:setOpportunityStatus,
+    DECISION_STATUS_AR:DECISION_STATUS_AR,
+    createDecision:createDecision,
+    addDecisionOption:addDecisionOption,
+    addDecisionCriterion:addDecisionCriterion,
+    decideOption:decideOption,
+    recordDecisionOutcome:recordDecisionOutcome,
+    deferDecisionReview:deferDecisionReview,
+    dueDecisionReviews:dueDecisionReviews,
+    decisionFile:decisionFile,decisionSummary:decisionSummary,
+    decisionById:decisionById};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.PLISCore=api;
 })(typeof window!=='undefined'?window:globalThis);

@@ -886,6 +886,343 @@ ok(Object.keys(aqSim.answers).length===60
   +simRes.candidates.length+')');
 
 
+
+
+// ---- Opportunity & Blind Spot v17 ----
+function backdate(ev,days){
+  const t=new Date(Date.now()-days*86400000).toISOString();
+  ev.date=t;ev.recordedAt=t;return ev;}
+const oppS=C.normalizeState(C.emptyState());
+const oppRes=C.addEvidence(oppS,{type:'personal',
+  body:'أجيد التصوير بالهاتف ولم أوظفه بعد',domain:'work',tags:['skill']});
+const oppGoal=C.addEvidence(oppS,{type:'goal',
+  body:'أريد عملاً إضافياً في التصوير',domain:'work',tags:['goal']});
+let obRes=C.opportunitiesAndBlindSpots(oppS);
+ok(obRes.opportunities.length===1
+  && obRes.opportunities[0].title.includes('عندك')
+  && obRes.opportunities[0].title.includes('وهدفك')
+  && obRes.opportunities[0].title.includes('لم يُربطا بعد')
+  && obRes.opportunities[0].evidence.length===2
+  && obRes.opportunities[0].evidence.every(r=>r.source&&r.recordedAt&&r.epistemic)
+  && obRes.opportunities[0].reason.includes('القاعدة')
+  && obRes.opportunities[0].missing
+  && !JSON.stringify(obRes.opportunities[0]).includes('%'),
+  'OPP1 opportunity from recorded skill + goal, both evidences, declared rule');
+// no opportunity without both sides, nor across unrelated domains
+const oppOnly=C.normalizeState(C.emptyState());
+C.addEvidence(oppOnly,{type:'personal',body:'مهارة في النجارة',
+  domain:'work',tags:['skill']});
+const oppFar=C.normalizeState(C.emptyState());
+C.addEvidence(oppFar,{type:'personal',body:'أجيد النجارة جيداً',
+  domain:'work',tags:['skill']});
+C.addEvidence(oppFar,{type:'goal',body:'أريد نوماً أهدأ كل ليلة',
+  domain:'health',tags:['goal']});
+ok(C.opportunitiesAndBlindSpots(oppOnly).opportunities.length===0
+  && C.opportunitiesAndBlindSpots(oppFar).opportunities.length===0
+  && C.opportunitiesAndBlindSpots(C.normalizeState(C.emptyState())).all.length===0,
+  'OPP2 no opportunity without two evidences or a declared bridge');
+// silent domain a goal depends on
+const bsS=C.normalizeState(C.emptyState());
+backdate(C.addEvidence(bsS,{type:'goal',body:'أريد صحة وطاقة أفضل',
+  domain:'health',tags:['goal']}),40);
+C.addEvidence(bsS,{type:'personal',body:'دفعت فاتورة اليوم',
+  domain:'money',tags:['manual']});
+C.addEvidence(bsS,{type:'personal',body:'اجتماع عمل طويل اليوم',
+  domain:'work',tags:['manual']});
+C.addEvidence(bsS,{type:'personal',body:'قرأت فصلاً من كتاب',
+  domain:'learning',tags:['manual']});
+let bsRes=C.opportunitiesAndBlindSpots(bsS);
+ok(bsRes.blindSpots.some(b=>b.type==='silent-domain'
+    && b.domain==='health' && b.question && b.missing),
+  'OPP3 silent domain with an active goal is a blind spot');
+// hypothesis with support and not one opposing piece
+const hypS=C.normalizeState(C.emptyState());
+const hypE1=C.addEvidence(hypS,{type:'personal',
+  body:'أتعب كلما سهرت بعد منتصف الليل',domain:'health',tags:['manual']});
+const hypE2=C.addEvidence(hypS,{type:'personal',
+  body:'نمت باكراً فاستيقظت بنشاط واضح',domain:'health',tags:['manual']});
+hypS.hypotheses['h-opp']={id:'h-opp',text:'السهر سبب تعبي الصباحي',
+  evidence:[hypE1.id,hypE2.id],opposingEvidence:[],epistemic:'HYPOTHESIS',
+  inferenceStatus:'NEEDS_REVIEW',supportLabel:'يحتاج إلى تحقق',history:[]};
+const hypBefore=C.opportunitiesAndBlindSpots(hypS);
+const hypCounter=C.addEvidence(hypS,{type:'personal',
+  body:'سهرت مرة واستيقظت بنشاط رغم ذلك',domain:'health',tags:['manual']});
+C.testHypothesis(hypS,{hypothesisId:'h-opp',evidenceId:hypCounter.id,
+  relation:'opposes',reason:'test'});
+ok(hypBefore.blindSpots.some(b=>b.type==='hypothesis-no-oppose'
+    && b.hypothesisId==='h-opp')
+  && !C.opportunitiesAndBlindSpots(hypS).blindSpots
+    .some(b=>b.hypothesisId==='h-opp'),
+  'OPP4 hypothesis without opposing evidence, gone once opposed');
+// stale goal: recent domain activity, but no experiment or step
+const staleS=C.normalizeState(C.emptyState());
+backdate(C.addEvidence(staleS,{type:'goal',
+  body:'أريد إتقان الإنجليزية للعمل',domain:'learning',tags:['goal']}),40);
+C.addEvidence(staleS,{type:'personal',body:'نمت جيداً الليلة الماضية',
+  domain:'learning',tags:['manual']});
+ok(C.opportunitiesAndBlindSpots(staleS).blindSpots
+    .some(b=>b.type==='stale-goal'),
+  'OPP5 goal without experiment or step for a month');
+// hiding is kept and stops display; resolved too
+const oppId=obRes.opportunities[0].id;
+C.setOpportunityStatus(oppS,oppId,'hidden');
+const oppAfterHide=C.opportunitiesAndBlindSpots(oppS);
+ok(oppAfterHide.opportunities.length===0 && oppAfterHide.hiddenCount===1
+  && oppS.opportunityStates[oppId].status==='hidden',
+  'OPP6 hidden opportunity is kept and never shown again');
+// display cap: 3 opportunities + 3 blind spots at most
+const capS=C.normalizeState(C.emptyState());
+for(let i=0;i<5;i++){
+  C.addEvidence(capS,{type:'personal',body:'مهارة مسجلة رقم '+i+' في العمل',
+    domain:'work',tags:['skill']});
+  C.addEvidence(capS,{type:'goal',body:'هدف مهني رقم '+i+' في العمل',
+    domain:'work',tags:['goal']});
+  capS.hypotheses['h-cap-'+i]={id:'h-cap-'+i,
+    text:'فرضية اختبار رقم '+i,evidence:[hypE1.id,hypE2.id],
+    opposingEvidence:[],epistemic:'HYPOTHESIS',
+    inferenceStatus:'NEEDS_REVIEW',supportLabel:'يحتاج إلى تحقق',
+    history:[]};
+}
+capS.evidence.push(JSON.parse(JSON.stringify(hypE1)),
+  JSON.parse(JSON.stringify(hypE2)));
+const capRes=C.opportunitiesAndBlindSpots(capS);
+ok(capRes.opportunities.length===3 && capRes.blindSpots.length===3,
+  'OPP7 display capped at 3 opportunities + 3 blind spots');
+// v16 backup (no opportunityStates) imports losslessly
+const v16state=JSON.parse(JSON.stringify(bsS));
+delete v16state.opportunityStates;
+const restoredV16=C.normalizeState(Object.assign(C.emptyState(),v16state));
+ok(restoredV16.evidence.length===bsS.evidence.length
+  && restoredV16.opportunityStates
+  && C.opportunitiesAndBlindSpots(restoredV16).blindSpots.length>=1,
+  'OPP8 v16 backup imports with zero loss, engine works on it');
+// no literal duplicate: repeated resource body is one item
+const dupS=C.normalizeState(C.emptyState());
+C.addEvidence(dupS,{type:'personal',body:'أجيد الرسم باليد',
+  domain:'work',tags:['skill']});
+dupS.evidence.push({id:C.uid('ev'),type:'personal',title:'أجيد الرسم باليد',
+  body:'أجيد الرسم باليد',source:'user',date:new Date().toISOString(),
+  recordedAt:new Date().toISOString(),status:'active',domain:'work',
+  tags:['skill'],entityIds:[],history:[]});
+C.addEvidence(dupS,{type:'goal',body:'أريد عملاً في الرسم',
+  domain:'work',tags:['goal']});
+const dupRes=C.opportunitiesAndBlindSpots(dupS);
+const dupIds=new Set(dupRes.all.map(x=>x.id));
+ok(dupRes.opportunities.length===1
+  && dupIds.size===dupRes.all.length
+  && C.opportunitiesAndBlindSpots(dupS).opportunities[0].id
+    ===dupRes.opportunities[0].id,
+  'OPP9 repetition is not evidence, no literal duplicate item');
+// consumers: decision context attaches them, adaptive asks from one
+const ctxOpp=C.buildContext(dupS,{text:'قرار عمل عن الرسم',topic:'work'});
+const ctxBs=C.buildContext(bsS,{text:'قرار صحة عن طاقتي',topic:'health'});
+const bsQ=C.adaptiveQuestions(bsS,QUESTIONS);
+const bsCand=bsQ.candidates.find(c=>c.source==='blind-spot');
+const bankCand=bsQ.candidates.find(c=>c.source==='bank');
+ok(ctxOpp.opportunities.length>=1 && ctxBs.blindSpots.length>=1
+  && bsCand && bsCand.why.includes('نقطة عمياء')
+  && (!bankCand || bsCand.voi.score>bankCand.voi.score),
+  'OPP10 context attaches items, blind-spot question before bank');
+// answering the blind-spot question closes the loop
+const bsOut=C.answerAdaptiveQuestion(bsS,bsCand.id,
+  {freeText:'بدأت المشي صباحاً هذا الأسبوع'},QUESTIONS);
+ok(bsOut && bsOut.closed==='blind-spot-answered'
+  && bsOut.evidence.epistemic==='FACT'
+  && !C.opportunitiesAndBlindSpots(bsS).blindSpots
+    .some(b=>b.type==='silent-domain'&&b.domain==='health'),
+  'OPP11 answering a blind spot closes it with classified evidence');
+// UI: parallel section inside analysis + one attention item
+const appSrcOpp=require('fs').readFileSync(__dirname+'/app.js','utf8');
+ok(appSrcOpp.includes('فرص ونقاط عمياء')
+  && appSrcOpp.includes('opportunityCardHTML')
+  && appSrcOpp.includes('data-opp-status')
+  && appSrcOpp.includes('نقطة عمياء تحتاج نظرك')
+  && appSrcOpp.includes('فرص ونقاط عمياء مرتبطة بقرارك'),
+  'OPP12 UI: section in analysis, attention item, context items');
+
+
+
+// ---- Decision Engine v18 ----
+const decS=C.normalizeState(C.emptyState());
+C.addEvidence(decS,{type:'goal',body:'أريد عملاً إضافياً في التصوير',
+  domain:'work',tags:['goal']});
+C.addEvidence(decS,{type:'personal',
+  body:'وقتي ضيق والتصوير يحتاج وقتاً طويلاً',
+  domain:'time',tags:['constraint']});
+C.addEvidence(decS,{type:'personal',body:'أجيد التصوير بالهاتف جيداً',
+  domain:'work',tags:['skill']});
+decS.values['value:الحرية']=3;
+const dec1=C.createDecision(decS,
+  {title:'هل أبدأ التصوير عملاً إضافياً؟',topic:'work',
+   options:['أبدأ التصوير في عطلة الأسبوع','أؤجل التصوير']});
+C.addDecisionOption(decS,dec1.id,'أبدأ التصوير في عطلة الأسبوع');
+C.addDecisionCriterion(decS,dec1.id,'لا يأخذ من وقت عائلتي');
+const decDup=C.createDecision(decS,
+  {title:'هل أبدأ التصوير عملاً إضافياً؟',topic:'work'});
+ok(dec1.status==='open' && dec1.options.length===2
+  && decDup.id===dec1.id && decS.decisions.length===1
+  && dec1.criteria.some(c=>c.kind==='goal'&&c.source==='recorded')
+  && dec1.criteria.some(c=>c.kind==='constraint')
+  && dec1.criteria.some(c=>c.kind==='value')
+  && dec1.criteria.some(c=>c.source==='user'),
+  'DEC1 create: options deduped, criteria from goals/constraints/values + his own');
+// decision file: supporting/opposing by declared rules, verbal counts
+const decFile1=C.decisionFile(decS,dec1.id);
+const decOpt1=decFile1.options[0];
+ok(decOpt1.supporting.length>=2 && decOpt1.opposing.length===1
+  && decOpt1.goalsTouched.length===1
+  && decOpt1.constraintsTouched.length===1
+  && decOpt1.summary.includes('مؤيد') && decOpt1.summary.includes('معارض')
+  && decOpt1.criteria.length===dec1.criteria.length
+  && decOpt1.unknowns.length>=0
+  && !decFile1.insufficient,
+  'DEC2 decisionFile: supporting/opposing evidence, goals/constraints touched, verbal summary');
+// no numeric score / ranking / percentage anywhere in the file
+const decJson=JSON.stringify(decFile1);
+ok(!/"(score|rank|ranking|probability|percent|confidence)"/i.test(decJson)
+  && !decJson.includes('%'),
+  'DEC3 no numeric score, ranking or percentage in decision file');
+// thin data honesty
+const thinS=C.normalizeState(C.emptyState());
+const thinD=C.createDecision(thinS,{title:'قرار بلا بيانات؟',
+  options:['خيار وحيد غامض']});
+const thinFile=C.decisionFile(thinS,thinD.id);
+ok(thinFile.insufficient
+  && thinFile.note.includes('بيانات قليلة — لا يكفي للحكم')
+  && thinFile.options[0].insufficient
+  && thinFile.options[0].unknowns.length>=2
+  && thinFile.unknowns.length>=1,
+  'DEC4 thin data says بيانات قليلة, unknowns stated, nothing invented');
+// decide: choice + reason as FACT, review in two weeks by default
+const decPast=new Date(Date.now()-15*86400000).toISOString();
+C.decideOption(decS,dec1.id,dec1.options[0].id,
+  {reason:'أجرب شهراً واحداً',nowIso:decPast});
+const decEv=decS.evidence.find(e=>e.id===dec1.evidenceId);
+ok(dec1.status==='decided' && dec1.chosenOptionId===dec1.options[0].id
+  && dec1.reason==='أجرب شهراً واحداً'
+  && Math.round((new Date(dec1.reviewAt)-new Date(decPast))/86400000)===14
+  && decEv && decEv.epistemic==='FACT' && decEv.type==='decision'
+  && decEv.body.includes('أجرب شهراً واحداً'),
+  'DEC5 decideOption records choice+reason as FACT, review +14 days');
+// due reviews + defer
+ok(C.dueDecisionReviews(decS).length===1
+  && C.dueDecisionReviews(decS)[0].id===dec1.id,
+  'DEC6 due review surfaces after its date');
+C.deferDecisionReview(decS,dec1.id,14);
+ok(C.dueDecisionReviews(decS).length===0,
+  'DEC7 defer pushes the review, no nagging');
+// adaptive question for a due review, above bank, answering closes it
+const decS2=C.normalizeState(C.emptyState());
+const dec2=C.createDecision(decS2,{title:'هل أتعلم لغة جديدة؟',
+  topic:'learning',options:['أبدأ دروس اللغة','أؤجل']});
+C.decideOption(decS2,dec2.id,dec2.options[0].id,
+  {reason:'للعمل',nowIso:decPast});
+const decAq=C.adaptiveQuestions(decS2,QUESTIONS);
+const decCand=decAq.candidates.find(c=>c.source==='decision-review');
+const decBank=decAq.candidates.find(c=>c.source==='bank');
+ok(decCand && decCand.text.includes('ماذا حدث فعلاً')
+  && decCand.why.includes('مراجعة قرارك')
+  && (!decBank || decCand.voi.score>decBank.voi.score),
+  'DEC8 adaptive decision-review question above bank, declared reason');
+const decAns=C.answerAdaptiveQuestion(decS2,decCand.id,
+  {freeText:'بدأت فعلاً وأكملت ثلاثة دروس'},QUESTIONS);
+ok(decAns && decAns.closed==='decision-reviewed'
+  && dec2.status==='reviewed'
+  && dec2.outcome.actual.includes('ثلاثة دروس')
+  && decAns.evidence && decAns.evidence.epistemic==='FACT'
+  && C.dueDecisionReviews(decS2).length===0,
+  'DEC9 answering the review records the outcome and closes it');
+// outcome + lesson as classified evidence, hypothesis tested
+const decS3=C.normalizeState(C.emptyState());
+const decHypEv=C.addEvidence(decS3,{type:'personal',
+  body:'ألتزم أكثر عندما أبدأ بخطوة صغيرة',domain:'thinking',
+  tags:['manual']});
+decS3.hypotheses['h-dec']={id:'h-dec',
+  text:'الخطوات الصغيرة تنجح معي',evidence:[decHypEv.id],
+  opposingEvidence:[],epistemic:'HYPOTHESIS',
+  inferenceStatus:'NEEDS_REVIEW',supportLabel:'يحتاج إلى تحقق',
+  history:[]};
+const dec3=C.createDecision(decS3,{title:'خطوة صغيرة أم قفزة؟',
+  options:['خطوة صغيرة كل يوم'],hypothesisId:'h-dec'});
+C.decideOption(decS3,dec3.id,dec3.options[0].id,{reason:'أجرب'});
+C.recordDecisionOutcome(decS3,dec3.id,
+  {actual:'التزمت أسبوعين كاملين',lesson:'الصغير المستمر ينجح',
+   verdict:'worked'});
+const decOutEv=decS3.evidence.find(e=>e.id===dec3.outcome.evidenceId);
+const decLessonEv=decS3.evidence.find(e=>
+  e.tags&&e.tags.includes('decision-lesson'));
+ok(dec3.status==='reviewed' && decOutEv
+  && decOutEv.epistemic==='FACT'
+  && decOutEv.tags.includes('decision-outcome')
+  && decLessonEv && decLessonEv.body==='الصغير المستمر ينجح'
+  && decS3.hypotheses['h-dec'].inferenceStatus==='ACTIVE'
+  && decS3.hypotheses['h-dec'].epistemic==='HYPOTHESIS',
+  'DEC10 outcome+lesson saved as FACT, linked hypothesis tested not promoted');
+// deleted / expired evidence never counts; repetition counts once
+const decS4=C.normalizeState(C.emptyState());
+const decGoalEv=C.addEvidence(decS4,{type:'goal',
+  body:'هدف التصوير المهني واضح',domain:'work',tags:['goal']});
+decS4.evidence.push({id:C.uid('ev'),type:'goal',
+  title:'هدف التصوير المهني واضح',body:'هدف التصوير المهني واضح',
+  source:'user',date:new Date().toISOString(),
+  recordedAt:new Date().toISOString(),status:'active',domain:'work',
+  tags:['goal'],entityIds:[],history:[]});
+const decExpEv=C.addEvidence(decS4,{type:'personal',
+  body:'قيد التصوير القديم انتهى',domain:'work',tags:['constraint'],
+  validUntil:new Date(Date.now()-86400000).toISOString()});
+const dec4=C.createDecision(decS4,{title:'قرار التصوير؟',
+  options:['أبدأ التصوير']});
+const decFile4a=C.decisionFile(decS4,dec4.id);
+C.deleteEvidence(decS4,decGoalEv.id);
+const decFile4b=C.decisionFile(decS4,dec4.id);
+ok(decFile4a.options[0].supporting.length===1
+  && decFile4a.options[0].opposing.length===0
+  && decFile4b.options[0].supporting.length===1
+  && decFile4b.options[0].supporting[0].evidenceId!==decGoalEv.id,
+  'DEC11 deleted/expired evidence excluded, duplicate body counted once');
+// old state without decisions loads with zero loss
+const v17state=JSON.parse(JSON.stringify(decS));
+delete v17state.decisions;
+const restoredV17=C.normalizeState(Object.assign(C.emptyState(),v17state));
+ok(Array.isArray(restoredV17.decisions)
+  && restoredV17.decisions.length===0
+  && restoredV17.evidence.length===decS.evidence.length
+  && Object.keys(restoredV17.answers).length
+    ===Object.keys(decS.answers).length,
+  'DEC12 v17 state without decisions loads with zero loss');
+// export + context consumers carry decisions and outcomes
+const decPkg=C.exportPackage(decS3,QUESTIONS);
+const decCtx=C.buildContext(decS,{text:'قرار التصوير الإضافي',
+  topic:'work'});
+const decCtxExp=C.contextExport(decS,{text:'قرار التصوير الإضافي',
+  topic:'work'});
+ok(decPkg.decisions.length===1
+  && decPkg.decisions[0].outcome.actual.includes('أسبوعين')
+  && decCtx.decisions.length>=1
+  && decCtx.decisions[0].options[0].summary.includes('مؤيد')
+  && JSON.stringify(decCtxExp).includes('هل أبدأ التصوير'),
+  'DEC13 export includes decisions+outcomes, context attaches matching decision');
+// past similar decisions shown with outcomes in a new file
+const dec5=C.createDecision(decS3,{title:'خطوة صغيرة جديدة؟',
+  options:['خطوة صغيرة أخرى']});
+const decFile5=C.decisionFile(decS3,dec5.id);
+ok(decFile5.pastDecisions.length===1
+  && decFile5.pastDecisions[0].outcome.includes('أسبوعين')
+  && decFile5.pastDecisions[0].lesson.includes('الصغير'),
+  'DEC14 past similar decision shown with outcome and lesson');
+// UI: parallel step inside existing sections, version badge v18
+const appSrcDec=require('fs').readFileSync(__dirname+'/app.js','utf8');
+const idxSrcDec=require('fs').readFileSync(__dirname+'/index.html','utf8');
+ok(appSrcDec.includes('احفظه كقرار بخياراتك')
+  && appSrcDec.includes('decisionReviewHTML')
+  && appSrcDec.includes('أحتاج وقتاً آخر')
+  && appSrcDec.includes('قراراتي')
+  && appSrcDec.includes('افتح ملف القرار')
+  && appSrcDec.includes('قرار حان وقت مراجعته')
+  && idxSrcDec.includes('>'+C.APP_VERSION+'<'),
+  'DEC15 UI: save-as-decision, due review, past decisions, badge matches');
+
+
 // Backup round-trip (plain JSON state)
 const restored = JSON.parse(JSON.stringify({ kind: 'plis-backup', state: s3 }));
 ok(restored.state.evidence.length === s3.evidence.length && restored.state.nodes.length === s3.nodes.length,
