@@ -4595,6 +4595,293 @@ ok(!/%|احتمال \d/.test(JSON.stringify(o6.insights)),
 }
 
 
+// ---- v44 Proactive Intelligence acceptance (PRO44-1..12+) ----
+{
+  const mk=()=>C.normalizeState(C.emptyState());
+  const ev=(s,body,type,domain,tags)=>C.addEvidence(s,
+    {body,type:type||'personal',domain:domain||'thinking',
+     tags:tags||['manual'],source:'user',epistemic:'FACT'});
+  const goal=(s,body,domain)=>ev(s,body,'goal',domain||'goals',['goal']);
+  const now=()=>new Date().toISOString();
+  const hasNumber=v=>typeof v==='number'
+    ||(v&&typeof v==='object'
+      &&Object.keys(v).some(k=>hasNumber(v[k])));
+  const gapState=()=>{
+    const s=mk();
+    const g=goal(s,'هدفي أتعلم الإنجليزية للعمل في المقهى','learning');
+    ev(s,'أؤجل دراسة الإنجليزية كل يوم وألعب بالهاتف',
+      'personal','learning',['behaviour-gap']);
+    return {s,g};};
+
+  // 1 a new recorded change signal becomes one presented initiative
+  const t1=gapState();
+  const r1=C.syncProactive(t1.s,now(),QUESTIONS);
+  const w1=C.proactiveView(t1.s).presented
+    .find(i=>i.type==='WARNING');
+  ok(r1.created>=1&&w1&&w1.status==='PRESENTED'
+    &&w1.evidenceRefs.length>=1&&w1.reason.length>10
+    &&w1.history.map(h=>h.to).join(',')
+      .includes('DETECTED,VALIDATED,PRESENTED')
+    &&w1.rankReason.includes('قدّمتها'),
+    'PRO44-1 new signal presented once with evidence, reason, life cycle');
+
+  // 2 no repetition: re-sync and full reanalyze never duplicate
+  const count2=t1.s.proactiveInitiatives.length;
+  const hist2=w1.history.length;
+  C.syncProactive(t1.s,now(),QUESTIONS);
+  C.processEvent(t1.s,{type:'reanalyze',questions:QUESTIONS},{});
+  ok(t1.s.proactiveInitiatives.length===count2
+    &&t1.s.proactiveInitiatives.find(i=>i.id===w1.id)
+      .history.length===hist2
+    &&t1.s.proactiveInitiatives.find(i=>i.id===w1.id)
+      .presentedCount===1,
+    'PRO44-2 repeated analysis never duplicates or re-presents');
+
+  // 3 rejection respected while nothing changes
+  const t3=gapState();
+  C.syncProactive(t3.s,now(),QUESTIONS);
+  const w3=C.proactiveView(t3.s).presented
+    .find(i=>i.type==='WARNING');
+  C.setProactiveStatus(t3.s,w3.id,'reject',{});
+  C.syncProactive(t3.s,now(),QUESTIONS);
+  const rec3=t3.s.proactiveInitiatives.find(i=>i.id===w3.id);
+  ok(rec3.status==='REJECTED'
+    &&!C.proactiveView(t3.s).presented
+      .some(i=>i.id===w3.id)
+    &&rec3.userWord.action==='reject'
+    &&rec3.history.some(h=>h.to==='REJECTED'),
+    'PRO44-3 rejection respected, his word kept, no nagging');
+
+  // 4 documented context change after rejection returns it, openly
+  ev(t3.s,'تركت دراسة الإنجليزية أسبوعاً كاملاً بسبب السهر',
+    'personal','learning',['behaviour-gap']);
+  C.syncProactive(t3.s,now(),QUESTIONS);
+  ok(rec3.status==='PRESENTED'
+    &&rec3.history.some(h=>h.to==='REJECTED')
+    &&rec3.history.some(h=>h.to==='PRESENTED'
+      &&h.reason.includes('تغيّر')),
+    'PRO44-4 changed context after rejection returns it with history');
+
+  // 5 higher-importance signal presented before a lighter one
+  const t5=mk();
+  goal(t5,'هدفي أتعلم التصوير بالهاتف للعمل','work');
+  ev(t5,'عندي كاميرا هاتف جيدة لا أستعملها للتصوير',
+    'resource','work',['resource-unused']);
+  C.syncProactive(t5,now(),QUESTIONS);
+  goal(t5,'هدفي أنام مبكراً لأستيقظ نشيطاً','health');
+  ev(t5,'أسهر كل ليلة على الهاتف رغم هدف النوم المبكر',
+    'personal','health',['behaviour-gap']);
+  C.syncProactive(t5,now(),QUESTIONS);
+  const pres5=C.proactiveView(t5).presented;
+  ok(pres5.length>=2&&pres5[0].type==='WARNING'
+    &&pres5[0].rankReason.length>10,
+    'PRO44-5 higher-importance warning ranks first, reason spoken');
+
+  // 6 similar signals about one goal grouped into one initiative
+  const t6=gapState();
+  ev(t6.s,'عندي كتاب إنجليزية قديم في البيت لا أفتحه',
+    'resource','learning',['resource-unused']);
+  C.syncProactive(t6.s,now(),QUESTIONS);
+  const goalInits=t6.s.proactiveInitiatives
+    .filter(i=>i.goalId===t6.g.id);
+  ok(goalInits.length===1
+    &&goalInits[0].mergedFrom.length>=2
+    &&goalInits[0].reason.includes('مبادرة واحدة'),
+    'PRO44-6 similar signals grouped into a single initiative');
+
+  // 7 one V37 gap question, never repeated, gone once answered
+  const t7=mk();
+  const e7a=ev(t7,'النوم المبكر يساعدني على العمل','personal','health',['manual']);
+  const e7b=ev(t7,'النوم المبكر لا يغير شيئاً في عملي','personal','health',['manual']);
+  const inf7=C.createInference(t7,{title:'النوم المبكر والعمل',
+    idea:'النوم المبكر يساعد العمل',evidence:[e7a.id]});
+  C.addCounterEvidence(t7,inf7.id,e7b.id);
+  C.syncProactive(t7,now(),[]);
+  const q7=t7.proactiveInitiatives
+    .filter(i=>i.type==='QUESTION');
+  C.syncProactive(t7,now(),[]);
+  ok(q7.length===1
+    &&t7.proactiveInitiatives
+      .filter(i=>i.type==='QUESTION').length===1
+    &&q7[0].questionText.length>5,
+    'PRO44-7 single V37 question initiative, never duplicated');
+  t7.questionRecords.push({id:'qr-pro44',text:q7[0].questionText,
+    status:'ANSWERED',createdAt:now()});
+  C.syncProactive(t7,now(),[]);
+  ok(q7[0].status==='EXPIRED'
+    &&!C.proactiveView(t7).presented
+      .some(i=>i.type==='QUESTION'),
+    'PRO44-7b answered question never asked again');
+
+  // 8 expiry when its recorded reason disappears
+  const t8=gapState();
+  C.syncProactive(t8.s,now(),QUESTIONS);
+  const w8=C.proactiveView(t8.s).presented
+    .find(i=>i.type==='WARNING');
+  const gapEv=t8.s.evidence
+    .find(e=>(e.tags||[]).includes('behaviour-gap'));
+  C.deleteEvidence(t8.s,gapEv.id);
+  C.syncProactive(t8.s,now(),QUESTIONS);
+  const rec8=t8.s.proactiveInitiatives.find(i=>i.id===w8.id);
+  ok(rec8.status==='EXPIRED'&&rec8.expiredAt
+    &&rec8.history.some(h=>h.to==='EXPIRED'
+      &&h.reason.includes('زال سببها')),
+    'PRO44-8 initiative expires with date when its reason is gone');
+
+  // 9 follow-up: finished experiment awaits result, resolves after it
+  const t9=mk();
+  const x9=C.createExperiment(t9,
+    {title:'أدرس إنجليزية عشر دقائق صباحاً'});
+  x9.date=new Date(Date.now()-9*86400000).toISOString();
+  C.syncProactive(t9,now(),QUESTIONS);
+  const f9=C.proactiveView(t9).presented
+    .find(i=>i.type==='FOLLOW_UP');
+  ok(!!f9&&f9.experimentId===x9.id,
+    'PRO44-9 ended experiment becomes a follow-up initiative');
+  C.setProactiveStatus(t9,f9.id,'follow',{});
+  const o9=C.processEvent(t9,{type:'outcome.recorded',
+    payload:{kind:'experiment',sourceId:x9.id,
+      verdict:'success',actual:'درست كل صباح',
+      lesson:'البدء الصغير ينجح'}},{});
+  const rec9=t9.proactiveInitiatives.find(i=>i.id===f9.id);
+  ok(o9.ok&&rec9.status==='RESOLVED'&&rec9.resolvedAt
+    &&rec9.history.some(h=>h.to==='ACCEPTED'),
+    'PRO44-9b recorded result resolves the followed initiative');
+
+  // 10 no initiative without recorded evidence or a recorded link
+  const t10=mk();
+  ev(t10,'اليوم جميل والجو صافٍ','personal','thinking',['manual']);
+  C.syncProactive(t10,now(),QUESTIONS);
+  ok(C.proactiveView(t10).presented.every(i=>
+      i.evidenceRefs.length||i.opposingRefs.length
+      ||i.goalId||i.decisionId||i.experimentId
+      ||i.opportunityId||i.lessonId||i.questionText),
+    'PRO44-10 no initiative is presented without evidence');
+  const empty10=mk();
+  const rEmpty=C.syncProactive(empty10,now(),QUESTIONS);
+  ok(rEmpty.total===0&&rEmpty.noAction
+    &&C.proactiveView(empty10).noActionText
+      .includes('لا حاجة لأي إجراء الآن'),
+    'PRO44-10b empty memory: explicit NO_ACTION, nothing invented');
+
+  // 11 honest background limits, absence is not evidence
+  ok(C.PROACTIVE_LIMITS.includes('لا أراقبك')
+    &&C.PROACTIVE_LIMITS.includes('التطبيق مغلق')
+    &&C.PROACTIVE_LIMITS.includes('لا توجد تنبيهات في الخلفية')
+    &&C.PROACTIVE_ABSENCE.includes('غياب التسجيل ليس دليلاً')
+    &&Object.keys(C.PROACTIVE_TYPE_AR).length===7
+    &&!!C.PROACTIVE_TYPE_AR.NO_ACTION,
+    'PRO44-11 limits and absence stated, seven declared types');
+
+  // 12 no flooding: many signals, small presented cap, rest waiting
+  const t12=mk();
+  [['أتعلم الإنجليزية للعمل','learning'],
+   ['أنام مبكراً كل ليلة','health'],
+   ['أدخر مالاً كل شهر','money'],
+   ['أزور والديّ كل أسبوع','family'],
+   ['أمارس الرياضة صباحاً','health'],
+   ['أطور عملي في المقهى','work']].forEach(([body,dom],idx)=>{
+    goal(t12,'هدفي '+body,dom);
+    ev(t12,'أؤجل هدفي '+body+' كل يوم بلا سبب واضح '+idx,
+      'personal',dom,['behaviour-gap']);});
+  C.syncProactive(t12,now(),QUESTIONS);
+  const v12=C.proactiveView(t12);
+  ok(v12.presented.length<=3&&v12.waiting.length>=1,
+    'PRO44-12 presentation cap holds, the rest wait quietly');
+
+  // deferral by his word, returns only after its date
+  const t13=gapState();
+  C.syncProactive(t13.s,now(),QUESTIONS);
+  const w13=C.proactiveView(t13.s).presented
+    .find(i=>i.type==='WARNING');
+  C.setProactiveStatus(t13.s,w13.id,'defer',{deferDays:7});
+  C.syncProactive(t13.s,now(),QUESTIONS);
+  const stillDeferred=w13.status==='DEFERRED';
+  C.syncProactive(t13.s,
+    new Date(Date.now()+8*86400000).toISOString(),QUESTIONS);
+  ok(stillDeferred&&w13.status==='PRESENTED'
+    &&w13.history.some(h=>h.to==='DEFERRED'),
+    'PRO44-X deferral respected until its date, then returns');
+
+  // discoveries integration: no duplicate idea in the registry
+  const t14=gapState();
+  C.processEvent(t14.s,{type:'reanalyze',questions:QUESTIONS},{});
+  const insCount=t14.s.insights.length;
+  C.syncProactive(t14.s,now(),QUESTIONS);
+  const linked=t14.s.proactiveInitiatives
+    .filter(i=>i.insightId);
+  ok(t14.s.insights.length===insCount
+    &&linked.every(i=>t14.s.insights
+      .some(ins=>ins.id===i.insightId)),
+    'PRO44-X initiatives link to discoveries, never duplicate them');
+
+  // export + readable archive: words only, limits carried
+  const t15=gapState();
+  C.syncProactive(t15.s,now(),QUESTIONS);
+  const pkg15=C.exportPackage(t15.s,QUESTIONS);
+  ok(pkg15.proactive&&!hasNumber(pkg15.proactive)
+    &&pkg15.proactive.limits.includes('لا أراقبك')
+    &&pkg15.instructions.includes('proactive')
+    &&C.readableArchive(t15.s).includes('مبادرات تستحق نظري')
+    &&C.readableArchive(t15.s).includes('لا أراقبك'),
+    'PRO44-X Muse package and readable archive carry words only');
+
+  // UI: small cap in my day, full list in discoveries, pipeline writes
+  const appSrc44=require('fs')
+    .readFileSync(__dirname+'/app.js','utf8');
+  const idxSrc44=require('fs')
+    .readFileSync(__dirname+'/index.html','utf8');
+  ok(appSrc44.includes('مبادرات تستحق نظرك')
+    &&appSrc44.includes('لا حاجة لأي إجراء الآن')
+    &&appSrc44.includes('data-pro-act')
+    &&appSrc44.includes("orchestrateApply('proactive-'")
+    &&appSrc44.includes('proactiveHomeHTML(savedCount)')
+    &&appSrc44.includes('h+=proactiveDeepHTML();')
+    &&(idxSrc44.match(/id="sec-/g)||[]).length===5,
+    'PRO44-X UI in my day and discoveries, five sections only');
+
+  // 60 answers: bounded, nothing lost
+  const t16=mk();
+  QUESTIONS.forEach(q=>C.applyAnswer(t16,q,q.options[0],null));
+  const r16=C.processEvent(t16,
+    {type:'reanalyze',questions:QUESTIONS},{});
+  ok(r16.ok&&Object.keys(t16.answers).length===60
+    &&C.proactiveView(t16).presented.length<=3,
+    'PRO44-X 60 answers: bounded initiatives, no flood, no loss');
+
+  // old backup restores; records round-trip with his word
+  const t17=gapState();
+  C.syncProactive(t17.s,now(),QUESTIONS);
+  const w17=C.proactiveView(t17.s).presented[0];
+  C.setProactiveStatus(t17.s,w17.id,'reject',{});
+  const raw17=JSON.parse(JSON.stringify(t17.s));
+  delete raw17.proactiveInitiatives;
+  const restored17=C.normalizeState(raw17);
+  const round17=C.normalizeState(
+    JSON.parse(JSON.stringify(t17.s)));
+  ok(Array.isArray(restored17.proactiveInitiatives)
+    &&restored17.proactiveInitiatives.length===0
+    &&round17.proactiveInitiatives.length
+      ===t17.s.proactiveInitiatives.length
+    &&round17.proactiveInitiatives
+      .find(i=>i.id===w17.id).userWord.action==='reject',
+    'PRO44-X old backup restores, initiative history round-trips');
+
+  // pipeline failure rolls his word back whole
+  const t18=gapState();
+  C.syncProactive(t18.s,now(),QUESTIONS);
+  const w18=C.proactiveView(t18.s).presented[0];
+  const snap18=JSON.stringify(t18.s);
+  const r18=C.processEvent(t18.s,{type:'state.changed',
+    payload:{label:'proactive-reject'},questions:QUESTIONS},
+    {apply:st=>C.setProactiveStatus(st,w18.id,'reject',{}),
+     failAtStage:'InsightManagement'});
+  ok(!r18.ok&&r18.rolledBack
+    &&JSON.stringify(t18.s)===snap18,
+    'PRO44-X pipeline failure rolls back initiative word whole');
+}
+
+
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
 (async () => {
   const subtle = globalThis.crypto.subtle;

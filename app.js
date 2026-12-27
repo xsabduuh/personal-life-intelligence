@@ -1428,6 +1428,8 @@ function renderNow(){
       +'<button class="btn ghost" id="qod-skip">ليس الآن</button></div></div>';
   }
 
+  h+=proactiveHomeHTML(savedCount);
+
   /* أسبوعك باختصار: ثلاثة أسطر كحد أقصى */
   if(savedCount>0){
     try{
@@ -1567,7 +1569,7 @@ function renderNow(){
   }
   h+='</div></details>';
   el.innerHTML=h;
-  bindQuestions(el);bindDiscoveryActions(el,locals);bindImpQuestion(el);bindFollowup(el);bindAdaptive(el);bindDecisionActions(el);
+  bindQuestions(el);bindDiscoveryActions(el,locals);bindImpQuestion(el);bindFollowup(el);bindAdaptive(el);bindDecisionActions(el);bindProactiveActions(el);
   var bind=function(id,fn){var n=$(id);if(n)n.addEventListener('click',fn);};
   bind('#go-settings',function(){show('tools');
     var t=document.getElementById('tools');if(t)t.scrollIntoView({behavior:'smooth'});});
@@ -2114,6 +2116,121 @@ function bindSilentLinks(root){
       render();});});
 }
 
+/* ---- v44 مبادرات تستحق نظرك: طبقة تدخل واحدة فوق
+   التنبيهات والفرص والدروس والأهداف والموارد
+   والسيناريوهات. سقف عرض صغير في يومي، والقائمة الكاملة
+   بتاريخها في نظرة أعمق. المتابعة والتجاهل والتأجيل بيده،
+   وحدود الخلفية مكتوبة بصراحة. لا قسم سادس. ---- */
+var PRO_CLS={WARNING:'warn',OPPORTUNITY:'green',
+  FOLLOW_UP:'violet',QUESTION:'green',REVIEW:'warn',
+  INFORMATION:'',NO_ACTION:'green'};
+function proactiveCardHTML(x){
+  var refs=(x.evidenceRefs||[]).concat(x.opposingRefs||[]);
+  var links=[];
+  if(x.goalId)links.push('مرتبطة بهدف مسجل عندك');
+  if(x.decisionId)links.push('مرتبطة بقرار مسجل عندك');
+  if(x.experimentId)links.push('مرتبطة بتجربة مسجلة عندك');
+  if(x.opportunityId)links.push('مرتبطة بفرصة في اكتشافاتك');
+  if(x.lessonId)links.push('مرتبطة بدرس من نتائجك');
+  if(x.questionText)links.push('سؤالها واحد في سؤال اليوم');
+  var h='<div class="disc-card">'
+    +'<div class="disc-type '+(PRO_CLS[x.type]||'')+'">'
+    +esc(x.typeLabel||C.PROACTIVE_TYPE_AR[x.type]||x.type)
+    +' · '+esc(x.statusLabel||'')+'</div>'
+    +'<div class="disc-title">'+esc(x.title)+'</div>'
+    +'<p class="disc-desc">'+esc(x.reason||'')+'</p>'
+    +(x.nextStep?'<div class="next-line">خطوة ممكنة بيدك: '
+      +esc(x.nextStep)+'</div>':'')
+    +'<details class="fold"><summary>أرني الدليل ولماذا ظهرت</summary>'
+    +'<div class="fold-body">'
+    +'<p class="muted">'+esc(x.rankReason||'')+'</p>'
+    +(links.length?'<p class="muted">'+esc(links.join(' · '))
+      +'</p>':'')
+    +refs.slice(0,5).map(function(r){
+        return '<p class="b">'
+          +(r.relation==='opposes'?'يعارض: ':'من كلامك: ')
+          +'«'+esc(String(r.body||r.title||'').slice(0,120))
+          +'»</p>';}).join('')
+    +(!refs.length?'<p class="muted">دليلها سجلّها المرتبط '
+        +'عندك (تجربة أو قرار أو سؤال)، لا كلام مخترع.</p>':'')
+    +'<p class="muted">تاريخها: '
+    +(x.history||[]).map(function(hh){
+        return esc((hh.at?fmtDate(hh.at)+' ':'')
+          +(C.PROACTIVE_STATUS_AR[hh.to]||hh.to)
+          +' — '+hh.reason);}).join('؛ ')
+    +'</p></div></details>';
+  if(x.status==='PRESENTED')
+    h+='<div class="btn-row">'
+      +'<button class="btn" data-pro-act="follow" data-pro="'
+      +esc(x.id)+'">أتابعها</button>'
+      +'<button class="btn ghost" data-pro-act="defer" data-pro="'
+      +esc(x.id)+'">أجّلها أسبوعاً</button>'
+      +'<button class="btn ghost" data-pro-act="reject" data-pro="'
+      +esc(x.id)+'">ليست لي</button></div>';
+  else if(x.status==='ACCEPTED')
+    h+='<div class="btn-row">'
+      +'<button class="btn" data-pro-act="resolve" data-pro="'
+      +esc(x.id)+'">انتهت — حللتها</button>'
+      +'<button class="btn ghost" data-pro-act="reject" data-pro="'
+      +esc(x.id)+'">ليست لي</button></div>';
+  return h+'</div>';
+}
+function proactiveHomeHTML(savedCount){
+  if(!savedCount)return '';
+  var v;
+  try{v=C.proactiveView(state);}catch(e){return '';}
+  var shown=v.presented.filter(function(x){
+    return x.type!=='QUESTION';}).slice(0,2);
+  var h='<div class="sec-label">مبادرات تستحق نظرك</div>';
+  if(!shown.length){
+    if(v.presented.length)return '';
+    return h+'<div class="card"><p class="step-title" '
+      +'style="font-size:1.05rem">لا حاجة لأي إجراء الآن</p>'
+      +'<p>'+esc(v.noActionText)+'</p>'
+      +'<p class="muted">'+esc(v.limits)+' '
+      +esc(v.absenceNote)+'</p></div>';
+  }
+  shown.forEach(function(x){h+=proactiveCardHTML(x);});
+  h+='<p class="muted">'+esc(v.limits)+'</p>';
+  return h;
+}
+function proactiveDeepHTML(){
+  var v;
+  try{v=C.proactiveView(state);}catch(e){return '';}
+  var h='<div class="sec-label">مبادرات تستحق نظرك</div>';
+  h+='<p class="muted">'+esc(v.limits)+' '
+    +esc(v.absenceNote)+' المتابعة والتجاهل والتأجيل بيدك، '
+    +'وما رفضته لا يعود إلا إن تغيّر وضعك بدليل جديد من كلامك.</p>';
+  if(v.noAction&&!v.accepted.length)
+    h+='<div class="card"><p class="step-title" '
+      +'style="font-size:1.05rem">لا حاجة لأي إجراء الآن</p>'
+      +'<p>'+esc(v.noActionText)+'</p></div>';
+  v.presented.forEach(function(x){h+=proactiveCardHTML(x);});
+  v.accepted.forEach(function(x){h+=proactiveCardHTML(x);});
+  if(v.waiting.length)
+    h+='<p class="muted">وعندي '+v.waiting.length
+      +' مبادرة أخرى تحققت من دليلها وتنتظر دورها، '
+      +'لا أعرضها كلها حتى لا أغرقك.</p>';
+  return h;
+}
+function bindProactiveActions(root){
+  root.querySelectorAll('[data-pro-act]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var act=b.dataset.proAct;
+      var r=orchestrateApply('proactive-'+act,function(st){
+        return C.setProactiveStatus(st,b.dataset.pro,act,
+          {deferDays:7});});
+      if(!r.ok||!r.value)return;
+      save();
+      toast(act==='follow'
+        ?'سجلتها: تتابعها بنفسك. أخبرني بما يحدث.'
+        :act==='reject'
+          ?'حسناً، ليست لك. لن أعيدها إلا إن تغيّر وضعك بدليل جديد.'
+          :act==='defer'
+            ?'أجّلتها أسبوعاً. لن تزعجك قبل ذلك.'
+            :'سجلتها منتهية. أحسنت.');
+      render();});});
+}
 /* ---- v32 أنماطك: بوابة صدق الأنماط في نظرة أعمق ----
    بطاقة واحدة صادقة: أيام تسجيله الحقيقية وحالة البوابة،
    فلا نمط مدّعى قبل أيام كافية، والحدوث معاً لا يعني سبباً. */
@@ -2135,6 +2252,7 @@ function analysisHTML(){
     +' كل تنبيه يقول لك لماذا ظهر ومعه دليله، وتستطيع إخفاءه أو إنهاءه '
     +'فلا تتكرر عليك.</p></div>';
   h+=patternGateHTML();
+  h+=proactiveDeepHTML();
   h+=learningRecordsHTML(function(r){
     return r.kind==='pattern'||r.status==='CONTRADICTED'
       ||r.status==='NEEDS_EVIDENCE';});
@@ -2216,6 +2334,7 @@ function analysisHTML(){
   return h;
 }
 function bindSignalActions(root){
+  bindProactiveActions(root);
   bindSilentLinks(root);
   root.querySelectorAll('[data-learn-archive]').forEach(function(b){
     b.addEventListener('click',function(){
