@@ -5495,6 +5495,49 @@ ok(!/%|احتمال \d/.test(JSON.stringify(o6.insights)),
     'E2E46-15 empty start invents no discovery, initiative, opportunity or trait');
 }
 
+
+// ---- v47 Premium UI rebuild: design system + organization, V46 logic kept ----
+const ui47App=require('fs').readFileSync(__dirname+'/app.js','utf8');
+const ui47Idx=require('fs').readFileSync(__dirname+'/index.html','utf8');
+const ui47Css=require('fs').readFileSync(__dirname+'/styles.css','utf8');
+ok(['#08090B','#0D0E11','#17191D','#1D2025','#24272D','#202329',
+  'rgba(255,255,255,.07)','#F5F5F7','#A0A3AA','#70747D',
+  '#42C98A','#5599FF','#A58AFF','#E8AD55','#F06F76','#54C9D9']
+  .every(t=>ui47Css.includes(t)),
+  'UI47-1 exact layered palette and semantic accents');
+ok(ui47Css.includes('--r-card:22px')&&ui47Css.includes('--r-sub:17px')
+  &&ui47Css.includes('border-radius:24px')&&ui47Css.includes('font-size:29px')
+  &&ui47Css.includes('IBM Plex Sans Arabic'),
+  'UI47-2 card radii, hero radius, type scale, Arabic font');
+ok(ui47Css.includes('#dock{')&&ui47Css.includes('border-radius:24px')
+  &&ui47Css.includes('rgba(21,22,25')&&ui47Css.includes('env(safe-area-inset-bottom)')
+  &&ui47Css.includes('min-height:44px')&&ui47Css.includes('overflow-x:hidden')
+  &&ui47Css.includes('prefers-reduced-motion')&&ui47Css.includes('100dvh'),
+  'UI47-3 floating dock, safe area, 44px, no h-scroll, reduced motion');
+ok(['يومي','اكتشافات','قراراتي وتجاربي','ذاكرتي','أدواتي']
+  .every(t=>ui47Idx.includes(t))
+  &&(ui47Idx.match(/data-sec=/g)||[]).length===5
+  &&ui47Idx.includes('dir="rtl"')&&ui47Idx.includes('apple-touch-icon.png'),
+  'UI47-4 five sections only, RTL, icons untouched in markup');
+ok(ui47App.includes('metric-grid')&&ui47App.includes('data-metric-filter')
+  &&ui47App.includes('جودة الاكتشافات')&&ui47App.includes("discFilter==='blind'"),
+  'UI47-5 discoveries overview metrics and category tabs incl blind spots');
+ok(ui47App.includes('data-dectab')&&['القرارات','التجارب','الدروس','الأهداف','الموارد','السيناريوهات']
+  .every(t=>ui47App.includes(t)),
+  'UI47-6 decisions internal tabs, not one long page');
+ok(ui47App.includes('data-metric-mfilter')&&ui47App.includes('data-graph-zoom')
+  &&ui47App.includes('graph-hit')&&ui47Css.includes('.timeline'),
+  'UI47-7 memory type metrics, graph zoom/pan controls, timeline style');
+ok(ui47App.includes('bridge-state')&&ui47App.includes('set-group')
+  &&ui47App.includes('إدارة بياناتك')&&ui47App.includes('deep-preview')
+  &&ui47App.includes('bk-import')&&ui47App.includes('reset-all'),
+  'UI47-8 tools bridge state, data management, backup/restore kept');
+ok(ui47App.includes('orchestrateApply')&&ui47App.includes('orchestrate(')
+  &&!ui47App.includes('localStorage.setItem'),
+  'UI47-9 writes still via orchestration, no parallel storage');
+ok(C.APP_VERSION==='v47'&&ui47Idx.includes('>v47<'),
+  'UI47-10 version v47 badge matches core');
+
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
 (async () => {
   const subtle = globalThis.crypto.subtle;

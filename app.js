@@ -8,6 +8,7 @@ var state=C.emptyState();
 var _vb=document.getElementById('app-version'); if(_vb&&C.APP_VERSION)_vb.textContent=C.APP_VERSION;
 var currentSec='now', memSearch='', selectedNode=null;
 var selectedGraphId='', graphFrom='', graphTo='', graphPathResult=null;
+var graphZoom=1, graphPanX=0, graphPanY=0; /* v47 عرض الخريطة فقط */
 var discFilter='all', memFilter='all', discDetail=null, memDetail=null, composerType=''; /* v34: الالتقاط كما هو أولاً، الترتيب لاحقاً أو أبداً */
 var homeMode=null; /* null | 'question' | 'capture' | 'impq' | 'followup' */
 var impqDismissed=false; /* «ليس الآن» لهذه الجلسة فقط، يعود عند الفتح القادم */
@@ -357,6 +358,9 @@ function screenHead(kicker,title,desc,withSettings){
   return '<div class="screen-head"><div class="grow">'
     +(kicker?'<div class="screen-kicker">'+esc(kicker)+'</div>':'')
     +'<h1 class="screen-title">'+esc(title)+'</h1>'
+    +(title==='يومي'?'<div class="screen-date">'
+      +esc(new Date().toLocaleDateString('ar-MA',{weekday:'long',day:'numeric',month:'long',year:'numeric'}))
+      +'</div>':'')
     +(desc?'<p class="screen-desc">'+esc(desc)+'</p>':'')
     +'</div>'
     +(withSettings?'<button class="icon-btn" id="go-settings" aria-label="الأدواتي">'+ICON.settings+'</button>':'')
@@ -1450,7 +1454,7 @@ function renderNow(){
       var wk=C.weeklySummary(state);
       h+='<div class="sec-label">أسبوعك باختصار</div><div class="card">'
         +wk.lines.slice(0,3).map(function(l){
-          return '<p>'+esc(l)+'</p>';}).join('')
+          return '<div class="kv"><span class="k">'+esc(l)+'</span></div>';}).join('')
         +'</div>';
     }catch(e){}
   }
@@ -2579,17 +2583,37 @@ function renderDiscoveries(){
     }
     discDetail=null;
   }
-  var filters=[['all','الكل'],['opportunity','فرص'],['pattern','أشياء تتكرر'],
-    ['contradiction','كلام متعارض'],['risk','أشياء تحذّرك'],['questions','أسئلة تنتظرك'],
-    ['analysis','نظرة أعمق']];
+  var filters=[['all','الكل'],['opportunity','الفرص'],['blind','أشياء قد لا تراها'],
+    ['contradiction','التناقضات'],['risk','المخاطر'],['pattern','الأنماط'],
+    ['questions','أسئلة تنتظرك'],['analysis','جودة الاكتشافات']];
   var h=screenHead('','اكتشافات','أشياء ربطتها من كلامك. كل واحد مع دليله.',false);
+  var obCount=currentOpportunities();
+  function catN(c){return all.filter(function(x){return x.cat===c;}).length;}
+  h+='<div class="metric-grid">'
+    +'<button class="metric em" data-metric-filter="opportunity"><span class="num">'
+    +(catN('opportunity')+obCount.opportunities.length)+'</span><span class="lbl">فرص</span></button>'
+    +'<button class="metric vi" data-metric-filter="blind"><span class="num">'
+    +obCount.blindSpots.length+'</span><span class="lbl">قد لا تراها</span></button>'
+    +'<button class="metric rd" data-metric-filter="contradiction"><span class="num">'
+    +catN('contradiction')+'</span><span class="lbl">تناقضات</span></button>'
+    +'<button class="metric am" data-metric-filter="risk"><span class="num">'
+    +catN('risk')+'</span><span class="lbl">مخاطر</span></button>'
+    +'<button class="metric bl" data-metric-filter="pattern"><span class="num">'
+    +catN('pattern')+'</span><span class="lbl">أنماط</span></button>'
+    +'<button class="metric cy" data-metric-filter="analysis"><span class="num">'
+    +all.length+'</span><span class="lbl">كل الاكتشافات</span></button></div>';
   h+='<div class="chips">'+filters.map(function(f){
     return '<button class="chip'+(discFilter===f[0]?' active':'')
       +'" data-dfilter="'+f[0]+'">'+f[1]+'</button>';}).join('')+'</div>';
   if(discFilter!=='analysis')
     h+='<p class="muted">'+all.length+' اكتشافاً من كلامك، كل واحد بدليله خلف زر.</p>';
 
-  if(discFilter==='analysis'){
+  if(discFilter==='blind'){
+    var obB=currentOpportunities();
+    if(!obB.blindSpots.length)
+      h+='<div class="card"><div class="empty">لا شيء خفي ظاهر الآن. كلما سجلت أكثر، رأيت أكثر.</div></div>';
+    obB.blindSpots.forEach(function(item){h+=opportunityCardHTML(item);});
+  }else if(discFilter==='analysis'){
     h+=analysisHTML();
   }else if(discFilter==='questions'){
     var impq=C.pendingImportedQuestions(state);
@@ -2622,6 +2646,8 @@ function renderDiscoveries(){
   bindDiscoveryActions(el,locals);bindSignalActions(el);bindDecisionActions(el);bindStale(el);bindStrategic(el);
   el.querySelectorAll('[data-dfilter]').forEach(function(b){
     b.addEventListener('click',function(){discFilter=b.dataset.dfilter;render();});});
+  el.querySelectorAll('[data-metric-filter]').forEach(function(b){
+    b.addEventListener('click',function(){discFilter=b.dataset.metricFilter;render();});});
   el.querySelectorAll('[data-disc-detail]').forEach(function(b){
     b.addEventListener('click',function(){
       discDetail=b.dataset.discDetail;render();window.scrollTo(0,0);});});
@@ -2639,7 +2665,12 @@ function graphHTML(){
   var h='<p class="muted">هذه خريطة حياتك، كل مجال في جهته ولونه. المس أي نقطة لترى اسمها وروابطها.</p>';
   var W=360,H=360;
   var pos=C.graphLayout(state.nodes,W);
-  h+='<svg id="graph" viewBox="0 0 '+W+' '+H+'">';
+  var vw=W/graphZoom, vh=H/graphZoom;
+  h+='<div class="graph-tools"><button data-graph-zoom="in">تكبير</button>'
+    +'<button data-graph-zoom="out">تصغير</button>'
+    +'<button data-graph-zoom="left">تحريك</button>'
+    +'<button data-graph-zoom="reset">إعادة</button></div>';
+  h+='<svg id="graph" viewBox="'+graphPanX+' '+graphPanY+' '+vw+' '+vh+'">';
   state.links.forEach(function(l){
     if(l.status==='invalidated'||!pos[l.from]||!pos[l.to])return;
     h+='<line x1="'+pos[l.from].x+'" y1="'+pos[l.from].y+'" x2="'+pos[l.to].x+'" y2="'+pos[l.to].y
@@ -2931,6 +2962,7 @@ function experimentsHTML(){
    العلاقة بأدلة مسجلة لا تشابه كلمات، الأولوية بأهميتك أنت،
    والسيناريو شرطي لا تنبؤ، ولا هدف يُلغى إلا بكلمتك. ---- */
 var stratWhatIfShown=null;
+var decTab='decisions'; /* v47: تصنيفات داخلية، لا صفحة واحدة طويلة */
 function strategicGoalCardHTML(g,analysis){
   var h='<div class="disc-card"><div class="disc-type '
     +(g.status==='BLOCKED'||g.status==='AT_RISK'?'warn'
@@ -3474,14 +3506,21 @@ function renderDecisions(){
   var h=screenHead('','قراراتي وتجاربي',
     'قراراتك، وتجاربك الصغيرة، وما تعلمته منها.',false);
   h+='<button class="btn" id="dec-new">عندي قرار جديد — ساعدني أفكر</button>';
-  h+=waitingHTML();
-  h+=strategicHTML();
-  h+=resourcesHTML();
-  h+=scenariosHTML();
-  h+=decisionsListHTML();
-  h+=experimentsHTML();
-  h+=learningHTML();
+  var decTabs=[['decisions','القرارات'],['experiments','التجارب'],
+    ['lessons','الدروس'],['goals','الأهداف'],['resources','الموارد'],
+    ['scenarios','السيناريوهات']];
+  h+='<div class="chips" role="tablist">'+decTabs.map(function(t){
+    return '<button class="chip'+(decTab===t[0]?' active':'')
+      +'" data-dectab="'+t[0]+'">'+t[1]+'</button>';}).join('')+'</div>';
+  if(decTab==='decisions'){h+=waitingHTML();h+=decisionsListHTML();}
+  else if(decTab==='experiments'){h+=experimentsHTML();}
+  else if(decTab==='lessons'){h+=learningHTML();}
+  else if(decTab==='goals'){h+=strategicHTML();}
+  else if(decTab==='resources'){h+=resourcesHTML();}
+  else if(decTab==='scenarios'){h+=scenariosHTML();}
   el.innerHTML=h;
+  el.querySelectorAll('[data-dectab]').forEach(function(b){
+    b.addEventListener('click',function(){decTab=b.dataset.dectab;render();});});
   bindDecisionActions(el);bindSignalActions(el);bindStrategic(el);bindScenarios(el);
   var dn=$('#dec-new');
   if(dn)dn.addEventListener('click',function(){
@@ -3661,7 +3700,8 @@ function renderTools(){
   h+='<div class="card"><h2>أرسل ما جمعته إلى Muse</h2>'
     +'<p class="muted">Muse ينظر بعمق في كلامك ويربط أشياء قد لا تراها. '
     +'بياناتك لا تخرج من هاتفك إلا إذا نسختها أنت وأرسلتها.</p>'
-    +'<p class="muted" id="deep-status">'+esc(deepStatus)+'</p>'
+    +'<div class="bridge-state"><span class="dot green"></span>'
+    +'<span id="deep-status">'+esc(deepStatus||'الحزمة تُجهز من بياناتك عند النسخ')+'</span></div>'
     +'<p class="muted">ما سترسله:</p>'
     +C.sessionLayers(state).lines.map(function(l){
         return '<p class="muted">'+esc(l)+'</p>';}).join('')
@@ -3699,11 +3739,25 @@ function renderTools(){
     +'بلا التطبيق، حتى بعد سنوات. هي للقراءة والحفظ، والنسخة '
     +'العادية هي التي ترجع إلى التطبيق.</p>'
     +'<button class="btn ghost" id="bk-import">استرجع نسخة حفظتها من قبل</button></div>';
+  h+='<div class="sec-label">إدارة بياناتك</div>'
+    +'<div class="set-group">'
+    +'<button class="set-row" id="set-memory"><span class="grow">ذاكرتي'
+    +'<span class="sub">كل ما قلته، مرتباً وقابلاً للبحث</span></span>'
+    +'<span class="chev">'+ICON.chev+'</span></button>'
+    +'<button class="set-row" id="set-disc"><span class="grow">اكتشافاتي'
+    +'<span class="sub">فرص وتناقضات وجودة الاكتشافات</span></span>'
+    +'<span class="chev">'+ICON.chev+'</span></button>'
+    +'<div class="set-row"><span class="grow">مكان بياناتك'
+    +'<span class="sub">على هذا الهاتف فقط، ولا تخرج إلا بنسخك أنت</span></span></div>'
+    +'<div class="set-row"><span class="grow">نسخة التطبيق'
+    +'<span class="sub" dir="ltr">'+esc(C.APP_VERSION)+'</span></span></div></div>';
   h+='<div class="sec-label">البدء من الصفر</div>';
   h+='<div class="card"><h2>امحُ كل شيء وابدأ من جديد</h2>'
     +'<p class="muted">هذا يمحو كل ما قلته لي من هذا الهاتف. لا رجعة بعده.</p>'
     +'<button class="btn danger" id="reset-all">امحُ كل شيء</button></div>';
   el.innerHTML=h;
+  var sm=$('#set-memory');if(sm)sm.addEventListener('click',function(){show('memory');});
+  var sd=$('#set-disc');if(sd)sd.addEventListener('click',function(){show('discoveries');});
   bindTools(el);bindReconcile(el);bindValidation(el);
 }
 function bindTools(el){
@@ -3864,6 +3918,17 @@ function renderMemory(){
     +(memSearch?'<button class="search-clear" id="mem-search-clear" aria-label="امسح البحث">'
       +ICON.x+'</button>':'')
     +'</div>';
+  function typeN(t){return state.evidence.filter(function(e){
+    return e.status!=='deleted'&&e.status!=='superseded'&&e.type===t;}).length;}
+  var hypN=Object.keys(state.hypotheses||{}).filter(function(id){
+    return state.hypotheses[id].text&&!state.hypotheses[id].supersededBy;}).length;
+  h+='<div class="metric-grid">'
+    +'<button class="metric bl" data-metric-mfilter="personal"><span class="num">'+typeN('personal')+'</span><span class="lbl">شخصية</span></button>'
+    +'<button class="metric cy" data-metric-mfilter="event"><span class="num">'+typeN('event')+'</span><span class="lbl">أحداث</span></button>'
+    +'<button class="metric vi" data-metric-mfilter="decision"><span class="num">'+typeN('decision')+'</span><span class="lbl">قرارات</span></button>'
+    +'<button class="metric em" data-metric-mfilter="experiment"><span class="num">'+state.experiments.length+'</span><span class="lbl">تجارب</span></button>'
+    +'<button class="metric am" data-metric-mfilter="knowledge"><span class="num">'+typeN('knowledge')+'</span><span class="lbl">معرفة</span></button>'
+    +'<button class="metric rd" data-metric-mfilter="hypothesis"><span class="num">'+hypN+'</span><span class="lbl">لم تثبت بعد</span></button></div>';
   var filters=[['all','الكل'],['personal','معلومات شخصية'],['event','أحداث'],
     ['goal','أهداف'],['decision','قرارات'],['experiment','تجارب'],
     ['knowledge','معرفة'],['hypothesis','أفكار لم تثبت']];
@@ -3953,9 +4018,19 @@ function renderMemory(){
 
   el.querySelectorAll('[data-mfilter]').forEach(function(b){
     b.addEventListener('click',function(){memFilter=b.dataset.mfilter;render();});});
+  el.querySelectorAll('[data-metric-mfilter]').forEach(function(b){
+    b.addEventListener('click',function(){memFilter=b.dataset.metricMfilter;render();});});
   el.querySelectorAll('[data-mem-open]').forEach(function(b){
     b.addEventListener('click',function(){
       memDetail=b.dataset.memOpen;render();window.scrollTo(0,0);});});
+  el.querySelectorAll('[data-graph-zoom]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var a=b.dataset.graphZoom;
+      if(a==='in')graphZoom=Math.min(3,graphZoom*1.3);
+      else if(a==='out')graphZoom=Math.max(1,graphZoom/1.3);
+      else if(a==='left'){graphPanX=(graphPanX+40)%160;graphPanY=(graphPanY+25)%120;}
+      else{graphZoom=1;graphPanX=0;graphPanY=0;}
+      render();});});
   el.querySelectorAll('[data-node]').forEach(function(c){
     c.addEventListener('click',function(){selectedNode=c.dataset.node;
       selectedGraphId='node:'+selectedNode;render();});});
