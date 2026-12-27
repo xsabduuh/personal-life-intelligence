@@ -671,7 +671,7 @@ function decisionAnalysisHTML(d){
   if(!a)return '';
   var h='<div class="card"><div class="step-label">تحليل قرارك · '
     +esc(a.lifecycleLabel)+'</div>'
-    +'<p class="step-title" style="font-size:19px">'
+    +'<p class="step-title">'
     +esc(a.recommendation.label)+'</p>'
     +'<p>'+esc(a.recommendation.line)+'</p>'
     +'<p class="muted">'+esc(a.note)+'</p>';
@@ -815,7 +815,7 @@ function decisionHTML(d){
   file.options.forEach(function(o){
     h+='<div class="card"><div class="step-label">خيار'
       +(o.chosen?' · اخترته':'')+'</div>'
-      +'<p class="step-title" style="font-size:20px">'+esc(o.text)+'</p>'
+      +'<p class="step-title">'+esc(o.text)+'</p>'
       +'<p>'+esc(o.summary)+'.</p>'
       +'<p class="muted">'+esc(o.note)+'</p>';
     o.criteria.forEach(function(l){
@@ -1262,10 +1262,12 @@ function isStandalone(){
 function standaloneBannerHTML(savedCount){
   if(!savedCount||isStandalone())return '';
   return '<div class="card"><div class="step-label">حماية ذاكرتك</div>'
-    +'<p>أنت تفتحني من Safari. ثبّتني على الشاشة الرئيسية: '
+    +'<p class="b">ثبّتني على الشاشة الرئيسية حتى لا تضيع ذاكرتك.</p>'
+    +'<details class="fold"><summary>كيف؟ ولماذا؟</summary>'
+    +'<div class="fold-body"><p class="muted">أنت تفتحني من Safari. '
     +'زر المشاركة ثم «إضافة إلى الشاشة الرئيسية» — '
     +'Safari قد يحذف بيانات المواقع غير المستعملة، '
-    +'وذاكرتك هنا على هاتفك فقط.</p></div>';
+    +'وذاكرتك هنا على هاتفك فقط.</p></div></details></div>';
 }
 function staleHTML(){
   var stale=[];try{stale=C.staleFacts(state);}catch(e){}
@@ -1338,11 +1340,11 @@ function renderNow(){
     -new Date(lastEv.recordedAt||lastEv.date).getTime())/86400000)):null;
   h+='<div class="status-line"><span class="dot green"></span>'
     +(savedCount
-      ?'<span><b>'+savedCount+'</b> معلومة محفوظة في هاتفك</span>'
-       +(lastDays!==null?'<span>· آخر إضافة '+agoWord(lastDays)+'</span>':'')
-       +(aq.top?'<span>· سؤال واحد ينتظرك</span>':'<span>· لا أسئلة تنتظرك</span>')
+      ?'<span><b>'+savedCount+'</b> معلومة محفوظة</span>'
+       +(aq.top?'<span>· سؤال ينتظرك</span>':'<span>· لا أسئلة تنتظرك</span>')
       :'<span>ذاكرتك فارغة بعد — أول خطوة تحتك مباشرة</span>')
-    +'</div>'+standaloneBannerHTML(savedCount);
+    +'</div>';
+  var bannerHTML=standaloneBannerHTML(savedCount);
 
   if(homeMode==='dialogue'){
     el.innerHTML=h+dialogueHTML();
@@ -1433,6 +1435,7 @@ function renderNow(){
       +'<button class="link-btn" id="home-disc">الاكتشافات</button>';
     h+='<div class="link-row">'+extraChips+'</div>';
   }
+  h+=bannerHTML;
 
   /* سؤال اليوم: واحد فقط، إن لم يكن هو الخطوة نفسها */
   var qodShown=false;
@@ -1440,7 +1443,7 @@ function renderNow(){
      &&homeMode!=='impq'&&homeMode!=='followup'){
     qodShown=true;
     h+='<div class="card qod-card"><div class="step-label green">سؤال اليوم</div>'
-      +'<p class="step-title" style="font-size:19px">'+esc(aq.top.text)+'</p>'
+      +'<p class="step-title">'+esc(aq.top.text)+'</p>'
       +'<p class="hero-reason">'+esc(aq.top.why)+'</p>'
       +'<div class="btn-row"><button class="btn" id="home-q">أجب الآن</button>'
       +'<button class="btn ghost" id="qod-skip">ليس الآن</button></div></div>';
@@ -1790,7 +1793,7 @@ function experimentHTML(x){
     +(x.status==='running'
       ?(C.experimentDue(x)?'مر أسبوع — ماذا حدث؟':'تجربة جارية · '+daysWord(C.experimentDays(x)))
       :'تجربة منتهية · بدأت '+fmtDate(x.date))+'</div>'
-    +'<p class="step-title" style="font-size:20px">'+esc(x.title)+'</p>';
+    +'<p class="step-title">'+esc(x.title)+'</p>';
   if(x.hypothesis)h+='<p><b class="gold">ماذا تفعل؟</b> '+esc(x.hypothesis)+'</p>';
   if(x.expected)h+='<p><b class="gold">ماذا تتوقع؟</b> '+esc(x.expected)+'</p>';
   if(x.metric)h+='<p><b class="gold">كيف نعرف النجاح؟</b> '+esc(x.metric)+'</p>';
@@ -2839,7 +2842,7 @@ function memDetailHTML(e){
   var h='<button class="back-btn" id="mem-back">'+ICON.back+' رجوع إلى ذاكرتي</button>'
     +'<div class="card"><div class="disc-type">'+esc(typeLabel(e.type))
     +' · '+esc(C.EPISTEMIC_AR[C.classifyEvidence(e)]||'')+'</div>'
-    +'<p class="step-title" style="font-size:20px">'+esc(e.title)+'</p>'
+    +'<p class="step-title">'+esc(e.title)+'</p>'
     +'<p>'+esc(e.body)+'</p>'
     +(function(){var tpl=C.templateStatus?C.templateStatus(state,e):null;
       if(!tpl)return '';
@@ -3505,7 +3508,7 @@ function renderDecisions(){
   var el=$('#sec-decisions');
   var h=screenHead('','قراراتي وتجاربي',
     'قراراتك، وتجاربك الصغيرة، وما تعلمته منها.',false);
-  h+='<button class="btn" id="dec-new">عندي قرار جديد — ساعدني أفكر</button>';
+  h+='<button class="btn calm" id="dec-new">عندي قرار جديد — ساعدني أفكر</button>';
   var decTabs=[['decisions','القرارات'],['experiments','التجارب'],
     ['lessons','الدروس'],['goals','الأهداف'],['resources','الموارد'],
     ['scenarios','السيناريوهات']];
@@ -4173,11 +4176,21 @@ document.querySelectorAll('.ctype').forEach(function(b){
   var types=document.getElementById('composer-types');
   if(!send||!ta)return;
   /* النوع اختياري ومطوي: الالتقاط أولاً، التصنيف لاحقاً أو أبداً */
+  var closeTypes=function(){
+    if(types)types.hidden=true;
+    if(plus)plus.setAttribute('aria-expanded','false');};
   if(plus&&types)plus.addEventListener('click',function(){
     var open=types.hidden;
     types.hidden=!open;
     plus.setAttribute('aria-expanded',open?'true':'false');
     if(open)ta.focus();});
+  var typesClose=document.getElementById('composer-types-close');
+  if(typesClose)typesClose.addEventListener('click',function(){
+    closeTypes();ta.focus();});
+  document.addEventListener('click',function(ev){
+    if(types&&!types.hidden&&!ev.target.closest('#composer'))closeTypes();});
+  document.addEventListener('keydown',function(ev){
+    if(ev.key==='Escape')closeTypes();});
   ta.addEventListener('input',function(){
     ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,110)+'px';});
   send.addEventListener('click',function(){

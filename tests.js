@@ -1695,7 +1695,7 @@ ok(appSrc24.includes('الكلام مع Muse')&&appSrc24.includes('نسخة اح
   &&appSrc24.includes('deep-preview')&&appSrc24.includes('انظر أولاً — لم يتغير شيء بعد')
   &&appSrc24.includes('deep-confirm')&&appSrc24.includes('deep-cancel'),
   'UI25 tools section: Muse talk with preview, backup, reset');
-ok(appSrc24.includes('status-line')&&appSrc24.includes('معلومة محفوظة في هاتفك')
+ok(appSrc24.includes('status-line')&&appSrc24.includes('معلومة محفوظة')
   &&appSrc24.includes('خطوتك الآن')&&appSrc24.includes('سؤال اليوم')
   &&appSrc24.includes('أسبوعك باختصار')&&appSrc24.includes('ينتظر انتباهك'),
   'UI25 my day: status, one step, one question, week, attention');
@@ -1709,7 +1709,7 @@ ok(!/تحليل عميق|جلسة عميقة|ملف الاستدلال|نقاط 
   &&!appSrc24.includes('الفرضيات')&&!appSrc24.includes('الإشارات'),
   'UI25 hard words gone from the visible interface');
 ok(idxSrc24.includes('id="composer-plus"')&&idxSrc24.includes('نوعه؟ اختياري')
-  &&idxSrc24.includes('اكتب ما حدث أو ما خطر ببالك')
+  &&idxSrc24.includes('اكتب ما حدث…')
   &&idxSrc24.includes('id="composer-send"')
   &&appSrc24.includes('تم الحفظ في ذاكرتك')&&appSrc24.includes('visualViewport'),
   'UI25 quick capture in every section, confirms the save');
@@ -5505,17 +5505,17 @@ ok(['#08090B','#0D0E11','#17191D','#1D2025','#24272D','#202329',
   '#42C98A','#5599FF','#A58AFF','#E8AD55','#F06F76','#54C9D9']
   .every(t=>ui47Css.includes(t)),
   'UI47-1 exact layered palette and semantic accents');
-ok(ui47Css.includes('--r-card:22px')&&ui47Css.includes('--r-sub:17px')
-  &&ui47Css.includes('border-radius:24px')&&ui47Css.includes('font-size:29px')
+ok(ui47Css.includes('--r-card:18px')&&ui47Css.includes('--r-sub:14px')
+  &&ui47Css.includes('border-radius:20px')&&ui47Css.includes('font-size:24px')
   &&ui47Css.includes('IBM Plex Sans Arabic'),
-  'UI47-2 card radii, hero radius, type scale, Arabic font');
-ok(ui47Css.includes('#dock{')&&ui47Css.includes('border-radius:24px')
+  'UI47-2 card radii, hero radius, type scale, Arabic font (calmed in v48)');
+ok(ui47Css.includes('#dock{')&&ui47Css.includes('border-radius:20px')
   &&ui47Css.includes('rgba(21,22,25')&&ui47Css.includes('env(safe-area-inset-bottom)')
   &&ui47Css.includes('min-height:44px')&&ui47Css.includes('overflow-x:hidden')
   &&ui47Css.includes('prefers-reduced-motion')&&ui47Css.includes('100dvh'),
   'UI47-3 floating dock, safe area, 44px, no h-scroll, reduced motion');
-ok(['يومي','اكتشافات','قراراتي وتجاربي','ذاكرتي','أدواتي']
-  .every(t=>ui47Idx.includes(t))
+ok(['يومي','اكتشافات','قراراتي','ذاكرتي','أدواتي']
+  .every(t=>ui47Idx.includes(t))&&ui47App.includes('قراراتي وتجاربي')
   &&(ui47Idx.match(/data-sec=/g)||[]).length===5
   &&ui47Idx.includes('dir="rtl"')&&ui47Idx.includes('apple-touch-icon.png'),
   'UI47-4 five sections only, RTL, icons untouched in markup');
@@ -5535,8 +5535,58 @@ ok(ui47App.includes('bridge-state')&&ui47App.includes('set-group')
 ok(ui47App.includes('orchestrateApply')&&ui47App.includes('orchestrate(')
   &&!ui47App.includes('localStorage.setItem'),
   'UI47-9 writes still via orchestration, no parallel storage');
-ok(C.APP_VERSION==='v47'&&ui47Idx.includes('>v47<'),
-  'UI47-10 version v47 badge matches core');
+ok(C.APP_VERSION==='v48'&&ui47Idx.includes('>v48<'),
+  'UI47-10 version badge matches core (v48)');
+
+// ---- v48 comfort pass: defects from the user's own v47 screenshots ----
+// Screenshot ground truth: giant fixed composer with always-visible wrapped
+// type chips covering cards, big repeated brand header, huge titles,
+// screaming full-width violet button, clipped category chips, tall dock
+// with a two-line label, long undivided text card.
+ok(ui47Css.includes('[hidden]{display:none!important}')
+  &&ui47Idx.includes('id="composer-types" hidden'),
+  'UI48-1 hidden wins over flex: composer types truly hidden by default');
+ok(ui47Css.includes('.composer-types{position:absolute')
+  &&ui47Css.includes('bottom:calc(100% + 8px)')
+  &&ui47Css.includes('flex-wrap:nowrap')
+  &&ui47Idx.includes('id="composer-types-close"')
+  &&ui47App.includes('composer-types-close')
+  &&ui47App.includes("ev.key==='Escape'"),
+  'UI48-2 types are a small panel above the composer with a clear close');
+ok(ui47Css.includes('#composer-text{flex:1;min-width:0;min-height:44px')
+  &&ui47Css.includes('font-size:16px;line-height:1.45')
+  &&ui47Idx.includes('placeholder="اكتب ما حدث…"'),
+  'UI48-3 composer is one compact line, 16px text so iOS does not zoom');
+ok(!ui47Idx.includes('topbar-titles')&&!ui47Idx.includes('app-sub')
+  &&ui47Css.includes('#topbar .eye{width:27px')
+  &&ui47Css.includes('justify-content:space-between'),
+  'UI48-4 brand header slimmed to small eye plus version badge only');
+ok(ui47Css.includes('.screen-title{font-size:24px;font-weight:700')
+  &&ui47Css.includes('.sec-label{font-size:15px')
+  &&ui47Css.includes('.step-title{font-size:17px')
+  &&!ui47App.includes('step-title" style="font-size:'),
+  'UI48-5 type scale calmed: section 24, label 15, card title 17, no inline giants');
+ok(ui47App.includes('class="btn calm" id="dec-new"')
+  &&ui47Css.includes('background:rgba(165,138,255,.16)')
+  &&!ui47Css.includes('linear-gradient(180deg,#B49CFF'),
+  'UI48-6 new-decision button calm, no screaming violet slab anywhere');
+ok(ui47Css.includes('.chips{display:flex;flex-wrap:nowrap')
+  &&ui47Css.includes('mask-image:linear-gradient')
+  &&ui47Css.includes('.chip{flex:none;scroll-snap-align:start;min-height:40px'),
+  'UI48-7 category chips one scrollable row with edge fade, never wrapped or silently clipped');
+ok(ui47Css.includes('--dock-h:60px')
+  &&ui47Css.includes('#dock button svg{width:20px')
+  &&ui47Css.includes('white-space:nowrap')
+  &&ui47Idx.includes('aria-label="قراراتي وتجاربي"')
+  &&!ui47Idx.includes('قراراتي وتجاربي</button>'),
+  'UI48-8 dock shorter, icons 20px, one-line labels, full name kept as aria-label');
+ok(ui47App.includes('ثبّتني على الشاشة الرئيسية حتى لا تضيع ذاكرتك.')
+  &&ui47App.includes('<summary>كيف؟ ولماذا؟</summary>')
+  &&ui47App.indexOf('h+=bannerHTML;')>ui47App.indexOf("h+='<div class=\"link-row\">'+extraChips+'</div>';"),
+  'UI48-9 memory-protection card one clear line, detail folded, shown after the main step');
+ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
+  &&ui47Css.includes('bottom:calc(var(--dock-h) + 16px + env(safe-area-inset-bottom))'),
+  'UI48-10 content bottom padding clears dock plus one-line composer, last card fully visible');
 
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
 (async () => {
