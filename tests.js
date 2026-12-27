@@ -3527,6 +3527,264 @@ ok(!/%|احتمال \d/.test(JSON.stringify(o6.insights)),
     +gob.opportunities.length+'+'+gob.blindSpots.length+')');
 }
 
+
+// ---- v40 Personal Learning & Model Evolution ----
+{
+  const mk=()=>C.normalizeState(C.emptyState());
+  const day=86400000;
+  const addEv=(st,body,domain,tags,type)=>C.addEvidence(st,
+    {type:type||'personal',body:body,source:'user',
+     domain:domain||'work',tags:tags||['manual']});
+  const outcome=(st,o)=>{
+    const ctxAt=new Date(Date.now()-((o.daysAgo||0)+2)*day)
+      .toISOString();
+    const ctxEv=(body,tags)=>{const e=addEv(st,body,o.domain||'work',
+      tags);if(e&&(!e.recordedAt||ctxAt<e.recordedAt)){e.recordedAt=ctxAt;e.date=ctxAt;}return e;};
+    if(o.circumstance)ctxEv(o.circumstance,['circumstance']);
+    if(o.constraint)ctxEv(o.constraint,['constraint']);
+    if(o.resource)ctxEv(o.resource,['resource']);
+    const x=C.createExperiment(st,{title:o.title,
+      hypothesis:o.hypothesis||'',expected:o.expected||'نتيجة واضحة',
+      metric:'علامة واضحة'});
+    if(o.verdict){
+      C.recordOutcome(st,{kind:'experiment',sourceId:x.id,
+        verdict:o.verdict,actual:o.actual||'حدث فعلاً',
+        lesson:o.lesson||'درس مسجل مني'});
+      const entry=C.outcomeEntry(st,'experiment',x.id);
+      if(o.daysAgo!=null&&entry){
+        entry.completedAt=new Date(Date.now()-o.daysAgo*day)
+          .toISOString();
+        entry.startedAt=new Date(Date.now()-(o.daysAgo+7)*day)
+          .toISOString();}
+    }
+    return x;};
+  const recs=st=>C.syncLearningRecords(st).records;
+  const pat=st=>recs(st).find(r=>r.kind==='pattern');
+
+  // 1 one success: observation candidate, never a stable pattern
+  const s1=mk();
+  outcome(s1,{title:'بيع التصوير صباحاً',verdict:'success',
+    circumstance:'ظرف بيع التصوير صباحاً هدوء ووقت كافٍ',
+    lesson:'الصباح الهادئ ساعدني'});
+  ok(recs(s1).length===1&&recs(s1)[0].status==='CANDIDATE'
+    &&!pat(s1)&&recs(s1)[0].statusReason.includes('لا نمط مستقر'),
+    'LEARN40-1 one success is a candidate, not a stable pattern');
+  // 2 repeated in similar circumstances: candidate lesson
+  const s2=mk();
+  outcome(s2,{title:'بيع التصوير صباحاً',verdict:'success',daysAgo:6,
+    circumstance:'ظرف بيع التصوير صباحاً هدوء ووقت كافٍ',
+    lesson:'الصباح الهادئ ساعدني'});
+  outcome(s2,{title:'بيع التصوير صباحاً ثانية',verdict:'success',
+    daysAgo:1,actual:'حدث فعلاً ثانية',
+    circumstance:'ظرف بيع التصوير صباحاً هدوء ووقت كافٍ',
+    lesson:'الصباح الهادئ ساعدني ثانية'});
+  ok(!!pat(s2)&&pat(s2).status==='CANDIDATE'
+    &&pat(s2).outcomeIds.length===2,
+    'LEARN40-2 repeated similar circumstances produce candidate');
+  // 3 similar words, different circumstances: never merged
+  const s3=mk();
+  outcome(s3,{title:'بيع الصور للزبائن',verdict:'success',daysAgo:6,
+    circumstance:'هدوء تام وتركيز عالٍ',lesson:'الهدوء ساعدني'});
+  outcome(s3,{title:'بيع الصور للزبائن مجدداً',verdict:'success',
+    daysAgo:1,actual:'حدث آخر مختلف',
+    circumstance:'ازدحام شديد وضجيج متواصل',
+    lesson:'رغم الازدحام نجحت'});
+  ok(!pat(s3),'LEARN40-3 similar words, different circumstances, no merge');
+  // 4 failure does not make the goal impossible
+  const s4=mk();
+  outcome(s4,{title:'مشروع تصوير كبير',verdict:'failure',
+    lesson:'الخطوة كانت أكبر من وقتي'});
+  const a4=C.outcomeLearningAnalysis(s4)[0];
+  ok(a4.classification==='failure'
+    &&a4.note.includes('لا يعني أن الهدف نفسه مستحيل'),
+    'LEARN40-4 failure is not goal impossibility');
+  // 5 no outcome recorded is not failure
+  const s5=mk();
+  outcome(s5,{title:'تجربة لم تنته بعد'});
+  const a5=C.outcomeLearningAnalysis(s5)[0];
+  ok(a5.classification==='not-recorded'
+    &&a5.note.includes('ليس دليل فشل')&&recs(s5).length===0,
+    'LEARN40-5 missing outcome is not classified failure');
+  // 6 changed circumstances re-evaluate the lesson to OUTDATED
+  const s6=mk();
+  const cons6=addEv(s6,'قيد وقت التصوير ضيق جداً','work',['constraint']);
+  cons6.recordedAt=new Date(Date.now()-12*day).toISOString();
+  cons6.date=cons6.recordedAt;
+  outcome(s6,{title:'بيع التصوير بوقت ضيق',verdict:'success',daysAgo:10,
+    lesson:'الخطوة الصغيرة تناسب الوقت الضيق'});
+  C.syncLearningRecords(s6);
+  C.updateEvidence(s6,cons6.id,'قيد وقت التصوير صار واسعاً الآن',
+    {kind:'change'});
+  ok(recs(s6).some(r=>r.status==='OUTDATED'),
+    'LEARN40-6 changed circumstances make lesson outdated');
+  // 7 opposing evidence changes the conclusion status
+  const s7=mk();
+  outcome(s7,{title:'بيع التصوير صباحاً',verdict:'success',daysAgo:6,
+    circumstance:'ظرف بيع التصوير صباحاً هدوء ووقت كافٍ',
+    lesson:'الصباح ساعدني'});
+  outcome(s7,{title:'بيع التصوير صباحاً أخرى',verdict:'failure',
+    daysAgo:1,actual:'لم يحدث البيع',
+    circumstance:'ظرف بيع التصوير صباحاً هدوء ووقت كافٍ',
+    lesson:'الصباح وحده لا يكفي'});
+  ok(recs(s7).some(r=>r.status==='CONTRADICTED'),
+    'LEARN40-7 opposing outcome contradicts the lesson');
+  // 8 deleting evidence re-evaluates dependent lessons
+  const s8=mk();
+  const x8=outcome(s8,{title:'تجربة بيع صغيرة',verdict:'success',
+    lesson:'خطوة صغيرة نفعتني'});
+  C.syncLearningRecords(s8);
+  const e8=C.outcomeEntry(s8,'experiment',x8.id);
+  C.deleteEvidence(s8,e8.resultEvidenceId);
+  C.deleteEvidence(s8,e8.lessonEvidenceId);
+  ok(recs(s8)[0].status==='NEEDS_EVIDENCE',
+    'LEARN40-8 deleted evidence downgrades dependent lesson');
+  // 9 inference never becomes a stated fact
+  const model9=C.personalModel(s2);
+  ok(recs(s2).every(r=>r.epistemic==='INFERENCE')
+    &&model9.inferred.every(i=>i.label.includes('لا حقيقة')),
+    'LEARN40-9 lesson stays inference, never stated fact');
+  // 10 reprocessing creates no duplicates
+  const before10=JSON.stringify(s2.learningRecords.map(r=>r.id).sort());
+  const hist10=s2.personalModelHistory.length;
+  C.syncLearningRecords(s2);C.syncLearningRecords(s2);
+  ok(JSON.stringify(s2.learningRecords.map(r=>r.id).sort())===before10
+    &&s2.personalModelHistory.length===hist10,
+    'LEARN40-10 reprocessing is idempotent, no duplicates');
+  // 11 co-occurrence is never causation
+  ok(pat(s2).statusReason.includes('لم تبلغ بوابة')
+    &&C.learningTransfer(s2,{text:'بيع التصوير صباحاً',domain:'work'})
+      .references[0].generalizationBlocker.includes('لا يعني سببية'),
+    'LEARN40-11 association is never presented as causation');
+  // 12 no psychological traits are inferred
+  const kinds12=[].concat(model9.stated,model9.inferred,
+    model9.hypotheses,model9.outdated,model9.contradicted)
+    .map(i=>i.kind);
+  ok(kinds12.every(k=>['stated','inferred-pattern','hypothesis',
+      'outdated','outdated-lesson','contradicted'].indexOf(k)>=0)
+    &&!JSON.stringify(model9).includes('"trait"'),
+    'LEARN40-12 no personality traits in the personal model');
+  // 13 outdated lesson needs validity check before use
+  const tr13=C.learningTransfer(s6,
+    {text:'بيع التصوير بوقت ضيق',domain:'work'});
+  ok(tr13.references.length>0
+    &&tr13.references[0].validityCheckNeeded===true
+    &&tr13.currentLessons.length===0,
+    'LEARN40-13 outdated lesson checked before any use');
+  // 14 past experience linked to a new decision, differences shown
+  const tr14=C.learningTransfer(s2,
+    {text:'قرار بيع التصوير صباحاً من جديد',domain:'money'});
+  ok(tr14.references.length>0
+    &&tr14.references[0].similarities.length>0
+    &&tr14.references[0].differences.length>0
+    &&tr14.references[0].testNow.includes('خطوة صغيرة'),
+    'LEARN40-14 transfer shows similarity, difference, small test');
+  // 15 no question when the circumstance is already recorded
+  const q15=C.adaptiveQuestions(s2,QUESTIONS).candidates
+    .filter(c=>c.source==='learning');
+  ok(q15.length===0,
+    'LEARN40-15 no learning question for recorded information');
+  // 16 one question for an influential unknown, answer closes it
+  const s16=mk();
+  outcome(s16,{title:'تجربة بيع جديدة',verdict:'success',
+    lesson:'نجحت ولا أعرف لماذا تماماً'});
+  const q16=C.adaptiveQuestions(s16,QUESTIONS).candidates
+    .filter(c=>c.source==='learning');
+  let closed16=null;
+  if(q16.length===1){
+    const ans=C.answerAdaptiveQuestion(s16,q16[0],
+      {optionId:'known',freeText:'كان عندي وقت كافٍ وهدوء تام'},
+      QUESTIONS);
+    closed16=ans&&ans.closed;}
+  ok(q16.length===1&&closed16==='learning-context-recorded'
+    &&C.adaptiveQuestions(s16,QUESTIONS).candidates
+      .filter(c=>c.source==='learning').length===0,
+    'LEARN40-16 one learning question, answer records circumstance');
+  // 17 model history keeps previous and next values
+  const s17=mk();
+  outcome(s17,{title:'بيع التصوير صباحاً',verdict:'success',daysAgo:6,
+    circumstance:'ظرف بيع التصوير صباحاً هدوء ووقت كافٍ',
+    lesson:'الصباح ساعدني'});
+  C.syncLearningRecords(s17);
+  outcome(s17,{title:'بيع التصوير صباحاً أخرى',verdict:'failure',
+    daysAgo:1,actual:'لم يحدث',
+    circumstance:'ظرف بيع التصوير صباحاً هدوء ووقت كافٍ',
+    lesson:'لا يكفي وحده'});
+  C.syncLearningRecords(s17);
+  ok(s17.personalModelHistory.some(h=>h.previous==='CANDIDATE'
+      &&h.next==='CONTRADICTED'&&h.reason&&h.at)
+    &&recs(s17).some(r=>r.history.length>=2),
+    'LEARN40-17 model history preserves previous and next');
+  // 18 old backup without v40 fields restores without loss
+  const old18=mk();
+  QUESTIONS.forEach(q=>C.applyAnswer(old18,q,q.options[0],null));
+  const raw18=JSON.parse(JSON.stringify(old18));
+  delete raw18.learningRecords;delete raw18.personalModelHistory;
+  const restored18=C.normalizeState(raw18);
+  ok(Object.keys(restored18.answers).length===60
+    &&Array.isArray(restored18.learningRecords)
+    &&C.syncLearningRecords(restored18).total===0,
+    'LEARN40-18 old backup restores, no invented lessons');
+  // 19 pipeline stage failure leaves no partial change
+  const s19=mk();
+  const x19=outcome(s19,{title:'تجربة خط الأنابيب'});
+  const snap19=JSON.stringify(s19);
+  const r19=C.processEvent(s19,{type:'outcome.recorded',
+    payload:{kind:'experiment',sourceId:x19.id,verdict:'success',
+      actual:'حدث',lesson:'درس'},questions:QUESTIONS},
+    {failAtStage:'InsightManagement'});
+  ok(!r19.ok&&r19.rolledBack&&JSON.stringify(s19)===snap19,
+    'LEARN40-19 pipeline failure rolls back completely');
+  // 20 unsupported lesson never appears as fact
+  ok(recs(s8)[0].epistemic==='INFERENCE'
+    &&recs(s8)[0].supportLabel==='غير كافٍ للحكم'
+    &&C.learningSummaryV40(s8).records[0].epistemic==='INFERENCE',
+    'LEARN40-20 unsupported lesson is not presented as fact');
+  // extras: mixed, supported gate, archive, export, UI, 60 answers
+  const sM=mk();
+  const oppEv=addEv(sM,'دليل يعارض نجاح البيع الصباحي','work',['manual']);
+  sM.hypotheses['h-mix']={id:'h-mix',text:'البيع الصباحي ينجح',
+    evidence:[],opposingEvidence:[oppEv.id],epistemic:'HYPOTHESIS',
+    inferenceStatus:'NEEDS_REVIEW',history:[]};
+  const xM=C.createExperiment(sM,{title:'بيع صباحي مختلط',
+    expected:'بيع كامل',hypothesisId:'h-mix'});
+  C.recordOutcome(sM,{kind:'experiment',sourceId:xM.id,
+    verdict:'partial',actual:'بعت قليلاً فقط',lesson:'نتيجة مختلطة'});
+  ok(C.outcomeLearningAnalysis(sM)[0].classification==='mixed',
+    'LEARN40-X mixed outcome classified separately');
+  const sSup=mk();
+  [40,35,5,0].forEach((d,i)=>outcome(sSup,
+    {title:'بيع التصوير صباحاً رقم '+i,verdict:'success',daysAgo:d,
+     actual:'حدث فعلاً رقم '+i,
+     circumstance:'ظرف بيع التصوير صباحاً هدوء ووقت كافٍ',
+     lesson:'الصباح الهادئ ساعدني رقم '+i}));
+  ok(!!pat(sSup)&&pat(sSup).status==='SUPPORTED'
+    &&pat(sSup).statusReason.includes('لا يعني سببية'),
+    'LEARN40-X established gate supports lesson, still no causation');
+  const arch=C.archiveLearningRecord(sSup,pat(sSup).id,'حفظته بنفسي');
+  C.syncLearningRecords(sSup);
+  ok(arch.status==='ARCHIVED'
+    &&recs(sSup).find(r=>r.id===arch.id).status==='ARCHIVED',
+    'LEARN40-X archived lesson is preserved, never resurrected');
+  const pkg40=C.exportPackage(s2,QUESTIONS);
+  ok(!!pkg40.learning&&Array.isArray(pkg40.learning.records)
+    &&pkg40.learning.records.length>0
+    &&!/confidence|%/.test(JSON.stringify(pkg40.learning.records)),
+    'LEARN40-X export carries lessons in words, no numeric confidence');
+  const appSrc40=require('fs').readFileSync(__dirname+'/app.js','utf8');
+  ok(appSrc40.includes('دروسك من نتائجك')
+    &&appSrc40.includes('نموذجك الشخصي كما يتطور')
+    &&appSrc40.includes('data-learn-archive'),
+    'LEARN40-X UI: lessons, evolving model, archive action');
+  const gs40=mk();
+  QUESTIONS.forEach(q=>C.applyAnswer(gs40,q,q.options[0],null));
+  const t40=Date.now();
+  const sync40=C.syncLearningRecords(gs40);
+  ok(Object.keys(gs40.answers).length===60&&sync40.total===0
+    &&Date.now()-t40<2000,
+    'LEARN40-X 60 answers: no invented lessons, fast');
+}
+
+
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
 (async () => {
   const subtle = globalThis.crypto.subtle;

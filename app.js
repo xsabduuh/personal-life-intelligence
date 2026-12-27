@@ -1973,7 +1973,76 @@ function learningHTML(){
       +'مراجعة قرار، سجل ما حدث فعلاً وسيظهر درسه هنا بثلاثة أسطر.</p>';
   learn.lessons.slice(0,6).forEach(function(l){
     h+=lessonCardHTML(l);});
+  h+=learningRecordsHTML(null);
   return h;
+}
+/* ---- v40 دروسك من نتائجك: سجل دروس بحالة وظروف، داخل
+   الأقسام الحالية. الدرس استنتاج من نتائجك، لا حقيقة عنك،
+   ونتيجة واحدة لا تصير نمطاً. ---- */
+function learningRecordHTML(r){
+  var ctx=r.context||{};
+  var chain=(ctx.chain||[])[0]||{};
+  var h='<div class="disc-card"><div class="disc-type '
+    +(r.status==='SUPPORTED'?'green':r.status==='CONTRADICTED'
+      ||r.status==='OUTDATED'?'warn':'violet')+'">'
+    +(r.kind==='pattern'?'نمط من نتائجك':'درس من نتيجة')
+    +' · '+esc(r.statusLabel||'')+'</div>'
+    +'<div class="disc-title">'+esc(r.title)+'</div>';
+  if(r.lessonText)h+='<p class="disc-desc">الدرس: '
+    +esc(r.lessonText)+'</p>';
+  h+='<p class="muted">'+esc(r.statusReason||'')+'</p>'
+    +'<details><summary>الظروف والدليل</summary>';
+  if((ctx.circumstances||[]).length)
+    h+='<p class="muted">الظروف: '+esc(ctx.circumstances.map(
+      function(i){return i.text;}).join('؛ '))+'</p>';
+  if((ctx.constraints||[]).length)
+    h+='<p class="muted">القيود: '+esc(ctx.constraints.map(
+      function(i){return i.text;}).join('؛ '))+'</p>';
+  if((ctx.resources||[]).length)
+    h+='<p class="muted">الموارد: '+esc(ctx.resources.map(
+      function(i){return i.text;}).join('؛ '))+'</p>';
+  if(chain.result)h+='<p class="muted">حدث فعلاً: '
+    +esc(chain.result)+'</p>';
+  if((r.unknowns||[]).length)
+    h+='<p class="muted">ما لا أعرفه بعد: '
+      +esc(r.unknowns.join('؛ '))+'</p>';
+  h+='<p class="muted">هذا استنتاج من نتائجك المسجلة، '
+    +'لا حقيقة صرّحت بها، والحدوث معاً لا يعني أن شيئاً سبب آخر.</p>'
+    +'</details>';
+  if(r.status!=='ARCHIVED')
+    h+='<button class="btn ghost" data-learn-archive="'
+      +esc(r.id)+'">احفظه تاريخياً</button>';
+  return h+'</div>';
+}
+function learningRecordsHTML(filter){
+  var recs=[];
+  try{recs=C.syncLearningRecords(state).records;}catch(e){return '';}
+  if(filter)recs=recs.filter(filter);
+  if(!recs.length)return '';
+  var h='<div class="sec-label">دروسك من نتائجك</div>';
+  recs.slice(0,6).forEach(function(r){h+=learningRecordHTML(r);});
+  return h;
+}
+function personalModelHTML(){
+  var m;
+  try{m=C.personalModel(state);}catch(e){return '';}
+  var h='<div class="sec-label">نموذجك الشخصي كما يتطور</div>'
+    +'<div class="card"><p class="muted">'+esc(m.note)+'</p>'
+    +'<p>صرّحت به بنفسك: '+m.stated.length
+    +' · دروس مستنتجة: '+m.inferred.length
+    +' · أفكار لم تتحقق: '+m.hypotheses.length
+    +' · قديم أو محفوظ: '+m.outdated.length
+    +' · متعارض: '+m.contradicted.length+'</p>';
+  if(m.history.length){
+    h+='<details><summary>تاريخ تطور النموذج</summary>';
+    m.history.slice().reverse().slice(0,10).forEach(function(x){
+      h+='<p class="muted">'+fmtDate(x.at)+' · '
+        +esc(C.LEARNING_STATUS_AR[x.previous]||x.previous||'بداية')
+        +' ← '+esc(C.LEARNING_STATUS_AR[x.next]||x.next||'')
+        +' — '+esc(x.reason||'')+'</p>';});
+    h+='</details>';
+  }
+  return h+'</div>';
 }
 /* ---- v27 روابط قد لا تراها: كلامك يتشابه ولا رابط بينه بعد.
    اقتراح فقط بكلماته الظاهرة، وكلمته هي التي تربط أو ترفض ---- */
@@ -2047,6 +2116,9 @@ function analysisHTML(){
     +' كل تنبيه يقول لك لماذا ظهر ومعه دليله، وتستطيع إخفاءه أو إنهاءه '
     +'فلا تتكرر عليك.</p></div>';
   h+=patternGateHTML();
+  h+=learningRecordsHTML(function(r){
+    return r.kind==='pattern'||r.status==='CONTRADICTED'
+      ||r.status==='NEEDS_EVIDENCE';});
   h+=staleHTML();
   h+='<div class="sec-label">التنبيهات</div>';
   if(!res.signals.length)
@@ -2124,6 +2196,15 @@ function analysisHTML(){
 }
 function bindSignalActions(root){
   bindSilentLinks(root);
+  root.querySelectorAll('[data-learn-archive]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var r=orchestrateApply('learning-archive',function(st){
+        return C.archiveLearningRecord(st,b.dataset.learnArchive,
+          'حفظته تاريخياً بطلبك.');});
+      if(!r.ok||!r.value)return;
+      save();
+      toast('حفظته تاريخياً. يبقى في ذاكرتك ولا يُستعمل درساً حالياً.');
+      render();});});
   root.querySelectorAll('[data-sig-status]').forEach(function(b){
     b.addEventListener('click',function(){
       var r=orchestrateApply('signal-status',function(st){
@@ -2939,6 +3020,7 @@ function renderMemory(){
         +'<span class="chev">'+ICON.chev+'</span></button>';});
   }
 
+  if(!memSearch)h+=personalModelHTML();
   h+='<div class="sec-label">خريطة علاقاتي</div>'
     +'<p class="muted">ترى هنا كيف ترتبط الأشياء في حياتك ببعضها. '
     +'اضغط أي شيء لترى ما يرتبط به، أو اختر شيئين لترى الطريق بينهما.</p>'
