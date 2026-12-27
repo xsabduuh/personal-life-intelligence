@@ -3,11 +3,11 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v40'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v41'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null},revalidationStates:{},reconcileQueue:[],silentLinkStates:{},questionPace:[],insights:[],pipelineLog:[],knowledgeGaps:[],questionRecords:[],learningRecords:[],personalModelHistory:[]};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null},revalidationStates:{},reconcileQueue:[],silentLinkStates:{},questionPace:[],insights:[],pipelineLog:[],knowledgeGaps:[],questionRecords:[],learningRecords:[],personalModelHistory:[],strategicReviews:[]};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
@@ -91,6 +91,40 @@
       var depends=inferenceRefs(inf).some(function(r){return r.evidenceId===evidenceId;});
       if(depends){reevaluateInference(state,inf,reason);touched.push(inf);}
     });
+    try{var stratA=strategicAnalysis(state,nowIso);
+      stratA.conflicts.slice(0,6).forEach(function(c){
+        add('strategic',c.id,'strategic-conflict',
+          'تعارض استراتيجي',c.title,c.nature,
+          c.evidenceRefs,c.nature,c.unknowns,
+          c.goalIds.map(function(gid){
+            return {kind:'goal',id:gid};}),
+          'NEEDS_REVIEW','توجد أدلة متعارضة',null,
+          {category:'contradiction'});});
+      stratA.bottlenecks.slice(0,6).forEach(function(bn){
+        add('strategic',bn.id,'strategic-bottleneck',
+          'اختناق في مسار أهدافك',bn.title,bn.reason,
+          bn.evidenceRefs,bn.reason,bn.unknowns,
+          bn.goalIds.map(function(gid){
+            return {kind:'goal',id:gid};}),
+          'NEEDS_REVIEW','يحتاج إلى تحقق',null,
+          {category:'risk'});});
+      stratA.relations.filter(function(r){
+          return r.type==='serves'||r.type==='together';})
+        .slice(0,6).forEach(function(r){
+          add('strategic',r.id,'strategic-opportunity',
+            'فرصة استراتيجية',
+            r.label+': «'+((stratA.goals.filter(function(g){
+              return g.goalId===r.fromGoalId;})[0]||{}).text||'')
+              +'» و«'+((stratA.goals.filter(function(g){
+              return g.goalId===r.toGoalId;})[0]||{}).text||'')
+              +'»',
+            r.reason,r.evidenceRefs,r.reason,
+            ['ما أول خطوة تجمعهما فعلاً؟'],
+            [{kind:'goal',id:r.fromGoalId},
+             {kind:'goal',id:r.toGoalId}],
+            'ACTIVE','دعم جزئي',null,
+            {category:'opportunity'});});
+    }catch(e){}
     Object.keys(state.hypotheses||{}).forEach(function(id){
       var h=state.hypotheses[id];
       if((h.evidence||[]).indexOf(evidenceId)>=0){
@@ -402,6 +436,13 @@
         return r&&typeof r==='object'&&r.id;}) :[];
     state.personalModelHistory=Array.isArray(state.personalModelHistory)
       ?state.personalModelHistory:[];
+    /* v41 additive: strategic review records per goal (his
+       importance + user status + derived status history).
+       Old states/backups gain an empty registry; goals
+       themselves stay recorded evidence, never duplicated. */
+    state.strategicReviews=Array.isArray(state.strategicReviews)
+      ?state.strategicReviews.filter(function(r){
+        return r&&typeof r==='object'&&r.id&&r.goalId;}) :[];
     /* v36 audit: do NOT sync insights here. normalizeState has
        no question bank, so syncing here generated discoveries
        from an empty bank and left a stale extra record on every
@@ -1163,6 +1204,7 @@
       nodes:state.nodes,links:state.links,hypotheses:state.hypotheses,
       experiments:state.experiments,decisions:state.decisions||[],
       outcomes:state.outcomes||[],learning:learningSummaryV40(state),
+      strategic:strategicSummary(state),
       weekly:weeklySummary(state),staleFacts:staleFacts(state),
       patternGate:patternGateSummary(state),
       reconcile:reconcileSummary(state),
@@ -6245,6 +6287,972 @@
     return base;
   }
 
+
+  /* ---- v41: Strategic Intelligence Engine ----
+     Audit first (see evolution log): goals already live as
+     recorded evidence (type/tag goal, template why/when/first
+     step v30), decisions v38, opportunities v39, learning v40,
+     questions v37, orchestration v36. What was missing: goals
+     as one system — relations between them with evidence,
+     prioritization by HIS importance, dependencies and
+     bottlenecks, paths, conflicts, conditional what-if, and a
+     review cycle that never cancels a goal by itself. This
+     layer adds exactly that, reusing the engines above.
+     Hard rules: shared words alone are NOT a relation (needs
+     an explicit requirement/serving statement, a unified
+     entity, a shared recorded resource/constraint, or a graph
+     link he confirmed); no invented priority, dates, scores or
+     success chances; scenarios are conditional, never
+     predictions; every write travels the pipeline. */
+  var STRATEGIC_STATUS_AR={ACTIVE:'قائم',BLOCKED:'متعطّل بعائق مسجل',
+    AT_RISK:'في خطر مسجل',NEEDS_REVIEW:'يحتاج مراجعتك',
+    COMPLETED:'أكملته بنفسك',ABANDONED:'تركته بنفسك'};
+  var STRATEGIC_IMPORTANCE_AR={high:'أهمية عالية عندك',
+    normal:'أهمية متوسطة عندك',low:'أهمية منخفضة عندك',
+    unset:'لم تحدد أهميته بعد'};
+  var STRAT_REQ_WORDS=['يحتاج','يتطلب','قبل أن','قبل','بشرط',
+    'أولاً','اولا','لازم','ضروري','يعتمد على','لا يبدأ إلا'];
+  var STRAT_SERVE_WORDS=['يخدم','يساعد','من أجل','لكي','يدعم',
+    'يفتح','حتى أستطيع','حتى استطيع','يفيد'];
+  var STRAT_TIME_WORDS=['وقت','ساعة','ساعات','يومياً','أسبوعياً',
+    'كل يوم','كل أسبوع'];
+  var STRAT_MONEY_WORDS=['مال','راتب','ميزانية','دخل','مبلغ',
+    'ادخار','توفير','ثمن','تكلفة','مصروف'];
+  var STRAT_HARD_WORDS=['لا أستطيع','لا استطيع','ممنوع','ضيق',
+    'محدود','محدودة','لا وقت','غير متاح','لا أملك','لا املك',
+    'ليس عندي','نفد','انتهى'];
+  function stratLive(state,now){
+    return (state.evidence||[]).filter(function(e){
+      if(!e||e.status==='deleted'||e.supersededBy)return false;
+      if(e.validUntil&&new Date(e.validUntil).getTime()<now)
+        return false;
+      if(e.tags&&e.tags.indexOf('imported-question')>=0
+        &&e.status!=='answered')return false;
+      return true;});
+  }
+  function stratHasWords(ev,words){
+    var body=' '+normalizeText(ev.body||'')+' ';
+    return words.some(function(w){
+      var nw=normalizeText(w);
+      return body.indexOf(' '+nw+' ')>=0
+        ||body.indexOf(' '+nw+'،')>=0
+        ||body.indexOf(' '+nw+'.')>=0;});
+  }
+  function stratKw(text){
+    return keywordsOf(text||'').filter(function(k){
+      return k.length>=3&&['هدف','اهداف','أهداف'].indexOf(k)<0;});
+  }
+  function stratSharedKw(a,b){
+    var bk=stratKw(b);
+    return stratKw(a).filter(function(k){
+      return bk.indexOf(k)>=0;});
+  }
+  function stratRef(e,relation){
+    return {evidenceId:e.id,relation:relation||'supports',
+      text:quote(e),title:e.title||'',domain:e.domain||null,
+      source:e.source||null,
+      recordedAt:e.recordedAt||e.date||null};
+  }
+  function stratRelated(goal,ev){
+    if(!goal||!ev||goal.id===ev.id)return false;
+    if((ev.tags||[]).some(function(t){
+      return t.indexOf('template:'+goal.id+':')===0;}))return true;
+    var sharedEnt=(goal.entityIds||[]).some(function(id){
+      return (ev.entityIds||[]).indexOf(id)>=0;});
+    if(sharedEnt)return true;
+    return stratSharedKw(goal.body,ev.body).length>=2;
+  }
+  function stratGoalEvidence(state,now){
+    var seen={},out=[];
+    stratLive(state,now).forEach(function(e){
+      if(!(e.type==='goal'||(e.tags||[]).indexOf('goal')>=0))return;
+      var k=normalizeText(e.body||'');
+      if(k&&seen[k])return; /* repetition is not a second goal */
+      if(k)seen[k]=1;out.push(e);});
+    return out.slice(0,15);
+  }
+  function stratReviewRecord(state,goalId){
+    return (state.strategicReviews||[]).filter(function(r){
+      return r.goalId===goalId;})[0]||null;
+  }
+  function strategicAnalysis(state,nowIso){
+    var now=nowIso?new Date(nowIso).getTime():Date.now();
+    var nowStr=nowIso||new Date(now).toISOString();
+    try{syncLearningRecords(state,nowStr);}catch(e){}
+    var live=stratLive(state,now);
+    var goalEvs=stratGoalEvidence(state,now);
+    var goalIds={};goalEvs.forEach(function(g){goalIds[g.id]=1;});
+    /* graph links he confirmed between goal nodes */
+    var nodeGoal={};
+    (state.nodes||[]).forEach(function(n){
+      if(n.evidenceId&&goalIds[n.evidenceId])
+        nodeGoal[n.id]=n.evidenceId;});
+    var graphPairs={};
+    (state.links||[]).forEach(function(l){
+      if(l.status==='invalidated')return;
+      var a=nodeGoal[l.from],b=nodeGoal[l.to];
+      if(a&&b&&a!==b)graphPairs[pairKey(a,b)]=l;});
+    var goals=goalEvs.map(function(g){
+      var rec=stratReviewRecord(state,g.id);
+      var related=live.filter(function(e){
+        return !goalIds[e.id]&&stratRelated(g,e);});
+      function pick(pred){return related.filter(pred);}
+      var resources=pick(function(e){
+        var t=e.tags||[];
+        return e.type==='resource'||t.indexOf('resource')>=0
+          ||t.indexOf('resource-unused')>=0
+          ||t.indexOf('skill')>=0
+          ||(t.indexOf('person')>=0&&t.indexOf('support')>=0);});
+      var constraints=pick(function(e){
+        var t=e.tags||[];
+        return t.indexOf('constraint')>=0
+          ||t.indexOf('problem')>=0;});
+      var firstSteps=pick(function(e){
+        return (e.tags||[]).some(function(t){
+          return t==='template:'+g.id+':first-step'
+            ||t==='goal-step';});});
+      var deadlines=pick(function(e){
+        var t=e.tags||[];
+        return t.indexOf('deadline')>=0
+          ||t==='template:'+g.id+':when'
+          ||t.some(function(x){
+            return x==='template:'+g.id+':when';});});
+      var tpl=null;
+      try{tpl=templateStatus(state,g,nowStr);}catch(e){tpl=null;}
+      var missingFields=tpl?tpl.fields.filter(function(f){
+        return !f.filled;}).map(function(f){
+        return f.label;}):[];
+      var decisions=(state.decisions||[]).filter(function(d){
+        if(d.status==='superseded')return false;
+        var txt=(d.title||'')+' '+(d.goalText||'');
+        return stratSharedKw(g.body,txt).length>=2
+          ||(d.goalText&&normalizeText(d.goalText)
+            ===normalizeText(g.body));});
+      var experiments=(state.experiments||[]).filter(function(x){
+        return stratSharedKw(g.body,
+          (x.title||'')+' '+(x.hypothesis||'')).length>=2;});
+      var outcomes=(state.outcomes||[]).filter(function(o){
+        return o.status==='completed'
+          &&stratSharedKw(g.body,(o.title||'')+' '
+            +(o.lesson||'')).length>=2;});
+      var lessons=(state.learningRecords||[]).filter(function(r){
+        if(r.status==='ARCHIVED')return false;
+        var sameDomain=r.domains&&g.domain
+          &&r.domains.indexOf(g.domain)>=0;
+        var sharedEnt=(r.entityIds||[]).some(function(id){
+          return (g.entityIds||[]).indexOf(id)>=0;});
+        return sharedEnt
+          ||stratSharedKw(g.body,(r.title||'')+' '
+            +(r.lessonText||'')).length>=2;});
+      var unknowns=[];
+      if(missingFields.length)
+        unknowns.push('لم تخبرني بعد: '+missingFields.join('، ')+'.');
+      if(!resources.length)
+        unknowns.push('لا مورد مسجل يرتبط بهذا الهدف بعد.');
+      if(!firstSteps.length&&missingFields.indexOf('ما أول خطوة')<0)
+        unknowns.push('لا خطوة أولى مسجلة لهذا الهدف بعد.');
+      return {goalId:g.id,text:g.body,title:g.title||'',
+        domain:g.domain||null,
+        domainLabel:DOMAIN_AR[g.domain]||g.domain||'',
+        recordedAt:g.recordedAt||g.date||null,
+        importance:(rec&&rec.importance)||'unset',
+        importanceLabel:STRATEGIC_IMPORTANCE_AR[
+          (rec&&rec.importance)||'unset'],
+        userStatus:(rec&&rec.userStatus)||null,
+        status:(rec&&rec.status)||'ACTIVE',
+        statusLabel:STRATEGIC_STATUS_AR[
+          (rec&&rec.status)||'ACTIVE'],
+        statusReason:(rec&&rec.statusReason)||'',
+        resources:resources.map(function(e){
+          return stratRef(e);}),
+        resourceIds:resources.map(function(e){return e.id;}),
+        constraints:constraints.map(function(e){
+          return stratRef(e,'opposes');}),
+        constraintIds:constraints.map(function(e){return e.id;}),
+        firstSteps:firstSteps.map(function(e){
+          return stratRef(e);}),
+        deadlines:deadlines.map(function(e){
+          return stratRef(e);}),
+        missingFields:missingFields,
+        decisions:decisions.map(function(d){
+          return {id:d.id,title:d.title,status:d.status,
+            lifecycle:d.lifecycle||null};}),
+        openDecisions:decisions.filter(function(d){
+          return d.status==='open';}).map(function(d){
+          return {id:d.id,title:d.title};}),
+        experiments:experiments.map(function(x){
+          return {id:x.id,title:x.title,status:x.status};}),
+        outcomes:outcomes.map(function(o){
+          return {id:o.id,title:o.title,verdict:o.verdict,
+            lesson:o.lesson||''};}),
+        lessons:lessons.map(function(r){
+          return {id:r.id,title:r.title,status:r.status,
+            statusLabel:r.statusLabel,
+            lessonText:r.lessonText||'',
+            differences:r.status==='OUTDATED'
+              ?'ظروف الدرس تغيّرت؛ افحص صلاحيته قبل استعماله.'
+              :r.status==='CONTRADICTED'
+              ?'توجد نتيجة معارضة في ظروف قريبة.'
+              :'الدرس من ظروف سابقة؛ اختلاف ظروفك الآن قد يغيّر النتيجة.'};}),
+        unknowns:unknowns,
+        evaluable:!(missingFields.length>=2&&!resources.length
+          &&!constraints.length),
+        relations:[],dependencies:[],blockers:[],conflicts:[],
+        _ev:g};
+    });
+    var byId={};goals.forEach(function(g){byId[g.goalId]=g;});
+    /* ---- relations: evidence, never word similarity alone ---- */
+    var relations=[],relSeen={};
+    function addRelation(type,from,to,label,refs,basis,reason,
+        sharedWords){
+      var key=type+'|'+from+'|'+to;
+      if(relSeen[key])return null;relSeen[key]=1;
+      var rel={id:'srel-'+hash(key),type:type,
+        fromGoalId:from,toGoalId:to,label:label,
+        basis:basis,reason:reason,
+        sharedWords:(sharedWords||[]).map(function(k){
+          return SYNONYM_DISPLAY[k]||k;}),
+        evidenceRefs:refs,
+        note:'علاقة من أدلة مسجلة عندك؛ وجودها لا يعني أن '
+          +'هدفاً يسبب الآخر.'};
+      relations.push(rel);
+      if(byId[from])byId[from].relations.push(rel);
+      if(byId[to]&&to!==from)byId[to].relations.push(rel);
+      return rel;
+    }
+    for(var i=0;i<goals.length;i++)for(var j=0;j<goals.length;j++){
+      if(i===j)continue;
+      var A=goals[i],B=goals[j];
+      var shared=stratSharedKw(A.text,B.text);
+      var sharedEnt=(A._ev.entityIds||[]).some(function(id){
+        return (B._ev.entityIds||[]).indexOf(id)>=0;});
+      var explicitReq=stratHasWords(A._ev,STRAT_REQ_WORDS);
+      var explicitServe=stratHasWords(A._ev,STRAT_SERVE_WORDS);
+      var refs=[stratRef(A._ev),stratRef(B._ev)];
+      if(explicitReq&&(sharedEnt||shared.length>=1)){
+        addRelation('depends',A.goalId,B.goalId,
+          'يعتمد على هدف قبله',refs,
+          sharedEnt?'shared-entity':'explicit',
+          'كلماتك في الهدف الأول تقول إنه يحتاج ما قبله، '
+            +'وتربطه بالهدف الثاني'
+            +(shared.length?' بكلماتك: '+shared.join('، '):'')
+            +'.',shared);
+      }else if(explicitServe&&(sharedEnt||shared.length>=1)){
+        addRelation('serves',A.goalId,B.goalId,
+          'قد يخدم هدفاً آخر',refs,
+          sharedEnt?'shared-entity':'explicit',
+          'كلماتك تقول إن هذا الهدف يخدم أو يساعد، ويرتبط '
+            +'بالهدف الآخر من كلامك المسجل.',shared);
+      }
+    }
+    for(var a=0;a<goals.length;a++)for(var b=a+1;b<goals.length;b++){
+      var G1=goals[a],G2=goals[b];
+      var pairRefs=[stratRef(G1._ev),stratRef(G2._ev)];
+      var sharedRes=G1.resourceIds.filter(function(id){
+        return G2.resourceIds.indexOf(id)>=0;});
+      var sharedCon=G1.constraintIds.filter(function(id){
+        return G2.constraintIds.indexOf(id)>=0;});
+      var entShared=(G1._ev.entityIds||[]).some(function(id){
+        return (G2._ev.entityIds||[]).indexOf(id)>=0;});
+      if(graphPairs[pairKey(G1.goalId,G2.goalId)])
+        addRelation('linked',G1.goalId,G2.goalId,
+          'ربطتهما بنفسك في خريطتك',pairRefs,'graph-link',
+          'عندك رابط مؤكد منك بينهما في خريطة علاقاتك.',[]);
+      if(sharedRes.length)
+        addRelation('together',G1.goalId,G2.goalId,
+          'يمكن أن يتحققا بمورد واحد مسجل',
+          pairRefs.concat(sharedRes.map(function(id){
+            return stratRef(evidenceById(state,id));})),
+          'shared-resource',
+          'المورد نفسه مسجل ويرتبط بالهدفين في كلامك.',[]);
+      if(entShared&&!relations.some(function(r){
+          return pairKey(r.fromGoalId,r.toGoalId)
+            ===pairKey(G1.goalId,G2.goalId);}))
+        addRelation('linked',G1.goalId,G2.goalId,
+          'يرتبطان بشيء وحّدته بنفسك',pairRefs,'shared-entity',
+          'الشيء نفسه الذي وحّدته يظهر في الهدفين.',[]);
+      /* competition for a recorded scarce constraint */
+      sharedCon.forEach(function(cid){
+        var cev=evidenceById(state,cid);
+        if(!cev)return;
+        var kind=stratHasWords(cev,STRAT_TIME_WORDS)?'time'
+          :stratHasWords(cev,STRAT_MONEY_WORDS)?'money':null;
+        if(!kind)return;
+        addRelation('competes',G1.goalId,G2.goalId,
+          kind==='time'?'يتنافسان على وقتك المسجل'
+            :'يتنافسان على مالك المسجل',
+          pairRefs.concat([stratRef(cev,'opposes')]),
+          'shared-constraint',
+          'القيد المسجل نفسه يرتبط بالهدفين: '+quote(cev)+'.',
+          []);
+      });
+    }
+    /* ---- dependencies, blockers, bottlenecks ---- */
+    var bottlenecks=[],bnSeen={};
+    function addBottleneck(type,key,title,goalIdsList,refs,reason){
+      var id='sbn-'+hash(type+'|'+key);
+      if(bnSeen[id])return;bnSeen[id]=1;
+      bottlenecks.push({id:id,type:type,title:title,
+        goalIds:goalIdsList,evidenceRefs:refs,reason:reason,
+        unknowns:['هل يوجد بديل مسجل لم تذكره بعد؟']});
+    }
+    goals.forEach(function(g){
+      relations.filter(function(r){
+        return r.type==='depends'&&r.fromGoalId===g.goalId;})
+        .forEach(function(r){
+          var pre=byId[r.toGoalId];
+          var done=pre&&(pre.userStatus==='COMPLETED'
+            ||pre.status==='COMPLETED');
+          g.dependencies.push({kind:'prerequisite-goal',
+            goalId:r.toGoalId,
+            title:pre?pre.text:'',
+            complete:!!done,
+            evidenceRefs:r.evidenceRefs,
+            reason:done?'الهدف الذي قبله أكملته بنفسك.'
+              :'الهدف الذي قبله لم تُسجل إكماله بعد.'});
+          if(!done)g.blockers.push({kind:'prerequisite',
+            title:'ينتظر هدفاً قبله: '+(pre?pre.text:''),
+            evidenceRefs:r.evidenceRefs});
+        });
+      g.openDecisions.forEach(function(d){
+        g.dependencies.push({kind:'decision',decisionId:d.id,
+          title:d.title,complete:false,evidenceRefs:[],
+          reason:'قرار مفتوح يرتبط بهذا الهدف ولم تحسمه بعد.'});
+        g.blockers.push({kind:'decision',
+          title:'متوقف على قرار لم تحسمه: '+d.title,
+          evidenceRefs:[]});
+      });
+      g.constraints.forEach(function(c){
+        var cev=evidenceById(state,c.evidenceId);
+        if(!cev)return;
+        if(stratHasWords(cev,['مهارة','لا أجيد','لا اجيد',
+            'لا أعرف','لا اعرف','ينقصني'])
+          &&stratHasWords(cev,STRAT_HARD_WORDS.concat(
+            ['ينقصني','لم أتعلم','لم اتعلم']))){
+          g.dependencies.push({kind:'skill',
+            evidenceId:cev.id,title:cev.body,complete:false,
+            evidenceRefs:[stratRef(cev,'opposes')],
+            reason:'مهارة مسجلة عندك كناقصة وترتبط بهذا الهدف.'});
+          g.blockers.push({kind:'skill',
+            title:'يحتاج مهارة لم تكتسبها بعد بحسب كلامك: '
+              +cev.body,
+            evidenceRefs:[stratRef(cev,'opposes')]});
+        }
+        if(stratHasWords(cev,['غير متاح','لا أملك','لا املك',
+            'ليس عندي','نفد'])
+          &&stratHasWords(cev,STRAT_MONEY_WORDS.concat(
+            ['مورد','أداة','جهاز','وقت']))){
+          g.dependencies.push({kind:'unavailable-resource',
+            evidenceId:cev.id,title:cev.body,complete:false,
+            evidenceRefs:[stratRef(cev,'opposes')],
+            reason:'مورد مسجل عندك كغير متاح ويرتبط بالهدف.'});
+          g.blockers.push({kind:'unavailable-resource',
+            title:'يعتمد على مورد غير متاح بحسب كلامك: '
+              +cev.body,
+            evidenceRefs:[stratRef(cev,'opposes')]});
+        }
+      });
+      if(g.resourceIds.length===1&&g.constraints.length)
+        addBottleneck('single-resource','goal:'+g.goalId,
+          'هدف يعتمد على مورد واحد مسجل: '+g.text,
+          [g.goalId],
+          [stratRef(g._ev)].concat(g.resources),
+          'مورد واحد فقط مسجل لهذا الهدف ومعه قيود مسجلة؛ '
+            +'إن تعطّل المورد تعطّل الطريق كله.');
+    });
+    /* resource serving many goals = bottleneck */
+    var resGoals={};
+    goals.forEach(function(g){
+      g.resourceIds.forEach(function(rid){
+        (resGoals[rid]=resGoals[rid]||[]).push(g.goalId);});});
+    Object.keys(resGoals).forEach(function(rid){
+      if(resGoals[rid].length<2)return;
+      var rev=evidenceById(state,rid);
+      addBottleneck('shared-resource',rid,
+        'مورد واحد تحمل عليه أهداف عدة: '
+          +(rev?rev.body:''),
+        resGoals[rid].slice(),
+        rev?[stratRef(rev)]:[],
+        'المورد المسجل نفسه يرتبط بأهداف عدة؛ وقته أو طاقته '
+          +'قد تصير عنق الزجاجة بينها.');
+    });
+    /* prerequisite serving many dependents */
+    var depCount={};
+    relations.filter(function(r){return r.type==='depends';})
+      .forEach(function(r){
+        depCount[r.toGoalId]=(depCount[r.toGoalId]||0)+1;});
+    Object.keys(depCount).forEach(function(gid){
+      if(depCount[gid]<2||!byId[gid])return;
+      addBottleneck('prerequisite',gid,
+        'أهداف عدة تنتظر هدفاً واحداً قبله: '+byId[gid].text,
+        [gid],[stratRef(byId[gid]._ev)],
+        'أكثر من هدف مسجل يعتمد على هذا الهدف أولاً؛ '
+          +'تقدّمه يفتحها وتعطّله يوقفها.');
+    });
+    /* unrealistic: dependency cycles + expired support */
+    var cycles=[];
+    (function(){
+      var adj={};
+      relations.filter(function(r){return r.type==='depends';})
+        .forEach(function(r){
+          (adj[r.fromGoalId]=adj[r.fromGoalId]||[])
+            .push(r.toGoalId);});
+      var stateMap={},stack=[];
+      function dfs(u){
+        stateMap[u]=1;stack.push(u);
+        (adj[u]||[]).forEach(function(v){
+          if(stateMap[v]===1){
+            var cyc=stack.slice(stack.indexOf(v)).concat([v]);
+            cycles.push(cyc);
+          }else if(!stateMap[v])dfs(v);});
+        stack.pop();stateMap[u]=2;
+      }
+      Object.keys(adj).forEach(function(u){
+        if(!stateMap[u])dfs(u);});
+    })();
+    cycles.forEach(function(cyc){
+      var ids=cyc.slice(0,-1);
+      addBottleneck('cycle',ids.slice().sort().join('|'),
+        'تبعية دائرية: كل هدف ينتظر الآخر',
+        ids,ids.map(function(id){
+          return stratRef(byId[id]._ev);}),
+        'بحسب كلماتك كل هدف في هذه الحلقة يحتاج الآخر قبله؛ '
+          +'لا يمكن أن يبدأ أيٌّ منها كما هو مكتوب. تحتاج '
+          +'كلمتك: أيها يبدأ فعلاً؟');
+      ids.forEach(function(id){
+        if(byId[id])byId[id].blockers.push({kind:'cycle',
+          title:'تبعية دائرية مع هدف آخر ينتظرك تحسم بدايتها',
+          evidenceRefs:[stratRef(byId[id]._ev)]});});
+    });
+    /* ---- conflicts, deduped by stable id ---- */
+    var conflicts=[],confSeen={};
+    function addConflict(type,title,goalIdsList,refs,nature,
+        unknowns,options){
+      var id='sconf-'+hash(type+'|'
+        +goalIdsList.slice().sort().join('|')+'|'
+        +refs.map(function(r){return r.evidenceId;}).sort()
+          .join(','));
+      if(confSeen[id])return null;confSeen[id]=1;
+      var c={id:id,type:type,title:title,goalIds:goalIdsList,
+        evidenceRefs:refs,nature:nature,
+        unknowns:unknowns||[],
+        options:options||['قدّم واحداً وأجّل الآخر بكلمتك',
+          'قسّم الوقت أو المورد بينهما بخطوات صغيرة',
+          'راجع الهدفين: هل ما زالا كما تريدهما؟'],
+        note:'تعارض من أدلة مسجلة؛ المعالجة قرارك، '
+          +'لا أختار نيابة عنك.'};
+      conflicts.push(c);
+      goalIdsList.forEach(function(gid){
+        if(byId[gid])byId[gid].conflicts.push(c);});
+      return c;
+    }
+    relations.filter(function(r){return r.type==='competes';})
+      .forEach(function(r){
+        var hard=r.evidenceRefs.some(function(ref){
+          var e=evidenceById(state,ref.evidenceId);
+          return e&&stratHasWords(e,STRAT_HARD_WORDS);});
+        addConflict(r.label.indexOf('وقت')>=0
+            ?'time':'money',
+          r.label+': «'+(byId[r.fromGoalId]||{}).text
+            +'» و«'+(byId[r.toGoalId]||{}).text+'»',
+          [r.fromGoalId,r.toGoalId],r.evidenceRefs,
+          hard?'قيد صلب مسجل يرتبط بالهدفين معاً.'
+            :'المورد المسجل نفسه مطلوب للهدفين.',
+          ['كم يحتاج كل هدف فعلاً من هذا المورد؟']);
+      });
+    goals.forEach(function(g){
+      g.blockers.forEach(function(b){
+        if(b.kind==='skill')
+          addConflict('skill-missing',
+            'مشروع أو هدف يحتاج مهارة لم تكتسبها بعد: '+g.text,
+            [g.goalId],[stratRef(g._ev)].concat(b.evidenceRefs),
+            'المهارة الناقصة مسجلة بكلماتك وترتبط بالهدف.',
+            ['هل توجد مهارة قريبة عندك لم تسجلها؟'],
+            ['ابنِ المهارة أولاً بخطوة صغيرة',
+             'ابحث عن مورد مسجل يعوّضها',
+             'أجّل الهدف بكلمتك حتى تكتسبها']);
+        if(b.kind==='unavailable-resource')
+          addConflict('unavailable-resource',
+            'هدف يعتمد على مورد غير متاح: '+g.text,
+            [g.goalId],[stratRef(g._ev)].concat(b.evidenceRefs),
+            'المورد مسجل عندك كغير متاح الآن.',
+            ['متى يتوفر، أو ما بديله المسجل؟'],
+            ['انتظر توفره وسجل موعده بكلماتك',
+             'ابحث عن بديل من مواردك المسجلة',
+             'غيّر شكل الهدف بكلمتك']);
+      });
+      /* plan vs earlier decided decision: goal shares words
+         with a rejected option of a decided decision */
+      (state.decisions||[]).forEach(function(d){
+        if(d.status!=='decided'&&d.status!=='reviewed')return;
+        (d.options||[]).filter(function(o){
+          return o.id!==d.chosenOptionId;}).forEach(function(o){
+          if(stratSharedKw(g.text,o.text).length>=2)
+            addConflict('plan-vs-decision',
+              'خطة جديدة تشبه خياراً رفضته في قرار سابق: '
+                +g.text,
+              [g.goalId],[stratRef(g._ev)],
+              'قرارك السابق «'+d.title+'» اخترت فيه غير هذا '
+                +'الاتجاه؛ قد تكون غيّرت رأيك، لكن يستحق '
+                +'أن تراه.',
+              ['هل تغيّرت ظروفك منذ ذلك القرار؟'],
+              ['أكّد أنك غيّرت رأيك وسجل سببك',
+               'عدّل الهدف ليوافق قرارك السابق',
+               'اتركهما معاً وراجع بعد نتيجة']);
+        });
+      });
+    });
+    /* saving goal vs recorded spending plan */
+    var savingGoals=goals.filter(function(g){
+      return stratHasWords(g._ev,['ادخار','توفير','تجميع']);});
+    var spending=live.filter(function(e){
+      return !goalIds[e.id]
+        &&stratHasWords(e,['إنفاق','انفاق','شراء','أشتري','اشتري'])
+        &&stratHasWords(e,STRAT_MONEY_WORDS.concat(
+          ['شراء','إنفاق','انفاق']));});
+    savingGoals.forEach(function(g){
+      spending.filter(function(e){
+        return stratRelated(g,e)
+          ||stratSharedKw(g.text,e.body).length>=1;})
+        .slice(0,2).forEach(function(e){
+          addConflict('money',
+            'هدف ادخار وإنفاق مخطط مسجل في الوقت نفسه',
+            [g.goalId],[stratRef(g._ev),stratRef(e,'opposes')],
+            'كلماتك تسجل ادخاراً وإنفاقاً مخططاً معاً؛ '
+              +'المال نفسه مطلوب للاثنين.',
+            ['أي الإنفاق ضروري وأيه يمكن تأجيله؟']);
+        });
+    });
+    /* ---- prioritization: his importance first, declared
+       criteria, internal order only, reasons in words ---- */
+    var impRank={high:3,normal:2,low:1,unset:0};
+    goals.forEach(function(g){
+      g._dependents=depCount[g.goalId]||0;
+      g._serves=relations.filter(function(r){
+        return (r.type==='serves'||r.type==='together')
+          &&(r.fromGoalId===g.goalId||r.toGoalId===g.goalId);
+      }).length;
+      g._successLessons=g.lessons.filter(function(l){
+        return l.status==='SUPPORTED'
+          ||l.status==='CANDIDATE';}).length;
+      g._tuple=[impRank[g.importance]||0,g._dependents,
+        g._serves,g.resources.length?1:0,
+        g.blockers.length?0:1,g.deadlines.length?1:0,
+        g._successLessons];
+    });
+    var anyImportance=goals.some(function(g){
+      return g.importance!=='unset';});
+    var differentiators=goals.some(function(g){
+      return g._dependents||g._serves||g.resources.length
+        ||g.blockers.length||g.deadlines.length
+        ||g._successLessons;});
+    var insufficientPriority=goals.length>=2
+      &&!anyImportance&&!differentiators;
+    var ordered=goals.slice();
+    if(!insufficientPriority){
+      ordered.sort(function(a,b){
+        for(var k=0;k<a._tuple.length;k++){
+          if(b._tuple[k]!==a._tuple[k])
+            return b._tuple[k]-a._tuple[k];}
+        return String(a.recordedAt||'')
+          .localeCompare(String(b.recordedAt||''));});
+    }
+    ordered.forEach(function(g,idx){
+      var reasons=[];
+      if(g.importance!=='unset')
+        reasons.push('أهميته عندك: '+g.importanceLabel+'.');
+      if(g._dependents)
+        reasons.push('أهداف أخرى تنتظره قبله، فتقدّمه يفتحها.');
+      if(g._serves)
+        reasons.push('يرتبط بأهداف أخرى بأدلة مسجلة.');
+      if(g.resources.length)
+        reasons.push('عندك مورد مسجل يرتبط به: '
+          +g.resources.map(function(r){return r.text;})
+            .join('؛ ')+'.');
+      if(g.blockers.length)
+        reasons.push('عنده عائق مسجل: '
+          +g.blockers.map(function(b){return b.title;})
+            .join('؛ ')+'.');
+      if(g.deadlines.length)
+        reasons.push('عندك إطار زمني مسجل له بكلماتك.');
+      if(g._successLessons)
+        reasons.push('عندك دروس سابقة ذات صلة من نتائجك.');
+      if(insufficientPriority)
+        reasons.push('لا أولوية مخترعة: لم تحدد أهمية أهدافك '
+          +'ولا أدلة تفرّق بينها بعد، فالترتيب كما سجلتها.');
+      else if(!reasons.length)
+        reasons.push('لا أدلة مسجلة تفرّقه عن غيره بعد؛ '
+          +'موضعه بترتيب تسجيله.');
+      g.priorityReason=reasons;
+      g.whatCouldChange=[
+        g.importance==='unset'
+          ?'تحديدك أهميته بنفسك قد يغيّر الترتيب.':null,
+        g.blockers.length
+          ?'زوال العائق المسجل أو حسم القرار المرتبط.':null,
+        'نتيجة جديدة من تجربة مرتبطة به.',
+        g.unknowns.length
+          ?'سد ما لا أعرفه عنه: '+g.unknowns[0]:null
+      ].filter(Boolean);
+      g.priorityPosition=idx+1;
+    });
+    /* ---- paths ---- */
+    ordered.forEach(function(g){
+      var stages=[];
+      g.dependencies.filter(function(d){
+        return d.kind==='prerequisite-goal'&&!d.complete;})
+        .forEach(function(d){
+          stages.push({kind:'prerequisite',
+            title:'أولاً الهدف الذي قبله: '+d.title,
+            evidenceRefs:d.evidenceRefs,
+            requirements:['إكماله أو تسجيل تقدّم واضح فيه'],
+            progressSignals:['تسجيلك أنك أكملته أو خطوة فيه'],
+            reviewPoint:'عند تسجيل تقدّم في الهدف السابق',
+            stopReasons:['تغيّر الهدف السابق أو تركته بكلمتك']});});
+      g.openDecisions.forEach(function(d){
+        stages.push({kind:'decision',
+          title:'احسم القرار المرتبط: '+d.title,
+          evidenceRefs:[],decisionId:d.id,
+          requirements:['اختيارك بنفسك بعد مقارنة بدائله'],
+          progressSignals:['تسجيل اختيارك وسببك'],
+          reviewPoint:'بعد حسمك القرار',
+          stopReasons:['تأجيل القرار يوقف هذا المسار']});});
+      g.dependencies.filter(function(d){
+        return d.kind==='skill'
+          ||d.kind==='unavailable-resource';})
+        .forEach(function(d){
+          stages.push({kind:d.kind,
+            title:d.kind==='skill'
+              ?'ابنِ المهارة الناقصة أو عوّضها: '+d.title
+              :'وفّر المورد أو بديله المسجل: '+d.title,
+            evidenceRefs:d.evidenceRefs,
+            requirements:[d.reason],
+            progressSignals:['تسجيل مهارة أو مورد جديد يرتبط بالهدف'],
+            reviewPoint:'عند تسجيل المورد أو المهارة',
+            stopReasons:['بقاء النقص كما هو مسجلاً']});});
+      if(g.firstSteps.length)
+        stages.push({kind:'first-step',
+          title:'خطوتك الأولى كما سجلتها: '
+            +g.firstSteps.map(function(r){return r.text;})
+              .join('؛ '),
+          evidenceRefs:g.firstSteps,
+          requirements:[],
+          progressSignals:['تسجيل ما حدث بعد تنفيذها'],
+          reviewPoint:'بعد تنفيذ الخطوة الأولى',
+          stopReasons:['نتيجة تعارض الدرس أو تغيّر ظروفك']});
+      else
+        stages.push({kind:'unknown',
+          title:'خطوة أولى لم تسجلها بعد — لا أخترعها لك',
+          evidenceRefs:[],requirements:g.unknowns.slice(),
+          progressSignals:['جوابك عن أول خطوة صغيرة'],
+          reviewPoint:'عند تسجيل خطوتك الأولى',
+          stopReasons:['غياب خطوة مسجلة يبقي المسار ناقصاً']});
+      var running=g.experiments.filter(function(x){
+        return x.status==='running';})[0];
+      stages.push({kind:'experiment',
+        title:running?'تجربتك الجارية: '+running.title
+          :'اقتراح: تجربة صغيرة محدودة قبل الالتزام الكامل',
+        evidenceRefs:[],
+        requirements:running?[]
+          :['اختيارك تجربة صغيرة وسجل توقعك قبلها'],
+        progressSignals:['نتيجة مسجلة: ما حدث فعلاً ودرسها'],
+        reviewPoint:'عند انتهاء التجربة وتسجيل نتيجتها',
+        stopReasons:['نتيجة فاشلة في ظروف قريبة تستحق مراجعة المسار']});
+      stages.push({kind:'review',
+        title:'راجع: هل تقدّم الهدف فعلاً؟',
+        evidenceRefs:[],
+        requirements:['نتيجة أو تقدّم مسجل، لا انطباع فقط'],
+        progressSignals:g.outcomes.length
+          ?g.outcomes.map(function(o){
+            return 'نتيجة سابقة: '+o.title;})
+          :['أول نتيجة مسجلة مرتبطة بالهدف'],
+        reviewPoint:'بعد كل نتيجة مسجلة',
+        stopReasons:['تعارض جديد أو تغيّر ظروف مسجل']});
+      stages.push({kind:'goal',title:'الهدف: '+g.text,
+        evidenceRefs:[stratRef(g._ev)],requirements:[],
+        progressSignals:['كلمتك أنك أكملته'],
+        reviewPoint:'عند إكماله بكلمتك',
+        stopReasons:['تركك الهدف بكلمتك — لا ألغيه عنك أبداً']});
+      g.path={goalId:g.goalId,finalGoal:g.text,stages:stages,
+        requirements:g.dependencies.map(function(d){
+          return d.reason;}),
+        resources:g.resources,constraints:g.constraints,
+        decisionsToResolve:g.openDecisions,
+        lessons:g.lessons,
+        incomplete:!g.firstSteps.length||!g.evaluable
+          ||g.blockers.length>0,
+        neededInfo:g.unknowns.slice(),
+        note:'مسار من كلامك المسجل ودروسك، بلا مواعيد أو '
+          +'أرقام لم تقلها. الناقص يظهر ناقصاً.'};
+    });
+    /* ---- derived review status (never cancels his goal) ---- */
+    goals.forEach(function(g){
+      var rec=stratReviewRecord(state,g.goalId);
+      if(g.userStatus==='COMPLETED'
+          ||g.userStatus==='ABANDONED'){
+        g.derivedStatus=g.userStatus;
+        g.derivedReason='بكلمتك أنت؛ لا أغيّرها تلقائياً.';
+      }else if(g.blockers.length){
+        g.derivedStatus='BLOCKED';
+        g.derivedReason='عائق مسجل: '
+          +g.blockers.map(function(b){return b.title;})
+            .join('؛ ')+'.';
+      }else if(g.conflicts.length
+          ||g.lessons.some(function(l){
+            return l.status==='CONTRADICTED';})){
+        g.derivedStatus='AT_RISK';
+        g.derivedReason=g.conflicts.length
+          ?'تعارض مسجل يمس هذا الهدف.'
+          :'درس سابق متعارض في ظروف قريبة.';
+      }else if(!g.evaluable
+          ||(rec&&rec.pathSignature
+            &&rec.pathSignature!==stratPathSignature(g))){
+        g.derivedStatus='NEEDS_REVIEW';
+        g.derivedReason=!g.evaluable
+          ?'معلومات ناقصة لا تسمح بتقييمه بصدق بعد.'
+          :'تغيّرت الأدلة حول مساره منذ آخر مراجعة.';
+      }else{
+        g.derivedStatus='ACTIVE';
+        g.derivedReason='قائم بلا عائق مسجل يوقفه الآن.';
+      }
+      g.status=g.derivedStatus;
+      g.statusLabel=STRATEGIC_STATUS_AR[g.status];
+      g.statusReason=g.derivedReason;
+    });
+    goals.forEach(function(g){delete g._ev;delete g._tuple;});
+    return {kind:'plis-strategic',version:1,
+      generatedAt:nowStr,
+      goals:ordered,relations:relations,
+      conflicts:conflicts,bottlenecks:bottlenecks,
+      cycles:cycles,
+      insufficientPriority:insufficientPriority,
+      priorityNote:insufficientPriority
+        ?'لا أولوية مخترعة: حدد أهمية أهدافك بنفسك أو سجل '
+          +'ما يفرّق بينها، فيتغير الترتيب بأدلة.'
+        :'الترتيب بأهميتك أولاً ثم أدلة مسجلة معلنة؛ '
+          +'لا درجات ولا نسب نجاح.',
+      note:'أهدافك كمنظومة من كلامك المسجل؛ العلاقة لا تعني '
+        +'سببية، والسيناريو شرطي لا تنبؤ، ولا هدف يُلغى '
+        +'إلا بكلمتك.'};
+  }
+  function stratPathSignature(g){
+    return hash(JSON.stringify({
+      r:g.resourceIds,c:g.constraintIds,
+      d:g.openDecisions.map(function(d){return d.id;}),
+      b:g.blockers.map(function(b){return b.kind+b.title;}),
+      u:g.unknowns,
+      l:g.lessons.map(function(l){return l.id+l.status;})}));
+  }
+  function syncStrategicReviews(state,nowIso){
+    state.strategicReviews=Array.isArray(state.strategicReviews)
+      ?state.strategicReviews.filter(function(r){
+        return r&&typeof r==='object'&&r.id&&r.goalId;}):[];
+    var now=nowIso||new Date().toISOString();
+    var analysis=strategicAnalysis(state,now);
+    var byGoal={};
+    state.strategicReviews.forEach(function(r){
+      byGoal[r.goalId]=r;});
+    var created=0,updated=0;
+    analysis.goals.forEach(function(g){
+      var rec=byGoal[g.goalId];
+      if(!rec){
+        rec={id:'strat-'+hash(g.goalId),goalId:g.goalId,
+          importance:'unset',userStatus:null,
+          status:g.derivedStatus,statusReason:g.derivedReason,
+          createdAt:now,updatedAt:now,
+          pathSignature:stratPathSignature(g),
+          history:[{at:now,from:null,to:g.derivedStatus,
+            reason:g.derivedReason}]};
+        state.strategicReviews.push(rec);
+        byGoal[g.goalId]=rec;created++;return;
+      }
+      var sig=stratPathSignature(g);
+      var prev=rec.status;
+      if(rec.userStatus==='COMPLETED'
+          ||rec.userStatus==='ABANDONED'){
+        rec.status=rec.userStatus;
+        rec.statusReason='بكلمتك أنت؛ لا أغيّرها تلقائياً.';
+      }else{
+        rec.status=g.derivedStatus;
+        rec.statusReason=g.derivedReason;
+      }
+      if(prev!==rec.status){
+        rec.history=(rec.history||[]).concat([{at:now,
+          from:prev,to:rec.status,reason:rec.statusReason}]);
+        rec.updatedAt=now;updated++;
+      }
+      if(rec.pathSignature!==sig){
+        rec.history=(rec.history||[]).concat([{at:now,
+          from:prev,to:rec.status,
+          reason:'تغيّر مسار الهدف بأدلة جديدة مسجلة: '
+            +g.derivedReason}]);
+        rec.pathSignature=sig;rec.updatedAt=now;updated++;
+      }
+    });
+    return {total:state.strategicReviews.length,
+      created:created,updated:updated,analysis:analysis};
+  }
+  function setStrategicImportance(state,goalId,level,nowIso){
+    if(['high','normal','low','unset'].indexOf(level)<0)
+      return null;
+    var goal=evidenceById(state,goalId);
+    if(!goal||goal.status==='deleted')return null;
+    syncStrategicReviews(state,nowIso);
+    var rec=stratReviewRecord(state,goalId);
+    if(!rec)return null;
+    var now=nowIso||new Date().toISOString();
+    if(rec.importance!==level){
+      rec.history=(rec.history||[]).concat([{at:now,
+        from:rec.status,to:rec.status,
+        reason:'حددت أهمية الهدف بنفسك: '
+          +STRATEGIC_IMPORTANCE_AR[level]+'.'}]);
+      rec.importance=level;rec.updatedAt=now;
+    }
+    return rec;
+  }
+  function setStrategicGoalStatus(state,goalId,status,reason,
+      nowIso){
+    /* only his word completes, abandons or reactivates */
+    if(['COMPLETED','ABANDONED','ACTIVE'].indexOf(status)<0)
+      return null;
+    var goal=evidenceById(state,goalId);
+    if(!goal||goal.status==='deleted')return null;
+    syncStrategicReviews(state,nowIso);
+    var rec=stratReviewRecord(state,goalId);
+    if(!rec)return null;
+    var now=nowIso||new Date().toISOString();
+    var prev=rec.status;
+    rec.userStatus=status==='ACTIVE'?null:status;
+    rec.status=status;
+    rec.statusReason=reason||(status==='COMPLETED'
+      ?'أكملته بكلمتك.':status==='ABANDONED'
+      ?'تركته بكلمتك؛ يبقى في تاريخك ولا يُحذف.'
+      :'أعدت تفعيله بكلمتك.');
+    rec.updatedAt=now;
+    if(prev!==status||status==='ACTIVE')
+      rec.history=(rec.history||[]).concat([{at:now,
+        from:prev,to:status,reason:rec.statusReason}]);
+    if(status==='ACTIVE')syncStrategicReviews(state,now);
+    return rec;
+  }
+  function strategicWhatIf(state,scenario,nowIso){
+    scenario=scenario||{};
+    var analysis=strategicAnalysis(state,nowIso);
+    var byId={};analysis.goals.forEach(function(g){
+      byId[g.goalId]=g;});
+    var kind=scenario.kind||'delay-goal';
+    var target=scenario.goalId?byId[scenario.goalId]:null;
+    var affected=[],seen={};
+    function affect(g,how){
+      if(!g||seen[g.goalId])return;seen[g.goalId]=1;
+      affected.push({goalId:g.goalId,text:g.text,how:how,
+        status:g.status});}
+    var assumptions=[],title='';
+    if(kind==='delay-goal'||kind==='cancel-project'){
+      if(!target)return {kind:'plis-strategic-whatif',
+        ok:false,note:'اختر هدفاً مسجلاً أولاً.'};
+      title=kind==='delay-goal'
+        ?'ماذا لو تأخر هذا الهدف؟':'ماذا لو ألغيت هذا المشروع؟';
+      assumptions.push(kind==='delay-goal'
+        ?'افتراض السيناريو: الهدف «'+target.text
+          +'» يتأخر ولا يتغير شيء آخر مسجل.'
+        :'افتراض السيناريو: تتوقف عن «'+target.text
+          +'» بكلمتك، ولا يتغير شيء آخر مسجل.');
+      affect(target,kind==='delay-goal'
+        ?'هو نفسه يتأخر؛ مساره يبقى كما هو مسجلاً.'
+        :'هو نفسه يتوقف؛ لا يُحذف من تاريخك.');
+      analysis.relations.forEach(function(r){
+        if(r.type==='depends'&&r.toGoalId===target.goalId)
+          affect(byId[r.fromGoalId],
+            'يعتمد عليه بحسب كلماتك، فقد يتعطل أو يتأخر معه.');
+        if((r.type==='serves'||r.type==='together')
+            &&(r.fromGoalId===target.goalId
+              ||r.toGoalId===target.goalId)){
+          var other=r.fromGoalId===target.goalId
+            ?byId[r.toGoalId]:byId[r.fromGoalId];
+          affect(other,'يرتبط به بأدلة مسجلة؛ قد يفقد '
+            +'الدعم الذي كان يصله منه.');
+        }
+        if(r.type==='competes'
+            &&(r.fromGoalId===target.goalId
+              ||r.toGoalId===target.goalId)){
+          var other2=r.fromGoalId===target.goalId
+            ?byId[r.toGoalId]:byId[r.fromGoalId];
+          affect(other2,'كان ينافسه على مورد مسجل؛ قد يخف '
+            +'الضغط عليه إن توقف المنافس.');
+        }
+      });
+    }else if(kind==='less-time'||kind==='resources-change'){
+      title=kind==='less-time'
+        ?'ماذا لو انخفض وقتك المتاح؟'
+        :'ماذا لو تغيّرت مواردك؟';
+      assumptions.push(kind==='less-time'
+        ?'افتراض السيناريو: وقتك المتاح ينخفض عن المسجل، '
+          +'ولا تتغير أهدافك.'
+        :'افتراض السيناريو: مورد مسجل يتغير أو ينقص، '
+          +'ولا تتغير أهدافك.');
+      analysis.goals.forEach(function(g){
+        var hit=kind==='less-time'
+          ?g.conflicts.some(function(c){
+            return c.type==='time';})
+            ||g.constraints.some(function(c){
+              var e=evidenceById(state,c.evidenceId);
+              return e&&stratHasWords(e,STRAT_TIME_WORDS);})
+          :g.resources.length>0||g.blockers.some(function(b){
+            return b.kind==='unavailable-resource';});
+        if(hit)affect(g,kind==='less-time'
+          ?'عنده قيد وقت مسجل أصلاً، فانخفاض الوقت يضغط مساره.'
+          :'يعتمد على موارد مسجلة، فتغيّرها يعيد تقييم مساره.');
+      });
+      if(!affected.length)
+        assumptions.push('لا هدف مسجل يرتبط بهذا التغير '
+          +'بأدلة كافية، فلا أخترع أثراً.');
+    }else{
+      return {kind:'plis-strategic-whatif',ok:false,
+        note:'سيناريو غير معروف.'};
+    }
+    return {kind:'plis-strategic-whatif',ok:true,
+      scenario:kind,title:title,
+      targetGoalId:target?target.goalId:null,
+      assumptions:assumptions,affected:affected,
+      isPrediction:false,
+      note:'سيناريو شرطي بافتراضات معلنة، ليس تنبؤاً مؤكداً '
+        +'ولا احتمالاً. الأثر الفعلي يعتمد على ما تسجله '
+        +'عندما يحدث التغير فعلاً.'};
+  }
+  function strategicSummary(state,nowIso){
+    var a=strategicAnalysis(state,nowIso);
+    return {kind:'plis-strategic-summary',version:1,
+      goals:a.goals.map(function(g){
+        return {goalId:g.goalId,text:g.text,
+          domain:g.domain,status:g.status,
+          statusLabel:g.statusLabel,
+          importance:g.importance,
+          importanceLabel:g.importanceLabel,
+          priorityReason:g.priorityReason,
+          whatCouldChange:g.whatCouldChange,
+          unknowns:g.unknowns,
+          blockers:g.blockers.map(function(b){
+            return b.title;}),
+          pathStages:g.path.stages.map(function(s){
+            return s.title;}),
+          pathIncomplete:g.path.incomplete,
+          lessons:g.lessons};}),
+      relations:a.relations.map(function(r){
+        return {type:r.type,label:r.label,basis:r.basis,
+          reason:r.reason,fromGoalId:r.fromGoalId,
+          toGoalId:r.toGoalId};}),
+      conflicts:a.conflicts.map(function(c){
+        return {type:c.type,title:c.title,
+          nature:c.nature,unknowns:c.unknowns,
+          options:c.options};}),
+      bottlenecks:a.bottlenecks.map(function(b){
+        return {type:b.type,title:b.title,
+          reason:b.reason};}),
+      insufficientPriority:a.insufficientPriority,
+      priorityNote:a.priorityNote,note:a.note};
+  }
+
+
   /* ---- Adaptive Questioning v16: the most useful question ----
      Candidates come only from declared sources: reasoning gaps,
      hypotheses needing verification, unresolved signals, decision
@@ -6427,7 +7435,8 @@
     'decision-information':'معلومة قد تغيّر قراراً',
     'skill-level':'مهارة بلا مستوى معروف',
     'contradiction':'تعارض يحتاج تأكيدك',
-    'clarification':'جواب يحتاج توضيحاً'};
+    'clarification':'جواب يحتاج توضيحاً',
+    'strategic-priority':'أولوية أهداف غير محسومة'};
   var QUESTION_STATUS_AR={PENDING:'ينتظر جوابك',ANSWERED:'أجبت عنه',
     SKIPPED:'أجّلته',EXPIRED:'لم يعد لازماً',
     SUPERSEDED:'حلّ محله سؤال أحدث'};
@@ -6718,6 +7727,39 @@
           impact:0.85,uncertainty:0.95,relevance:0.9,burden:0.15,
           contextChangedAt:ev.recordedAt||ev.date||null});
       });
+    /* v41: strategic priority unknown — only when it would
+       change the ordering: two or more active goals, none
+       with his importance, and no recorded differentiator or
+       a recorded conflict between them. One question. */
+    try{
+      var strat=strategicAnalysis(state,nowIso);
+      var activeGoals=strat.goals.filter(function(g){
+        return g.status!=='COMPLETED'
+          &&g.status!=='ABANDONED';});
+      if(activeGoals.length>=2
+          &&activeGoals.every(function(g){
+            return g.importance==='unset';})
+          &&(strat.insufficientPriority
+            ||strat.conflicts.length)){
+        var sg1=activeGoals[0],sg2=activeGoals[1];
+        add({type:'strategic-priority',subjectKind:'goal',
+          subjectId:sg1.goalId,
+          evidenceIds:[sg1.goalId,sg2.goalId],
+          entityIds:[],domain:'goals',
+          unknown:'أي هدف أهم لك الآن',
+          whyNeeded:'عندك أهداف قائمة ولم تحدد أهميتها، '
+            +'فلا أخترع أولوية بينها ولا أرتبها بتخمين.',
+          affects:['ترتيب أولويات أهدافك','أي مسار يبدأ أولاً'],
+          questionText:'عندك هدفان قائمان: «'+sg1.text+'» و«'
+            +sg2.text+'» — أيهما أهم لك الآن، ولماذا؟',
+          why:'أسألك هذا لأن جوابك يغيّر ترتيب أولوياتك، '
+            +'ولا أملك أهميتها في كلامك المسجل.',
+          effect:'تُسجل أهميتك بكلماتك فيُعاد ترتيب أهدافك '
+            +'بها أولاً، لا بتخمين مني.',
+          impact:0.95,uncertainty:0.9,relevance:1,burden:0.15,
+          contextChangedAt:sg2.recordedAt||sg1.recordedAt||null});
+      }
+    }catch(e){}
     return gaps;
   }
   /* Declared question value: the same VOI criteria, named.
@@ -7525,6 +8567,15 @@
           var origTag='gap:'+forGap.slice(8);
           if(ev.tags.indexOf(origTag)<0)ev.tags.push(origTag);
         }
+        if(candidate.gapType==='strategic-priority'&&ev){
+          var stratGoals=stratGoalEvidence(state,Date.now());
+          var matchedGoal=stratGoals.filter(function(gg){
+            return stratSharedKw(label,gg.body).length>=2
+              ||normalizeText(label).indexOf(
+                normalizeText(gg.body))>=0;})[0];
+          if(matchedGoal)setStrategicImportance(state,
+            matchedGoal.id,'high',opts.nowIso);
+        }
         if(subject.kind==='decision'&&ev){
           var dec=decisionById(state,subject.id);
           if(dec&&candidate.gapType==='decision-alternatives'){
@@ -8305,6 +9356,7 @@
       },
       InsightManagement:function(){
         ctx.learning=syncLearningRecords(state,now);
+        ctx.strategic=syncStrategicReviews(state,now);
         ctx.insights=syncInsights(state,now,ctx.questions);
         ctx.knowledgeGaps=syncKnowledgeGaps(state,now);
         syncQuestionRecords(state,[],now);
@@ -8464,6 +9516,17 @@
         L.push('- '+(o.title||o.what||'نتيجة')
           +(o.lesson?' — الدرس: '+o.lesson:''));});}
     L.push('');
+    try{var stratArch=strategicSummary(state,nowIso);
+      if(stratArch.goals.length){
+        L.push('');L.push('أهدافي كمنظومة');L.push('----------------');
+        stratArch.goals.forEach(function(g){
+          L.push('- '+g.text+' ('+g.statusLabel+'، '
+            +g.importanceLabel+')');
+          if(g.blockers.length)L.push('  عائق مسجل: '
+            +g.blockers.join('؛ '));});
+        stratArch.conflicts.forEach(function(c){
+          L.push('- تعارض: '+c.title);});
+      }}catch(e){}
     L.push('نهاية النسخة — '+day);
     return L.join('\n')+'\n';
   }
@@ -8565,6 +9628,14 @@
     archiveLearningRecord:archiveLearningRecord,
     personalModel:personalModel,learningTransfer:learningTransfer,
     learningSummaryV40:learningSummaryV40,
+    STRATEGIC_STATUS_AR:STRATEGIC_STATUS_AR,
+    STRATEGIC_IMPORTANCE_AR:STRATEGIC_IMPORTANCE_AR,
+    strategicAnalysis:strategicAnalysis,
+    strategicSummary:strategicSummary,
+    syncStrategicReviews:syncStrategicReviews,
+    setStrategicImportance:setStrategicImportance,
+    setStrategicGoalStatus:setStrategicGoalStatus,
+    strategicWhatIf:strategicWhatIf,
     staleFacts:staleFacts,confirmFact:confirmFact,
     supersedeFact:supersedeFact,snoozeRevalidation:snoozeRevalidation,
     RECONCILE_JACCARD_MIN:RECONCILE_JACCARD_MIN,

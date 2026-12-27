@@ -3785,6 +3785,235 @@ ok(!/%|احتمال \d/.test(JSON.stringify(o6.insights)),
 }
 
 
+
+// ---- v41 Strategic Intelligence acceptance (STRAT41-1..20) ----
+{
+  const mk=()=>C.normalizeState(C.emptyState());
+  const ev=(s,body,type,domain,tags)=>C.addEvidence(s,
+    {body,type:type||'personal',domain:domain||'thinking',
+     tags:tags||['manual'],source:'user',epistemic:'FACT'});
+  const goal=(s,body,domain)=>ev(s,body,'goal',domain||'goals',['goal']);
+  const analysis=s=>C.strategicAnalysis(s);
+  const byText=(a,t)=>a.goals.filter(g=>g.text.includes(t))[0];
+
+  // 1 two goals related with evidence (explicit requirement)
+  const s1=mk();
+  goal(s1,'هدف تعلم الإنجليزية للمحادثة','learning');
+  goal(s1,'هدف العمل مع زبائن أجانب يحتاج الإنجليزية للمحادثة قبل أن يبدأ','work');
+  const a1=analysis(s1);
+  ok(a1.relations.some(r=>r.type==='depends'
+      &&r.evidenceRefs.length>=2&&r.reason.includes('كلماتك')),
+    'STRAT41-1 related goals carry their evidence');
+  // 2 linguistically similar, no real relation
+  const s2=mk();
+  goal(s2,'هدف تعلم الإنجليزية للسفر','learning');
+  goal(s2,'هدف تعلم الإنجليزية للعمل','work');
+  ok(analysis(s2).relations.length===0,
+    'STRAT41-2 word similarity alone is not a relation');
+  // 3 time conflict
+  const s3=mk();
+  goal(s3,'هدف دراسة الفرنسية كل يوم ساعة','learning');
+  goal(s3,'هدف ممارسة الرياضة كل يوم ساعة','health');
+  ev(s3,'وقتي ضيق لا وقت عندي ساعة كل يوم للدراسة والرياضة',
+    'personal','time',['constraint']);
+  ok(analysis(s3).conflicts.some(c=>c.type==='time'
+      &&c.evidenceRefs.length>=3&&c.options.length>=2),
+    'STRAT41-3 time conflict detected with options, no decision taken');
+  // 4 money conflict: saving goal vs recorded spending plan
+  const s4=mk();
+  goal(s4,'هدف ادخار مال لشراء أدوات العمل','money');
+  ev(s4,'أخطط لإنفاق مال كبير على شراء هاتف جديد هذا الشهر',
+    'personal','money',['manual']);
+  ok(analysis(s4).conflicts.some(c=>c.type==='money'),
+    'STRAT41-4 money conflict: saving vs recorded spending');
+  // 5 single-resource dependency bottleneck
+  const s5=mk();
+  goal(s5,'هدف بيع التصوير في السوق','work');
+  ev(s5,'كاميرا التصوير هي موردي الوحيد للبيع في السوق',
+    'resource','work',['resource']);
+  ev(s5,'السوق مزدحم والمنافسة قوية في بيع التصوير',
+    'personal','work',['constraint']);
+  ok(analysis(s5).bottlenecks.some(b=>b.type==='single-resource'),
+    'STRAT41-5 single-resource dependency is a bottleneck');
+  // 6 incomplete prerequisite
+  const a6=analysis(s1);
+  const depGoal=byText(a6,'زبائن أجانب');
+  ok(depGoal.dependencies.some(d=>d.kind==='prerequisite-goal'
+      &&!d.complete)&&depGoal.status==='BLOCKED'
+    &&depGoal.path.stages[0].kind==='prerequisite',
+    'STRAT41-6 incomplete prerequisite blocks and leads the path');
+  // 7 goal stopped on an undecided decision
+  const s7=mk();
+  goal(s7,'هدف تغيير العمل إلى مقهى جديد','work');
+  C.createDecision(s7,{title:'تغيير العمل إلى مقهى جديد أم البقاء',
+    options:['أنتقل','أبقى']});
+  const g7=byText(analysis(s7),'مقهى جديد');
+  ok(g7.openDecisions.length===1
+    &&g7.blockers.some(b=>b.kind==='decision')
+    &&g7.path.decisionsToResolve.length===1,
+    'STRAT41-7 goal waits on an undecided decision');
+  // 8 ordering by his importance
+  const s8=mk();
+  const g8a=goal(s8,'هدف قراءة كتب التاريخ','learning');
+  const g8b=goal(s8,'هدف تحسين النوم والطاقة','health');
+  C.setStrategicImportance(s8,g8b.id,'high');
+  C.setStrategicImportance(s8,g8a.id,'low');
+  const a8=analysis(s8);
+  ok(a8.goals[0].goalId===g8b.id
+    &&a8.goals[0].priorityReason.join(' ').includes('أهميته عندك'),
+    'STRAT41-8 ordering follows his stated importance');
+  // 9 no invented priority without data
+  const a9=analysis(s2);
+  ok(a9.insufficientPriority
+    &&a9.goals[0].priorityReason.join(' ')
+      .includes('لا أولوية مخترعة'),
+    'STRAT41-9 no invented priority when data is absent');
+  // 10 multi-stage path
+  ok(depGoal.path.stages.length>=4
+    &&depGoal.path.stages.some(st=>st.kind==='experiment')
+    &&depGoal.path.stages.some(st=>st.kind==='review')
+    &&depGoal.path.note.includes('بلا مواعيد'),
+    'STRAT41-10 multi-stage path, no invented dates');
+  // 11 bottleneck in the path (shared resource, many goals)
+  const s11=mk();
+  goal(s11,'هدف بيع العصير في السوق صباحاً','work');
+  goal(s11,'هدف توصيل العصير للزبائن صباحاً','work');
+  ev(s11,'خلاط العصير الكبير موردي للبيع والتوصيل صباحاً',
+    'resource','work',['resource']);
+  ok(analysis(s11).bottlenecks.some(b=>b.type==='shared-resource'
+      &&b.goalIds.length>=2),
+    'STRAT41-11 shared resource bottleneck across goals');
+  // 12 resources change re-evaluates the path
+  const s12=mk();
+  const g12=goal(s12,'هدف تعلم التصوير الاحترافي','learning');
+  C.syncStrategicReviews(s12);
+  const before12=byText(analysis(s12),'التصوير الاحترافي');
+  ev(s12,'كاميرا احترافية عندي الآن لتعلم التصوير الاحترافي',
+    'resource','learning',['resource']);
+  const sync12=C.syncStrategicReviews(s12);
+  const after12=byText(sync12.analysis,'التصوير الاحترافي');
+  ok(before12.resources.length===0&&after12.resources.length>=1
+    &&s12.strategicReviews[0].history.some(h=>
+      h.reason.includes('تغيّر مسار الهدف')),
+    'STRAT41-12 new resource re-evaluates path, history kept');
+  // 13 delay scenario
+  const w13=C.strategicWhatIf(s1,{kind:'delay-goal',
+    goalId:analysis(s1).goals.filter(g=>
+      g.text.includes('تعلم الإنجليزية'))[0].goalId});
+  ok(w13.ok&&w13.affected.length>=2
+    &&w13.affected.some(x=>x.text.includes('زبائن أجانب')),
+    'STRAT41-13 delay scenario reaches dependent goals');
+  // 14 cancel scenario
+  const w14=C.strategicWhatIf(s3,{kind:'cancel-project',
+    goalId:analysis(s3).goals[0].goalId});
+  ok(w14.ok&&w14.affected.some(x=>
+      x.how.includes('يخف')||x.how.includes('يتوقف')),
+    'STRAT41-14 cancel scenario shows relieved competition');
+  // 15 scenario is not a confirmed prediction
+  ok(w13.isPrediction===false
+    &&w13.note.includes('ليس تنبؤاً')
+    &&w13.assumptions.length>=1,
+    'STRAT41-15 scenario is conditional, never a prediction');
+  // 16 previous lesson with circumstance differences
+  const s16=mk();
+  goal(s16,'هدف بيع التصوير صباحاً في السوق','work');
+  const x16=C.createExperiment(s16,
+    {title:'بيع التصوير صباحاً',expected:'بيع جيد'});
+  C.recordOutcome(s16,{kind:'experiment',sourceId:x16.id,
+    verdict:'success',actual:'بعت جيداً',
+    lesson:'الصباح الهادئ ساعد بيع التصوير'});
+  C.syncLearningRecords(s16);
+  const g16=byText(analysis(s16),'بيع التصوير صباحاً');
+  ok(g16.lessons.length>=1
+    &&g16.lessons[0].differences.includes('ظروف')
+    &&g16.path.lessons.length>=1,
+    'STRAT41-16 past lesson enters path with its differences');
+  // 17 conflicts never duplicated on re-analysis / sync
+  C.syncStrategicReviews(s3);C.syncStrategicReviews(s3);
+  const confIds=analysis(s3).conflicts.map(c=>c.id);
+  const stratInsights=s3.insights.filter(i=>
+    i.sourceKind==='strategic');
+  ok(new Set(confIds).size===confIds.length
+    &&new Set(stratInsights.map(i=>i.sourceId)).size
+      ===stratInsights.length,
+    'STRAT41-17 re-analysis duplicates no conflict or insight');
+  // 18 goal never cancelled without his word
+  const s18=mk();
+  const g18=goal(s18,'هدف تعلم الرسم بالألوان','learning');
+  ev(s18,'لا وقت عندي للرسم بالألوان أبداً','personal','time',
+    ['constraint']);
+  C.syncStrategicReviews(s18);C.syncStrategicReviews(s18);
+  const rec18=s18.strategicReviews[0];
+  ok(rec18.status!=='ABANDONED'&&rec18.status!=='COMPLETED'
+    &&byText(analysis(s18),'الرسم').status!=='ABANDONED',
+    'STRAT41-18 system never abandons a goal by itself');
+  C.setStrategicGoalStatus(s18,g18.id,'ABANDONED');
+  C.syncStrategicReviews(s18);
+  ok(s18.strategicReviews[0].status==='ABANDONED'
+    &&s18.strategicReviews[0].history.length>=2,
+    'STRAT41-18b his own abandonment is kept, history preserved');
+  // 19 pipeline failure leaves no partial strategic change
+  const s19=mk();
+  goal(s19,'هدف حفظ المال كل شهر','money');
+  C.syncStrategicReviews(s19);
+  const snap19=JSON.stringify(s19);
+  const r19=C.processEvent(s19,{type:'info.added',
+    payload:{body:'معلومة جديدة عن حفظ المال',type:'personal',
+      domain:'money',tags:['manual']},questions:QUESTIONS},
+    {failAtStage:'InsightManagement'});
+  ok(!r19.ok&&r19.rolledBack&&JSON.stringify(s19)===snap19,
+    'STRAT41-19 pipeline failure rolls back strategic state too');
+  // 20 old backup without v41 fields restores without loss
+  const old20=mk();
+  QUESTIONS.forEach(q=>C.applyAnswer(old20,q,q.options[0],null));
+  const raw20=JSON.parse(JSON.stringify(old20));
+  delete raw20.strategicReviews;
+  const restored20=C.normalizeState(raw20);
+  ok(Object.keys(restored20.answers).length===60
+    &&Array.isArray(restored20.strategicReviews),
+    'STRAT41-20 old backup restores, registry added empty');
+  // extras: integration V39/V40/V41, question, export, UI, 60
+  const sX=mk();
+  goal(sX,'هدف تعلم الفرنسية للمحادثة','learning');
+  goal(sX,'هدف العمل في فندق يحتاج الفرنسية للمحادثة قبل أن يبدأ','work');
+  ev(sX,'مهارة الفرنسية للمحادثة عندي من دراسة سابقة',
+    'knowledge','learning',['skill']);
+  const oppX=C.opportunitiesAndBlindSpots(sX);
+  const stratX=analysis(sX);
+  ok(Array.isArray(oppX.all)&&stratX.relations.length>=1,
+    'STRAT41-X V39 opportunities and V41 relations coexist');
+  const gapQ=C.adaptiveQuestions(s2,QUESTIONS).candidates
+    .filter(c=>c.gapType==='strategic-priority');
+  ok(gapQ.length===1&&gapQ[0].why.includes('أولوياتك'),
+    'STRAT41-X one strategic question when priority is unknown');
+  const ansX=C.answerAdaptiveQuestion(s2,gapQ[0],
+    {freeText:'هدف تعلم الإنجليزية للعمل أهم لي الآن'},QUESTIONS);
+  ok(!!ansX&&s2.strategicReviews.some(r=>
+      r.importance==='high'),
+    'STRAT41-X his answer records importance on the matched goal');
+  const pkg41=C.exportPackage(s1,QUESTIONS);
+  ok(!!pkg41.strategic&&pkg41.strategic.goals.length===2
+    &&!/confidence|%/.test(JSON.stringify(pkg41.strategic)),
+    'STRAT41-X export carries strategy in words, no numbers');
+  const appSrc41=require('fs').readFileSync(__dirname+'/app.js','utf8');
+  ok(appSrc41.includes('أهدافك كمنظومة واحدة')
+    &&appSrc41.includes('تعارضات واختناقات بين أهدافك')
+    &&appSrc41.includes('data-strat-whatif')
+    &&appSrc41.includes('data-strat-imp'),
+    'STRAT41-X UI: system map, conflicts, what-if, importance');
+  const gs41=mk();
+  QUESTIONS.forEach(q=>C.applyAnswer(gs41,q,q.options[0],null));
+  const t41=Date.now();
+  const a41=analysis(gs41);
+  ok(Object.keys(gs41.answers).length===60
+    &&a41.goals.length<=15&&Date.now()-t41<3000,
+    'STRAT41-X 60 answers: bounded goals, fast, no flood');
+  const empty41=analysis(mk());
+  ok(empty41.goals.length===0&&empty41.conflicts.length===0,
+    'STRAT41-X empty memory invents no strategy');
+}
+
+
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
 (async () => {
   const subtle = globalThis.crypto.subtle;
