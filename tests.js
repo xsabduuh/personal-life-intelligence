@@ -5197,6 +5197,304 @@ ok(!/%|احتمال \d/.test(JSON.stringify(o6.insights)),
 }
 
 
+
+// ---- v46 Intelligence Validation & Evolution (VAL46 + E2E46) ----
+{
+  const mk=()=>C.normalizeState(C.emptyState());
+  const ev=(s,type,payload,opts)=>C.processEvent(s,
+    {type,payload,questions:QUESTIONS},opts);
+  const add=(s,body,type,domain,tags)=>ev(s,'evidence.added',
+    {fields:{body,type:type||'personal',domain:domain||null,
+      tags:tags||[],source:'user',epistemic:'FACT'}});
+
+  // VAL46-1 false positive measured: misleading similarity
+  const evl=C.evaluateCapabilities({questions:QUESTIONS});
+  const link2=evl.results.find(r=>r.caseId==='gt-link-2');
+  ok(link2.classification==='correct-found'
+    &&evl.capabilities.every(c=>typeof c.falsePositives==='number'),
+    'VAL46-1 false positives measured per capability, misleading similarity invents no link');
+  // VAL46-2 false negative measured + impossibility admitted
+  const broken=C.evaluateCapabilities({questions:QUESTIONS,
+    brokenProbe:'opportunity-found'});
+  ok(broken.results.find(r=>r.caseId==='gt-opp-1')
+      .classification==='false-negative'
+    &&/لا أستطيع معرفة كل ما فاتني/.test(evl.falseNegativeNote),
+    'VAL46-2 false negative measured, unknowable misses admitted in writing');
+  // VAL46-3 misleading language: word-only pattern refused
+  ok(evl.results.find(r=>r.caseId==='gt-pat-1')
+      .classification==='correct-found'
+    &&evl.results.find(r=>r.caseId==='gt-ext-3')
+      .classification==='correct-found',
+    'VAL46-3 misleading words alone create no pattern or discovery');
+  // VAL46-4 true indirect relation found (cross-domain)
+  ok(evl.results.find(r=>r.caseId==='gt-opp-1')
+      .classification==='correct-found'
+    &&evl.results.find(r=>r.caseId==='gt-dep-1')
+      .classification==='correct-found',
+    'VAL46-4 true indirect cross-domain relation found with evidence');
+  // VAL46-5 opposing evidence: contradiction, no side chosen
+  ok(evl.results.find(r=>r.caseId==='gt-link-3')
+      .classification==='correct-found'
+    &&evl.results.find(r=>r.caseId==='gt-res-2')
+      .classification==='correct-found',
+    'VAL46-5 opposing evidence stays contradiction, never resolved for him');
+  // VAL46-6 stale flagged, not presented as current
+  ok(evl.results.find(r=>r.caseId==='gt-opp-3')
+      .classification==='correct-found'
+    &&evl.results.find(r=>r.caseId==='gt-ini-3')
+      .classification==='correct-found',
+    'VAL46-6 stale information flagged before it affects a decision');
+  // VAL46-7 failed rule update rolls back (gate refuses)
+  const s7=mk(); C.acceptValidationBaseline(s7,{questions:QUESTIONS});
+  const upd=C.applyRuleChange(s7,{toVersion:'rules-v46.0',
+    why:'محاكاة كسر',brokenProbe:'opportunity-found',
+    targetedErrors:['gt-opp-1']});
+  ok(!upd.ok&&upd.currentRuleVersion==='rules-v46.1'
+    &&s7.validation.ruleHistory.length===1
+    &&s7.validation.ruleHistory[0].accepted===false,
+    'VAL46-7 breaking rule update refused and rolled back, refusal recorded');
+  // VAL46-8 regression gate blocks publish of broken acceptance
+  const gate=C.checkRegression(s7,{questions:QUESTIONS,
+    brokenProbe:'link-proposal'});
+  ok(!gate.ok&&gate.broken.length>=1
+    &&/بوابة التراجع منعت/.test(gate.note),
+    'VAL46-8 regression gate blocks breaking previously accepted behaviour');
+  // VAL46-9 his correction: signal tied to rule+record, facts untouched
+  const s9=mk(); add(s9,'هدفي شراء هاتف والمال لازم له','goal','money',['goal']);
+  const factsBefore=JSON.stringify(s9.evidence);
+  const fb=C.recordFeedback(s9,{kind:'wrong-link',targetId:'ins-1',
+    targetTitle:'علاقة مقترحة',ruleId:'ربط الأدلة'});
+  ok(fb&&!fb.duplicate&&fb.record.ruleId==='ربط الأدلة'
+    &&JSON.stringify(s9.evidence)===factsBefore,
+    'VAL46-9 correction recorded as signal, original facts unchanged');
+  // VAL46-10 repeated correction does not multiply
+  const fb2=C.recordFeedback(s9,{kind:'wrong-link',targetId:'ins-1',
+    targetTitle:'علاقة مقترحة',ruleId:'ربط الأدلة'});
+  ok(fb2.duplicate&&s9.validation.feedback.length===1
+    &&C.feedbackSummary(s9).total===1,
+    'VAL46-10 repeated correction counted once, never multiplied');
+  // VAL46-11 inference quality change visible before/after
+  const cmp=C.compareRuleVersions(s9,{from:'rules-v46.1',
+    to:'rules-v46.0',brokenProbe:'opportunity-found'});
+  ok(cmp.changedCases.length>=1
+    &&cmp.changedCases[0].caseId==='gt-opp-1',
+    'VAL46-11 quality change between rule versions measured case by case');
+  // VAL46-12 before/after comparison, no unmeasured improvement claim
+  const cmp2=C.compareRuleVersions(s9,{});
+  ok(cmp2.changedCases.length===0
+    &&/لا أدعي تحسناً غير مقاس/.test(cmp2.note),
+    'VAL46-12 identical behaviour claims no improvement');
+  // VAL46-13 restore previous rule version
+  const s13=mk();
+  const okUpd=C.applyRuleChange(s13,{toVersion:'rules-v46.0',
+    why:'تجربة موثقة',targetedErrors:[]});
+  const restored=C.restoreRuleVersion(s13,'rules-v46.1','رجوع');
+  ok(okUpd.ok&&restored.ok
+    &&s13.validation.currentRuleVersion==='rules-v46.1'
+    &&s13.validation.ruleHistory.length===2,
+    'VAL46-13 previous rule version restorable, history kept');
+  // VAL46-14 no invented data: evaluation never touches his state
+  const s14=mk(); add(s14,'معلومتي الحقيقية الوحيدة');
+  const fpBefore=C.validationFingerprint(s14);
+  C.evaluateCapabilities({questions:QUESTIONS});
+  ok(C.validationFingerprint(s14)===fpBefore
+    &&s14.evidence.length===1
+    &&!JSON.stringify(s14).includes('gt-opp'),
+    'VAL46-14 reference cases isolated, his data untouched and unpolluted');
+  // VAL46-15 no unmeasured improvement / no overall score
+  ok(!('score' in evl)&&!/درجة شاملة: \d/.test(JSON.stringify(evl))
+    &&/حالات مصممة/.test(evl.scopeNote)
+    &&evl.capabilities.length===11
+    &&evl.capabilities.every(c=>c.weakness&&c.cases>=3),
+    'VAL46-15 eleven separate capabilities, weaknesses shown, no overall score');
+  // VAL46-16 transparency: data, rule, unknowns, what changes it
+  const s16=mk(); add(s16,'هدفي شراء هاتف والمال لازم له','goal','money',['goal']);
+  add(s16,'المال ضيق هذا الشهر','personal','money',['constraint']);
+  const ex=C.explainInference(s16,{title:'القيد يمس الهدف',
+    ruleId:'ربط الأدلة',
+    evidenceRefs:s16.evidence.map(e=>({evidenceId:e.id,
+      relation:'supports'})),unknowns:['ثمن الهاتف']});
+  ok(ex.data.length===2&&ex.rule==='ربط الأدلة'
+    &&ex.unknowns.length===1&&!!ex.whatWouldChange&&!!ex.limits,
+    'VAL46-16 every important inference explains data, rule, unknowns, limits');
+  // VAL46-17 learning quality separated, update needs enough evidence
+  const s17=mk();
+  const lq1=C.recordLearningQuality(s17,{recommendation:'جرب أسبوعاً',
+    executor:'أنت',expected:'تحسن',actual:'لا تغير',
+    lesson:'المدة قصيرة',evidenceRefs:['out-1'],
+    externalFactors:'مرض مفاجئ'});
+  const lq2=C.recordLearningQuality(s17,{recommendation:'جرب شهراً',
+    executor:'أنت',expected:'تحسن',actual:'تحسن جزئي',
+    lesson:'المدة تفرق',evidenceRefs:['out-1','out-2']});
+  ok(/يحتاج دليلاً آخر/.test(lq1.updateStatus)
+    &&/أدلة كافية/.test(lq2.updateStatus)
+    &&lq1.quality.external==='مرض مفاجئ'
+    &&/لا يُحمَّل النظام/.test(lq1.note),
+    'VAL46-17 analysis/execution/outcome/external separated, lesson update gated');
+  // VAL46-18 ground truth shape complete
+  ok(C.GROUND_TRUTH_CASES.length>=33
+    &&C.GROUND_TRUTH_CASES.every(c=>c.inputs&&c.known&&c.unknown
+      &&c.correctRelations&&c.wrongRelations&&c.conflicting
+      &&c.expected&&c.forbidden.length>=1),
+    'VAL46-18 ground truth cases carry known/unknown/relations/forbidden');
+  // VAL46-19 UI: self-evaluation in tools only, feedback buttons exist
+  const appSrc46=require('fs').readFileSync(__dirname+'/app.js','utf8');
+  const idxSrc46=require('fs').readFileSync(__dirname+'/index.html','utf8');
+  ok(appSrc46.includes('تقييم النظام لنفسه')
+    &&appSrc46.includes('قيّم قدراتي الآن')
+    &&appSrc46.includes('data-feedback')
+    &&appSrc46.includes('لا درجة شاملة هنا عمداً')
+    &&(idxSrc46.match(/class="section/g)||[]).length===5,
+    'VAL46-19 self-evaluation in tools, correction buttons on discoveries, five sections');
+  // VAL46-20 export + archive carry validation in words
+  const pkg46=C.exportPackage(s17,QUESTIONS);
+  ok(!!pkg46.validation&&!!pkg46.validation.scopeNote
+    &&C.readableArchive(s17).includes('تقييم النظام لنفسه'),
+    'VAL46-20 validation summary in export package and readable archive');
+
+  // ===== E2E46: final comprehensive V36-V46 =====
+  // E2E46-1 multi-event life: memory, graph, evidence cycle
+  const e1=mk();
+  add(e1,'أعمل في مقهى وأريد دخلاً إضافياً','personal','work');
+  add(e1,'مهارة قوية غير مستغلة في التصوير','personal','work',['skill','resource-unused']);
+  add(e1,'هدف مالي واضح من التصوير','goal','goals',['goal']);
+  add(e1,'المال ضيق هذا الشهر','personal','money',['constraint']);
+  add(e1,'الوقت ضيق','personal','time',['constraint','problem']);
+  const rAn=ev(e1,'reanalyze',{});
+  ok(rAn.ok&&e1.evidence.length===5
+    &&C.graphIntegrity(e1).ok
+    &&C.sharedContextModel(e1).counts.goals===1,
+    'E2E46-1 memory, graph and shared context after sequential events');
+  // E2E46-2 contradictions + questions
+  add(e1,'عندي وقت كافٍ للتعلم','personal','time');
+  add(e1,'لا وقت عندي أبداً للتعلم','personal','time');
+  const gaps46=C.detectKnowledgeGaps(e1,QUESTIONS);
+  ok(gaps46.length>=1&&C.adaptiveQuestions(e1,QUESTIONS)
+      .candidates.length>=1,
+    'E2E46-2 contradiction recorded, gap questions still honest');
+  // E2E46-3 decisions, outcomes, lessons sequential
+  const dec=C.createDecision(e1,{title:'أبدأ التصوير جانباً؟'});
+  C.addDecisionOption(e1,dec.id,'أبدأ بتجربة أسبوعين');
+  C.addDecisionOption(e1,dec.id,'أنتظر');
+  const optId=e1.decisions[0].options[0].id;
+  C.decideOption(e1,dec.id,optId,'تجربة صغيرة أولاً');
+  const out46=ev(e1,'outcome.recorded',{kind:'decision',
+    sourceId:dec.id,verdict:'partial',actual:'طلب واحد جاء',
+    lesson:'العرض المباشر يعمل'});
+  ok(out46.ok&&e1.outcomes.length>=1
+    &&C.learningSummaryV40(e1).records.length>=0
+    &&C.unifiedDecisionSupport(e1,dec.id)!==null,
+    'E2E46-3 decision, outcome and lesson through the unified cycle');
+  // E2E46-4 opportunities, blind spots, goals, strategies
+  const opp46=C.opportunitiesAndBlindSpots(e1);
+  ok(opp46.all.length>=1
+    &&C.strategicSummary(e1).goals.length>=1
+    &&C.resourceSummary(e1).resources.length>=1,
+    'E2E46-4 opportunities, strategy and resources coexist');
+  // E2E46-5 scenarios + initiatives + orchestration
+  const sc46=C.createScenario(e1,{kind:'goal',
+    goalId:e1.evidence.find(e=>e.type==='goal').id,
+    assumptions:['أفترض وقتاً أكثر']});
+  const ini46=C.proactiveCandidates(e1);
+  ok(!!sc46&&Array.isArray(ini46)
+    &&C.unifiedSummary(e1).insightLines.length>=0
+    &&C.orchestrationSummary(e1)!==null,
+    'E2E46-5 scenarios, initiatives and orchestration together');
+  // E2E46-6 self-evaluation after real use, data untouched
+  const fpE=C.validationFingerprint(e1);
+  const evE=C.evaluateCapabilities({questions:QUESTIONS});
+  ok(C.validationFingerprint(e1)===fpE&&evE.totalCases>=33,
+    'E2E46-6 self-evaluation after use leaves his data untouched');
+  // E2E46-7 old state restore + normalize additive
+  const old46={version:1,answers:{},evidence:[{id:'ev-old',
+    type:'goal',body:'هدف قديم',source:'user',
+    date:'2026-01-01T00:00:00.000Z',status:'active'}],
+    nodes:[],links:[],hypotheses:{},values:{},
+    discoveries:{dismissed:{},accepted:{}},experiments:[],
+    imported:[],inferences:[]};
+  const restored46=C.normalizeState(Object.assign(
+    C.emptyState(),JSON.parse(JSON.stringify(old46))));
+  ok(restored46.evidence.length===1
+    &&restored46.validation.currentRuleVersion==='rules-v46.1'
+    &&Array.isArray(restored46.validation.feedback),
+    'E2E46-7 old backup restores, validation records added, nothing lost');
+  // E2E46-8 export/import round-trip keeps validation records
+  const s8=mk(); add(s8,'هدف مالي واضح','goal','goals',['goal']);
+  C.recordFeedback(s8,{kind:'correct-link',targetId:'ins-9',
+    targetTitle:'علاقة',ruleId:'ربط الأدلة'});
+  C.acceptValidationBaseline(s8,{questions:QUESTIONS});
+  const round46=C.normalizeState(JSON.parse(JSON.stringify(s8)));
+  ok(round46.validation.feedback.length===1
+    &&!!round46.validation.acceptedBaseline
+    &&round46.evidence.length===1,
+    'E2E46-8 backup round-trip preserves feedback and protected baseline');
+  // E2E46-9 duplicate events do not duplicate
+  const s9b=mk();
+  const d1=ev(s9b,'evidence.added',{eventId:'dup-46',
+    fields:{body:'معلومة واحدة',type:'personal',source:'user'}});
+  const d2=ev(s9b,'evidence.added',{eventId:'dup-46',
+    fields:{body:'معلومة واحدة',type:'personal',source:'user'}});
+  ok(d1.ok&&d2.duplicate===true&&s9b.evidence.length===1,
+    'E2E46-9 duplicate event ignored, no duplicated evidence');
+  // E2E46-10 storage failure rolls back whole write
+  const s10=mk(); add(s10,'معلومة محفوظة');
+  const snap10=JSON.stringify(s10);
+  const pr=C.persistOrRollback(s10,snap10,()=>{
+    throw new Error('storage full');});
+  ok(pr&&pr.ok===false&&JSON.stringify(s10)===snap10,
+    'E2E46-10 storage failure rolls the write back whole');
+  // E2E46-11 stage failure rolls back literal state
+  const s11=mk(); add(s11,'هدف مالي واضح','goal','goals',['goal']);
+  const before11=JSON.stringify(s11.evidence);
+  const fail11=ev(s11,'state.changed',{label:'boom'},{
+    apply:st=>{C.addEvidence(st,{type:'personal',
+      body:'لن يبقى',source:'user'});throw new Error('stage');}});
+  ok(!fail11.ok&&JSON.stringify(s11.evidence)===before11,
+    'E2E46-11 stage failure rolls back, nothing half-written');
+  // E2E46-12 contradictory data end-to-end, no crash, no invention
+  const s12=mk();
+  add(s12,'عندي مال كافٍ','personal','money');
+  add(s12,'المال ضيق جداً','personal','money',['constraint']);
+  add(s12,'هدفي شراء هاتف والمال لازم له','goal','money',['goal']);
+  const r12=ev(s12,'reanalyze',{});
+  ok(r12.ok&&s12.evidence.length===3
+    &&C.evaluateCapabilities({questions:QUESTIONS})
+      .results.every(r=>r.classification),
+    'E2E46-12 contradictory data survives full cycle and evaluation');
+  // E2E46-13 performance with accumulated data, measured
+  const big46=mk();
+  for(let i=0;i<300;i++)
+    C.addEvidence(big46,{type:i%10===0?'goal':'personal',
+      body:'معلومة متراكمة رقم '+i+' عن العمل والمال والوقت',
+      domain:'work',tags:i%10===0?['goal']:[],source:'user',
+      epistemic:'FACT'});
+  const t0=Date.now();
+  const rBig=ev(big46,'reanalyze',{});
+  const bigMs=Date.now()-t0;
+  const t1=Date.now();
+  C.evaluateCapabilities({questions:QUESTIONS});
+  const evalMs=Date.now()-t1;
+  console.log('  E2E46 perf: 300 evidence reanalyze '+bigMs
+    +'ms, evaluation '+evalMs+'ms (Node, not iPhone)');
+  ok(rBig.ok&&big46.evidence.length===300&&bigMs<30000,
+    'E2E46-13 accumulated data reanalyzes, performance measured in Node');
+  // E2E46-14 sixty answers simulation, no loss
+  const g46=mk();
+  QUESTIONS.slice(0,60).forEach(q=>
+    C.applyAnswer(g46,q,q.options[0],null));
+  const r60=ev(g46,'reanalyze',{});
+  ok(r60.ok&&Object.keys(g46.answers).length===60
+    &&C.sharedContextModel(g46).counts.evidence>=60,
+    'E2E46-14 sixty answers survive the full unified cycle');
+  // E2E46-15 empty state invents nothing anywhere
+  const e15=mk();
+  ok(C.generateDiscoveries(e15,QUESTIONS).length===0
+    &&C.proactiveCandidates(e15).length===0
+    &&C.opportunitiesAndBlindSpots(e15).all.length===0
+    &&C.personalModel(e15).stated.length===0,
+    'E2E46-15 empty start invents no discovery, initiative, opportunity or trait');
+}
+
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
 (async () => {
   const subtle = globalThis.crypto.subtle;

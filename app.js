@@ -299,6 +299,19 @@ function startExperiment(title,hypothesis,discoveryId,confidence){
   save();toast('بدأت التجربة. خطوتك الآن في الأعلى.');show('now');
 }
 function bindDiscoveryActions(root,locals){
+  root.querySelectorAll('[data-feedback]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var r=orchestrateApply('validation-feedback',function(st){
+        return C.recordFeedback(st,{kind:b.dataset.feedback,
+          targetId:b.dataset.fbTarget,
+          targetTitle:b.dataset.fbTitle,
+          ruleId:b.dataset.fbRule});});
+      if(!r.ok)return;
+      save();
+      toast(r.value&&r.value.duplicate
+        ?'تصحيحك هذا مسجل من قبل، ولن أضاعفه.'
+        :'سجلت تصحيحك كإشارة تحسين مرتبطة بهذا السجل.');
+      render();});});
   root.querySelectorAll('[data-start-imp]').forEach(function(b){
     b.addEventListener('click',function(){
       var d=state.imported.filter(function(x){return x.id===b.dataset.startImp;})[0];if(!d)return;
@@ -2481,7 +2494,17 @@ function unifiedHTML(){
         +i.mergedFrom.length+' فكرة بنفس المعنى، '
         +'وتاريخها وكلمتك محفوظة.</p>':'')
       +'<details><summary>أرني الدليل ولماذا ظهر</summary>'
-      +unifiedTraceHTML(i.trace)+'</details></div>';});
+      +unifiedTraceHTML(i.trace)
+      +'<p class="muted">صحّحني إن أخطأت — تصحيحك إشارة '
+      +'تحسين مرتبطة بهذا السجل وقاعدته، ولا يغيّر '
+      +'معلوماتك الأصلية وحدها:</p>'
+      +Object.keys(C.FEEDBACK_KIND_AR).map(function(k){
+        return '<button class="btn ghost small" data-feedback="'
+          +k+'" data-fb-target="'+esc(i.id)
+          +'" data-fb-title="'+esc(i.title)
+          +'" data-fb-rule="'+esc(i.categoryLabel||i.category||'')
+          +'">'+esc(C.FEEDBACK_KIND_AR[k])+'</button>';}).join(' ')
+      +'</details></div>';});
   return h;
 }
 /* v45 دعم قرار موحد داخل قراراتي وتجاربي: سياق وتجارب
@@ -3546,6 +3569,83 @@ function bindReconcile(root){
 }
 
 /* ---------- أدواتي: الكلام مع Muse، النسخة الاحتياطية، البدء من الصفر ---------- */
+/* ---- v46 تقييم النظام لنفسه: في أدواتي فقط، بلا ازدحام
+   في يومي. حالات مصممة معزولة، بلا درجة شاملة، ونقاط
+   الضعف ظاهرة. لا تمس بياناته أبداً. ---- */
+var validationResult=null;
+function validationHTML(){
+  var sum;try{sum=C.validationSummary(state);}catch(e){return '';}
+  var h='<div class="sec-label">تقييم النظام لنفسه</div>'
+    +'<div class="card"><h2>كيف أختبر نفسي بصدق؟</h2>'
+    +'<p class="muted">'+esc(sum.scopeNote)+'</p>';
+  sum.lines.forEach(function(l){
+    h+='<p class="muted">'+esc(l)+'</p>';});
+  if(sum.feedbackLines.length){
+    h+='<p>تصحيحاتك لي:</p>';
+    sum.feedbackLines.forEach(function(l){
+      h+='<p class="muted">· '+esc(l)+'</p>';});
+    h+='<p class="muted">'+esc(sum.feedbackNote)+'</p>';}
+  if(sum.learningLines.length){
+    h+='<p>جودة ما تعلمته من النتائج:</p>';
+    sum.learningLines.forEach(function(l){
+      h+='<p class="muted">· '+esc(l)+'</p>';});}
+  if(sum.ruleHistoryLines.length){
+    h+='<p>تاريخ تغيّر قواعدي:</p>';
+    sum.ruleHistoryLines.forEach(function(l){
+      h+='<p class="muted">· '+esc(l)+'</p>';});}
+  h+='<button class="btn" id="val-run">قيّم قدراتي الآن '
+    +'على حالات مصممة</button>'
+    +'<div id="val-result">'
+    +(validationResult?validationResultHTML():'')
+    +'</div></div>';
+  return h;
+}
+function validationResultHTML(){
+  var ev=validationResult;if(!ev)return '';
+  var h='<p class="muted">'+esc(ev.scopeNote)+'</p>'
+    +'<p class="muted">'+esc(ev.falseNegativeNote)+'</p>';
+  ev.capabilities.forEach(function(c){
+    h+='<details><summary>'+esc(c.label)+': وجد الصحيح '
+      +c.correctFound+'، لم يخترع الغائب '+c.correctAbsent
+      +'، أظهر ما لا يجب '+c.falsePositives
+      +'، فاته حقيقي '+c.falseNegatives
+      +' من '+c.cases+' حالات مصممة</summary>'
+      +'<p class="muted">نقطة ضعفي هنا: '+esc(c.weakness)+'</p>';
+    c.failures.forEach(function(f){
+      h+='<p class="muted">· '+esc(f.label)+' في حالة '
+        +esc(f.kind)+': كان المتوقع '+esc(f.expected)
+        +' ('+esc(f.detail)+')</p>';});
+    h+='</details>';});
+  h+='<p class="muted">لا درجة شاملة هنا عمداً: كل قدرة '
+    +'وحدها، والعدد قياس حالات مصممة لا جودة حياتك '
+    +'الحقيقية.</p>'
+    +'<button class="btn ghost" id="val-baseline">'
+    +'احفظ هذه النتيجة سجل قبول محمياً</button>';
+  return h;
+}
+function bindValidation(el){
+  var run=el.querySelector('#val-run');
+  if(run)run.addEventListener('click',function(){
+    var before=C.validationFingerprint(state);
+    validationResult=C.evaluateCapabilities(
+      {questions:QUESTIONS});
+    var after=C.validationFingerprint(state);
+    if(before!==after){
+      toast('توقف التقييم: لمس بياناتك، وهذا ممنوع.');
+      validationResult=null;return;}
+    var box=el.querySelector('#val-result');
+    if(box){box.innerHTML=validationResultHTML();
+      bindValidation(el);}
+    toast('قيّمت نفسي على حالات معزولة، وبياناتك لم تُمس.');});
+  var base=el.querySelector('#val-baseline');
+  if(base)base.addEventListener('click',function(){
+    var r=orchestrateApply('validation-baseline',function(st){
+      return C.acceptValidationBaseline(st,
+        {questions:QUESTIONS});});
+    if(!r.ok)return;
+    save();toast('حفظت سجل القبول المحمي. أي تغيير قاعدة '
+      +'يكسره سيُمنع.');render();});
+}
 function renderTools(){
   var el=$('#sec-tools');
   var bridgeSt=C.bridgeStatus(state),bkSt=bridgeSt.backup;
@@ -3580,6 +3680,7 @@ function renderTools(){
     +'<button class="btn ghost" id="deep-import">أدخل رد Muse من ملف</button>'
     +'</details></div>';
   h+=reconcileHTML();
+  h+=validationHTML();
   h+='<div class="sec-label">نسخة من بياناتك</div>';
   h+='<div class="card"><h2>نسخة احتياطية من بياناتي</h2>'
     +'<p class="muted" id="bk-status">'
@@ -3603,7 +3704,7 @@ function renderTools(){
     +'<p class="muted">هذا يمحو كل ما قلته لي من هذا الهاتف. لا رجعة بعده.</p>'
     +'<button class="btn danger" id="reset-all">امحُ كل شيء</button></div>';
   el.innerHTML=h;
-  bindTools(el);bindReconcile(el);
+  bindTools(el);bindReconcile(el);bindValidation(el);
 }
 function bindTools(el){
   /* refresh the bridge/backup status lines in place after marking,

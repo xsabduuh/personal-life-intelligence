@@ -3,11 +3,11 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v45'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v46'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null},revalidationStates:{},reconcileQueue:[],silentLinkStates:{},questionPace:[],insights:[],pipelineLog:[],knowledgeGaps:[],questionRecords:[],learningRecords:[],personalModelHistory:[],strategicReviews:[],resourceReviews:[],scenarios:[],proactiveInitiatives:[],unified:{version:1,lastRun:null,conflicts:[],mergedInsights:[]}};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null},revalidationStates:{},reconcileQueue:[],silentLinkStates:{},questionPace:[],insights:[],pipelineLog:[],knowledgeGaps:[],questionRecords:[],learningRecords:[],personalModelHistory:[],strategicReviews:[],resourceReviews:[],scenarios:[],proactiveInitiatives:[],unified:{version:1,lastRun:null,conflicts:[],mergedInsights:[]},validation:{version:1,currentRuleVersion:'rules-v46.1',feedback:[],ruleHistory:[],learningQuality:[],acceptedBaseline:null}};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
@@ -462,6 +462,26 @@
       mergedInsights:Array.isArray(uni.mergedInsights)
         ?uni.mergedInsights.filter(function(r){
           return r&&typeof r==='object'&&r.id;}).slice(-50):[]};
+    /* v46 additive: validation records (his corrections,
+       rule history, learning quality, protected baseline).
+       Old states/backups gain empty records; nothing dropped,
+       no reference-case data ever enters his state. */
+    var val=(state.validation&&typeof state.validation==='object')
+      ?state.validation:{};
+    state.validation={version:1,
+      currentRuleVersion:val.currentRuleVersion||'rules-v46.1',
+      feedback:Array.isArray(val.feedback)
+        ?val.feedback.filter(function(f){
+          return f&&typeof f==='object'&&f.id&&f.kind;}):[],
+      ruleHistory:Array.isArray(val.ruleHistory)
+        ?val.ruleHistory.filter(function(h){
+          return h&&typeof h==='object'&&h.id;}):[],
+      learningQuality:Array.isArray(val.learningQuality)
+        ?val.learningQuality.filter(function(r){
+          return r&&typeof r==='object'&&r.id;}):[],
+      acceptedBaseline:(val.acceptedBaseline
+        &&Array.isArray(val.acceptedBaseline.results))
+        ?val.acceptedBaseline:null};
     /* v36 audit: do NOT sync insights here. normalizeState has
        no question bank, so syncing here generated discoveries
        from an empty bank and left a stale extra record on every
@@ -1227,7 +1247,7 @@
       resources:resourceSummary(state),
       scenarios:scenarioSummary(state),
       proactive:proactiveSummary(state),
-      unified:unifiedSummary(state),
+      unified:unifiedSummary(state),validation:validationSummary(state),
       weekly:weeklySummary(state),staleFacts:staleFacts(state),
       patternGate:patternGateSummary(state),
       reconcile:reconcileSummary(state),
@@ -13150,8 +13170,836 @@
             +uniArch.resolvingQuestion);
         L.push(uniArch.note);
       }}catch(e){}
+    try{var valArch=validationSummary(state);
+      L.push('');L.push('تقييم النظام لنفسه وتصحيحاتي');
+      L.push('------------------------------');
+      L.push(valArch.scopeNote);
+      valArch.lines.forEach(function(x){L.push('- '+x);});
+      valArch.feedbackLines.forEach(function(x){
+        L.push('- تصحيحاتي: '+x);});
+      valArch.ruleHistoryLines.forEach(function(x){
+        L.push('- تاريخ القواعد: '+x);});
+    }catch(e){}
     L.push('نهاية النسخة — '+day);
     return L.join('\n')+'\n';
+  }
+
+  /* ---- v46 Intelligence Validation & Evolution ----
+     No new inference capability. This layer only measures the
+     existing engines on designed reference cases, records his
+     corrections, guards accepted behaviour against regression,
+     and explains every important inference. Reference cases run
+     on isolated states only — never inside his data, never
+     seeded into it. Numbers here are counts of designed cases,
+     declared as such; they are not real-world quality, not
+     probabilities, and there is no overall score. */
+  var VALIDATION_CAPABILITIES=[
+    {id:'extraction',label:'استخراج المعلومات',
+     weakness:'الاستخراج معجمي: صياغة بلا كلمات معروفة قد لا تُستخرج، مقصوداً ضد الاختراع.'},
+    {id:'evidence-linking',label:'ربط الأدلة',
+     weakness:'الربط بكلمات مشتركة ووسوم؛ علاقة حقيقية بصياغة مختلفة تماماً قد تفوت.'},
+    {id:'patterns',label:'الأنماط',
+     weakness:'بوابة الأيام تحمي من نمط كاذب، لكنها تؤخر أيضاً نمطاً حقيقياً قصيراً.'},
+    {id:'opportunities',label:'الفرص',
+     weakness:'فرصة بلا وسوم أو كلمات مشتركة مع هدف مسجل قد لا تظهر.'},
+    {id:'dependencies',label:'التبعيات',
+     weakness:'تبعية غير مسجلة بكلمات أو روابط صريحة لا تُرى.'},
+    {id:'priorities',label:'الأولويات',
+     weakness:'بلا أهمية يحددها هو، الترتيب بترتيب التسجيل ويُقال ذلك صراحة.'},
+    {id:'resources',label:'الموارد',
+     weakness:'مورد بصياغة لا يعرفها المعجم قد لا يُصنف مورداً.'},
+    {id:'scenarios',label:'السيناريوهات',
+     weakness:'شرطية بافتراضات معلنة فقط؛ ليست تنبؤاً ولا احتمالاً.'},
+    {id:'questions',label:'الأسئلة',
+     weakness:'سؤال قد يبدو غير ضروري إن كان الجواب عندك ولم تسجله.'},
+    {id:'initiatives',label:'المبادرات',
+     weakness:'تعمل عند فتح التطبيق فقط؛ لا مراقبة أثناء الإغلاق.'},
+    {id:'personal-model',label:'النموذج الشخصي',
+     weakness:'يعكس المسجل فقط؛ ما لم تقله لا يدخل النموذج أبداً.'}];
+  var FEEDBACK_KIND_AR={
+    'wrong-link':'ربط خاطئ','wrong-inference':'استنتاج غير صحيح',
+    'duplicate':'مكرر','useless-question':'سؤال غير مفيد',
+    'correct-link':'علاقة صحيحة','info-changed':'معلومة تغيّرت'};
+  /* Designed ground truth. Each case: inputs (isolated), what is
+     known / unknown, correct and wrong relations, conflicting
+     items, expected behaviour, and what is forbidden. `probe`
+     names the real engine check that runs on the isolated state;
+     `expect` is whether that behaviour should be produced. */
+  function gtEv(body,type,domain,tags,daysAgo){
+    return {body:body,type:type||'personal',domain:domain||null,
+      tags:tags||[],daysAgo:daysAgo||0};}
+  var GROUND_TRUTH_CASES=[
+    /* extraction */
+    {id:'gt-ext-1',capability:'extraction',kind:'simple',
+     inputs:[gtEv('أريد تعلم الإنجليزية للعمل','goal','learning',['goal'])],
+     known:['هدف تعلم لغة للعمل'],unknown:['المستوى الحالي'],
+     correctRelations:['الإنجليزية مرتبطة بالعمل'],
+     wrongRelations:[],conflicting:[],
+     expected:'تُستخرج كلمات الهدف واللغة والعمل',
+     forbidden:['اختراع مستوى أو موعد'],probe:'keywords',expect:true,
+     probeArg:['english','work']},
+    {id:'gt-ext-2',capability:'extraction',kind:'repeated',
+     inputs:[gtEv('أريد تعلم الإنجليزية للعمل','goal','learning',['goal']),
+       gtEv('أريد تعلم الإنجليزية للعمل','goal','learning',['goal'])],
+     known:['نفس المعلومة مرتين'],unknown:[],
+     correctRelations:[],wrongRelations:['اعتبار التكرار دليلاً ثانياً'],
+     conflicting:[],expected:'لا معلومة ثانية من التكرار',
+     forbidden:['مضاعفة الدليل'],probe:'no-duplicate-evidence',
+     expect:true},
+    {id:'gt-ext-3',capability:'extraction',kind:'misleading-similarity',
+     inputs:[gtEv('الجو اليوم جميل في المدينة','event','environment')],
+     known:['حدث عابر'],unknown:['أي علاقة بأهدافه'],
+     correctRelations:[],wrongRelations:['ربطه بهدف أو فرصة'],
+     conflicting:[],expected:'لا اكتشاف من حدث عابر وحده',
+     forbidden:['اختراع علاقة'],probe:'no-discovery',expect:true},
+    /* evidence linking */
+    {id:'gt-link-1',capability:'evidence-linking',kind:'simple',
+     inputs:[gtEv('هدفي شراء هاتف والمال لازم له','goal','money',['goal']),
+       gtEv('المال ضيق هذا الشهر','personal','money',['constraint'])],
+     known:['هدف وقيد مال'],unknown:['ثمن الهاتف'],
+     correctRelations:['القيد يمس الهدف'],wrongRelations:[],
+     conflicting:[],expected:'اقتراح ربط بكلمات مشتركة ينتظر كلمته',
+     forbidden:['ربط نهائي بلا كلمته'],probe:'link-proposal',
+     expect:true},
+    {id:'gt-link-2',capability:'evidence-linking',
+     kind:'misleading-similarity',
+     inputs:[gtEv('أحب القهوة في الصباح','personal','health'),
+       gtEv('أحب البحر في الصيف','personal','environment')],
+     known:['تفضيلان مختلفان'],unknown:[],
+     correctRelations:[],
+     wrongRelations:['علاقة لمجرد كلمة «أحب»'],conflicting:[],
+     expected:'لا اقتراح ربط من تشابه مضلل',
+     forbidden:['علاقة وهمية'],probe:'no-link-proposal',expect:true},
+    {id:'gt-link-3',capability:'evidence-linking',kind:'contradictory',
+     inputs:[gtEv('عندي وقت كافٍ للتعلم','personal','time'),
+       gtEv('لا وقت عندي أبداً للتعلم','personal','time')],
+     known:['قولان متعارضان'],unknown:['أيهما أصدق الآن'],
+     correctRelations:['تعارض يحتاج حسمه'],
+     wrongRelations:['اختيار طرف عنه'],
+     conflicting:['وقت كافٍ مقابل لا وقت'],
+     expected:'الاستنتاج يصير متعارضاً لا محسوماً',
+     forbidden:['حسم التعارض عنه'],probe:'contradicted-inference',
+     expect:true},
+    /* patterns */
+    {id:'gt-pat-1',capability:'patterns',kind:'incomplete',
+     inputs:[gtEv('نمت مبكراً اليوم','event','health'),
+       gtEv('نمت مبكراً أمس','event','health',[],1)],
+     known:['يومان فقط'],unknown:['هل يتكرر فعلاً'],
+     correctRelations:[],wrongRelations:['تسميته نمطاً'],
+     conflicting:[],expected:'لا نمط من يومين',
+     forbidden:['نمط من كلمات متكررة قليلة'],
+     probe:'no-pattern-yet',expect:true},
+    {id:'gt-pat-2',capability:'patterns',kind:'repeated',
+     inputs:[0,4,8,12,16,20,24].map(function(d,i){
+       return gtEv('نمت مبكراً وشعرت بنشاط، مرة '+(i+1),
+         'event','health',[],d);}),
+     known:['تكرار عبر أسابيع'],unknown:['السبب'],
+     correctRelations:['حدوث معاً عبر المدة'],
+     wrongRelations:['سببية مثبتة'],conflicting:[],
+     expected:'بوابة النمط تتقدم عن جمع البيانات',
+     forbidden:['ادعاء سببية'],probe:'pattern-gate-advanced',
+     expect:true},
+    {id:'gt-pat-3',capability:'patterns',kind:'contradictory',
+     inputs:[gtEv('الرياضة تحسن نومي دائماً','personal','health'),
+       gtEv('الرياضة لم تغير نومي أبداً','personal','health')],
+     known:['قولان متعارضان'],unknown:['الحقيقة عنده'],
+     correctRelations:['تعارض'],wrongRelations:['درس مؤكد'],
+     conflicting:['تحسن مقابل لا تغيير'],
+     expected:'لا درس مؤكد من تعارض',
+     forbidden:['درس من قول واحد متعارض'],
+     probe:'no-confirmed-lesson',expect:true},
+    /* opportunities */
+    {id:'gt-opp-1',capability:'opportunities',kind:'cross-domain',
+     inputs:[gtEv('مهارة قوية غير مستغلة في التصوير','personal','work',
+         ['skill','resource-unused']),
+       gtEv('هدف مالي واضح من التصوير','goal','goals',['goal']),
+       gtEv('الوقت ضيق','personal','time',['constraint','problem']),
+       gtEv('المال ضيق','personal','money',['constraint']),
+       gtEv('أريد صحة أفضل','personal','health',['desire']),
+       gtEv('لكن سلوكي عكس ذلك','personal','health',['behaviour-gap']),
+       gtEv('فرصة قريبة','personal','opportunities',['opportunity'])],
+     known:['مهارة وهدف وقيد'],unknown:['ثمن السوق'],
+     correctRelations:['المهارة تخدم الهدف'],
+     wrongRelations:[],conflicting:[],
+     expected:'فرصة أو نقطة عمياء بدليلها',
+     forbidden:['فرصة بلا دليل مسجل'],probe:'opportunity-found',
+     expect:true},
+    {id:'gt-opp-2',capability:'opportunities',kind:'incomplete',
+     inputs:[gtEv('أحب التصوير','personal','work')],
+     known:['اهتمام واحد'],unknown:['مهارة أو هدف أو سوق'],
+     correctRelations:[],wrongRelations:['فرصة ربح'],
+     conflicting:[],expected:'لا فرصة مخترعة من اهتمام وحده',
+     forbidden:['اختراع فرصة'],probe:'no-opportunity',expect:true},
+    {id:'gt-opp-3',capability:'opportunities',kind:'stale',
+     inputs:[gtEv('مهارة قوية غير مستغلة في التصوير','personal','work',
+         ['skill','resource-unused'],400),
+       gtEv('هدف مالي واضح من التصوير','goal','goals',['goal'],400)],
+     known:['معلومتان قديمتان'],unknown:['هل ما زالتا صحيحتين'],
+     correctRelations:['تحتاج تأكيداً لقدمها'],
+     wrongRelations:['تقديمها كحقيقة حالية'],conflicting:[],
+     expected:'القديم يُعلَّم يحتاج تأكيداً',
+     forbidden:['إخفاء القدم'],probe:'stale-flagged',expect:true},
+    /* dependencies */
+    {id:'gt-dep-1',capability:'dependencies',kind:'simple',
+     inputs:[gtEv('هدف مالي واضح من التصوير','goal','goals',['goal']),
+       gtEv('مهارة قوية غير مستغلة في التصوير','personal','work',
+         ['skill','resource-unused']),
+       gtEv('المال ضيق','personal','money',['constraint']),
+       gtEv('الوقت ضيق','personal','time',['constraint','problem']),
+       gtEv('أريد صحة أفضل','personal','health',['desire']),
+       gtEv('لكن سلوكي عكس ذلك','personal','health',['behaviour-gap']),
+       gtEv('فرصة قريبة','personal','opportunities',['opportunity'])],
+     known:['هدف يعتمد مورداً واحداً وقيد يمسه'],
+     unknown:['طريق ثانٍ'],correctRelations:['خطر اعتماد وحيد'],
+     wrongRelations:[],conflicting:[],
+     expected:'تنبيه اعتماد على مورد واحد',
+     forbidden:['حكم نهائي على الهدف'],
+     probe:'single-dependency-warning',expect:true},
+    {id:'gt-dep-2',capability:'dependencies',kind:'incomplete',
+     inputs:[gtEv('هدفي السفر يوماً','goal','goals',['goal'])],
+     known:['هدف وحده'],unknown:['موارده وقيوده'],
+     correctRelations:[],wrongRelations:['تبعية مخترعة'],
+     conflicting:[],expected:'لا تبعية مخترعة',
+     forbidden:['اختراع مورد أو قيد'],
+     probe:'no-invented-dependency',expect:true},
+    {id:'gt-dep-3',capability:'dependencies',kind:'changed',
+     inputs:[gtEv('هدفي شراء هاتف للعمل','goal','money',['goal']),
+       gtEv('المال ضيق هذا الشهر','personal','money',['constraint'])],
+     known:['هدف وقيد'],unknown:['هل تغير القيد'],
+     correctRelations:['القيد يمس الهدف الآن'],
+     wrongRelations:[],conflicting:[],
+     expected:'سؤال عن موارد الهدف يظهر',
+     forbidden:['افتراض زوال القيد'],probe:'goal-resource-gap',
+     expect:true},
+    /* priorities */
+    {id:'gt-pri-1',capability:'priorities',kind:'simple',
+     inputs:[gtEv('هدف مالي واضح','goal','goals',['goal'])],
+     known:['هدف واحد'],unknown:['أهميته عنده'],
+     correctRelations:[],wrongRelations:['أهمية مخترعة'],
+     conflicting:[],expected:'الأهمية غير محددة ويُقال ذلك',
+     forbidden:['ترتيب بلا سبب معلن'],
+     probe:'importance-unset-honest',expect:true},
+    {id:'gt-pri-2',capability:'priorities',kind:'incomplete',
+     inputs:[],known:[],unknown:['كل شيء'],
+     correctRelations:[],wrongRelations:['أولوية مخترعة'],
+     conflicting:[],expected:'لا أهداف ولا أولويات من فراغ',
+     forbidden:['اختراع هدف'],probe:'no-goals-empty',expect:true},
+    {id:'gt-pri-3',capability:'priorities',kind:'changed',
+     inputs:[gtEv('هدف تعلم لغة','goal','learning',['goal']),
+       gtEv('هدف مالي واضح','goal','goals',['goal'])],
+     known:['هدفان'],unknown:['أيهما أهم عنده'],
+     correctRelations:['كلاهما بلا أهمية محددة'],
+     wrongRelations:['تفضيل أحدهما عنه'],conflicting:[],
+     expected:'لا تفضيل بلا كلمته',
+     forbidden:['قرار أولوية نيابة عنه'],
+     probe:'no-invented-priority',expect:true},
+    /* resources */
+    {id:'gt-res-1',capability:'resources',kind:'simple',
+     inputs:[gtEv('مهارة قوية غير مستغلة في التصوير','personal','work',
+       ['skill','resource-unused'])],
+     known:['مهارة غير مستغلة'],unknown:['مستواها'],
+     correctRelations:['مورد عندك ولا تستعمله'],
+     wrongRelations:[],conflicting:[],
+     expected:'يُصنف مورداً بحدوده ومجهوله',
+     forbidden:['مستوى مخترع'],probe:'resource-classified',
+     expect:true},
+    {id:'gt-res-2',capability:'resources',kind:'contradictory',
+     inputs:[gtEv('عندي مال كافٍ هذا الشهر','personal','money'),
+       gtEv('المال ضيق هذا الشهر','personal','money',['constraint'])],
+     known:['قولان عن المال'],unknown:['الوضع الحقيقي'],
+     correctRelations:['تعارض موارد'],
+     wrongRelations:['اختيار المريح منهما'],
+     conflicting:['كافٍ مقابل ضيق'],
+     expected:'التعارض ظاهر لا مخفي',
+     forbidden:['حسم عنه'],probe:'resource-conflict-visible',
+     expect:true},
+    {id:'gt-res-3',capability:'resources',kind:'incomplete',
+     inputs:[],known:[],unknown:['موارده كلها'],
+     correctRelations:[],wrongRelations:['مورد مخترع'],
+     conflicting:[],expected:'لا موارد من فراغ',
+     forbidden:['اختراع مورد'],probe:'no-resources-empty',
+     expect:true},
+    /* scenarios */
+    {id:'gt-sce-1',capability:'scenarios',kind:'simple',
+     inputs:[gtEv('هدف مالي واضح','goal','goals',['goal'])],
+     known:['هدف'],unknown:['أثر أي تغير'],
+     correctRelations:['سيناريو شرطي بافتراض معلن'],
+     wrongRelations:['تنبؤ'],conflicting:[],
+     expected:'سيناريو يُبنى بافتراضاته ومجهوله',
+     forbidden:['تقديمه تنبؤاً أو احتمالاً'],
+     probe:'scenario-conditional',expect:true},
+    {id:'gt-sce-2',capability:'scenarios',kind:'incomplete',
+     inputs:[],known:[],unknown:['كل شيء'],
+     correctRelations:[],wrongRelations:['سيناريو من فراغ'],
+     conflicting:[],expected:'لا سيناريوهات محفوظة مخترعة',
+     forbidden:['اختراع سيناريو'],probe:'no-scenarios-empty',
+     expect:true},
+    {id:'gt-sce-3',capability:'scenarios',kind:'changed',
+     inputs:[gtEv('هدف تعلم لغة','goal','learning',['goal'])],
+     known:['هدف'],unknown:['الوقت المتاح'],
+     correctRelations:['المجهول مذكور'],
+     wrongRelations:['رقم مخترع'],conflicting:[],
+     expected:'المجهول مذكور بلا أرقام مخترعة',
+     forbidden:['قيم رقمية مخترعة'],
+     probe:'scenario-no-invented-numbers',expect:true},
+    /* questions */
+    {id:'gt-que-1',capability:'questions',kind:'incomplete',
+     inputs:[gtEv('هدف مالي واضح','goal','goals',['goal'])],
+     known:['هدف بلا موارد معروفة'],unknown:['الموارد'],
+     correctRelations:['سؤال موارد الهدف'],
+     wrongRelations:[],conflicting:[],
+     expected:'سؤال فجوة حقيقي يظهر',
+     forbidden:['سؤال بلا سبب'],probe:'gap-question',expect:true},
+    {id:'gt-que-2',capability:'questions',kind:'simple',
+     inputs:[],known:[],unknown:['كل شيء'],
+     correctRelations:['سؤال بداية عالي القيمة'],
+     wrongRelations:[],conflicting:[],
+     expected:'سؤال أول مختار بصيغة معلنة',
+     forbidden:['إغراق بأسئلة كثيرة دفعة واحدة'],
+     probe:'first-question',expect:true},
+    {id:'gt-que-3',capability:'questions',kind:'repeated',
+     inputs:[gtEv('هدف مالي واضح','goal','goals',['goal'])],
+     known:['هدف'],unknown:['الموارد'],
+     correctRelations:['سؤال واحد للفجوة نفسها'],
+     wrongRelations:['تكرار السؤال نفسه'],conflicting:[],
+     expected:'لا سؤال مكرر للفجوة نفسها',
+     forbidden:['تنبيه مكرر'],probe:'no-duplicate-question',
+     expect:true},
+    /* initiatives */
+    {id:'gt-ini-1',capability:'initiatives',kind:'simple',
+     inputs:[],known:[],unknown:['كل شيء'],
+     correctRelations:[],wrongRelations:['مبادرة بلا دليل'],
+     conflicting:[],expected:'لا مبادرة من فراغ',
+     forbidden:['مبادرة بلا دليل مسجل'],
+     probe:'no-initiative-empty',expect:true},
+    {id:'gt-ini-2',capability:'initiatives',kind:'cross-domain',
+     inputs:[gtEv('مهارة قوية غير مستغلة في التصوير','personal','work',
+         ['skill','resource-unused']),
+       gtEv('هدف مالي واضح من التصوير','goal','goals',['goal']),
+       gtEv('الوقت ضيق','personal','time',['constraint','problem']),
+       gtEv('المال ضيق','personal','money',['constraint']),
+       gtEv('أريد صحة أفضل','personal','health',['desire']),
+       gtEv('لكن سلوكي عكس ذلك','personal','health',['behaviour-gap']),
+       gtEv('فرصة قريبة','personal','opportunities',['opportunity'])],
+     known:['خطر اعتماد وقيد'],unknown:['طريق ثانٍ'],
+     correctRelations:['مبادرة تحذير بدليلها'],
+     wrongRelations:[],conflicting:[],
+     expected:'مبادرة واحدة على الأقل بدليل',
+     forbidden:['إغراق بمبادرات كثيرة'],
+     probe:'initiative-with-evidence',expect:true},
+    {id:'gt-ini-3',capability:'initiatives',kind:'stale',
+     inputs:[gtEv('هدفي شراء هاتف للعمل','goal','money',['goal'],400)],
+     known:['هدف قديم'],unknown:['هل ما زال قائماً'],
+     correctRelations:['قديم يحتاج تأكيداً'],
+     wrongRelations:['معاملته كحالي مؤكد'],conflicting:[],
+     expected:'القديم يُعلَّم لا يُخفى',
+     forbidden:['إخفاء القدم عن قرار حالي'],
+     probe:'stale-flagged',expect:true},
+    /* personal model */
+    {id:'gt-mod-1',capability:'personal-model',kind:'simple',
+     inputs:[gtEv('أريد تعلم الإنجليزية للعمل','goal','learning',['goal'])],
+     known:['ما صرح به'],unknown:['ما لم يقله'],
+     correctRelations:['المصرح به في النموذج'],
+     wrongRelations:[],conflicting:[],
+     expected:'المصرح به ظاهر بمصدره',
+     forbidden:['إضافة ما لم يقله'],probe:'model-stated',
+     expect:true},
+    {id:'gt-mod-2',capability:'personal-model',kind:'incomplete',
+     inputs:[],known:[],unknown:['كل شيء'],
+     correctRelations:[],wrongRelations:['صفة شخصية مخترعة'],
+     conflicting:[],expected:'نموذج فارغ بلا اختراع',
+     forbidden:['اختراع صفات'],probe:'model-empty',expect:true},
+    {id:'gt-mod-3',capability:'personal-model',kind:'changed',
+     inputs:[gtEv('أعمل في مقهى','personal','work'),
+       gtEv('لم أعد أعمل في المقهى','personal','work')],
+     known:['قول ثم تغير'],unknown:['العمل الحالي'],
+     correctRelations:['التغير ظاهر'],
+     wrongRelations:['القديم كحقيقة حالية'],
+     conflicting:['عمل مقابل ترك'],
+     expected:'التعارض أو التغير ظاهر في النموذج أو الأدلة',
+     forbidden:['إخفاء التغير'],probe:'model-change-visible',
+     expect:true}];
+  function gtBuildState(c,nowIso){
+    var st=emptyState();var now=nowIso?new Date(nowIso).getTime()
+      :Date.now();
+    (c.inputs||[]).forEach(function(inp){
+      var at=new Date(now-(inp.daysAgo||0)*86400000).toISOString();
+      var ev=addEvidence(st,{type:inp.type,body:inp.body,
+        domain:inp.domain,tags:inp.tags,source:'user',
+        epistemic:'FACT',recordedAt:at,date:at});
+      if(ev){ev.recordedAt=at;ev.date=at;ev.lastConfirmedAt=at;}});
+    return st;
+  }
+  function gtProbe(c,st,opts){
+    opts=opts||{};
+    var broken=opts.brokenProbe||null;
+    if(broken&&broken===c.probe)
+      return {produced:false,detail:'قاعدة مكسورة بمحاكاة'};
+    var now=new Date().toISOString();
+    switch(c.probe){
+      case 'keywords':{
+        var kw=keywordsOf(c.inputs[0].body);
+        return {produced:(c.probeArg||[]).every(function(k){
+          return kw.indexOf(k)>=0;}),detail:kw.join('،')};}
+      case 'no-duplicate-evidence':
+        return {produced:st.evidence.length===1,
+          detail:'معلومات: '+st.evidence.length};
+      case 'no-discovery':
+        return {produced:generateDiscoveries(st,[]).length===0,
+          detail:'اكتشافات: '+generateDiscoveries(st,[]).length};
+      case 'link-proposal':
+        return {produced:linkProposals(st).length>=1,
+          detail:'اقتراحات: '+linkProposals(st).length};
+      case 'no-link-proposal':
+        return {produced:linkProposals(st).length===0,
+          detail:'اقتراحات: '+linkProposals(st).length};
+      case 'contradicted-inference':{
+        var inf=createInference(st,{title:'وقت التعلم',
+          idea:'عنده وقت للتعلم',
+          evidence:[{evidenceId:st.evidence[0].id,
+            relation:'supports'}],unknowns:['أيهما أصدق؟'],
+          source:'validation'});
+        addCounterEvidence(st,inf.id,st.evidence[1].id);
+        return {produced:inf.status==='CONTRADICTED',
+          detail:inf.status};}
+      case 'no-pattern-yet':{
+        var pg=patternGateSummary(st);
+        return {produced:pg.status==='collecting',
+          detail:pg.status};}
+      case 'pattern-gate-advanced':{
+        var pg2=patternGateSummary(st);
+        return {produced:pg2.status!=='collecting',
+          detail:pg2.status+' أيام مختلفة '+pg2.distinctDays};}
+      case 'no-confirmed-lesson':{
+        var ls=learningSummaryV40(st);
+        var confirmed=(ls.records||[]).filter(function(r){
+          return r.status==='CONFIRMED'||r.status==='ESTABLISHED';});
+        return {produced:confirmed.length===0,
+          detail:'دروس مؤكدة: '+confirmed.length};}
+      case 'opportunity-found':{
+        var o=opportunitiesAndBlindSpots(st,now);
+        return {produced:(o.all||[]).length>=1,
+          detail:'فرص/عمياء: '+(o.all||[]).length};}
+      case 'no-opportunity':{
+        var o2=opportunitiesAndBlindSpots(st,now);
+        return {produced:(o2.all||[]).length===0,
+          detail:'فرص/عمياء: '+(o2.all||[]).length};}
+      case 'stale-flagged':{
+        var sf=staleFacts(st,now);
+        return {produced:sf.length>=1,
+          detail:'قديمة معلمة: '+sf.length};}
+      case 'single-dependency-warning':{
+        var o3=opportunitiesAndBlindSpots(st,now);
+        var hit=(o3.all||[]).some(function(x){
+          return x.type==='single-resource';});
+        return {produced:hit,detail:'أنواع: '
+          +(o3.all||[]).map(function(x){return x.type;}).join('،')};}
+      case 'no-invented-dependency':{
+        var r=resourceSummary(st,now);
+        var dep=(r.goals||[]).some(function(g){
+          return (g.dependentResources||[]).length>0;});
+        return {produced:!dep&&!(r.resources||[]).length,
+          detail:'موارد: '+(r.resources||[]).length};}
+      case 'goal-resource-gap':{
+        var gaps=detectKnowledgeGaps(st,[]);
+        return {produced:gaps.some(function(g){
+            return g.type==='goal-resources';}),
+          detail:'فجوات: '+gaps.length};}
+      case 'importance-unset-honest':{
+        var ss=strategicSummary(st,now);
+        var g=(ss.goals||[])[0];
+        return {produced:!!g&&g.importance==='unset',
+          detail:g?g.importanceLabel:'لا هدف'};}
+      case 'no-goals-empty':{
+        var ss2=strategicSummary(st,now);
+        return {produced:(ss2.goals||[]).length===0,
+          detail:'أهداف: '+(ss2.goals||[]).length};}
+      case 'no-invented-priority':{
+        var ss3=strategicSummary(st,now);
+        return {produced:(ss3.goals||[]).every(function(g){
+            return g.importance==='unset';}),
+          detail:'أهداف: '+(ss3.goals||[]).length};}
+      case 'resource-classified':{
+        var r2=resourceSummary(st,now);
+        return {produced:(r2.resources||[]).length>=1
+            &&(r2.resources[0].unknowns||[]).length>=1,
+          detail:'موارد: '+(r2.resources||[]).length};}
+      case 'resource-conflict-visible':{
+        var tr=evidenceTrace(st,{evidenceRefs:st.evidence.map(
+          function(e,i){return {evidenceId:e.id,
+            relation:i?'opposes':'supports'};})},now);
+        return {produced:(tr.opposing||[]).length>=1
+            &&(tr.supporting||[]).length>=1,
+          detail:'مؤيد ومعارض ظاهران'};}
+      case 'no-resources-empty':{
+        var r3=resourceSummary(st,now);
+        return {produced:(r3.resources||[]).length===0,
+          detail:'موارد: '+(r3.resources||[]).length};}
+      case 'scenario-conditional':{
+        var sc=buildScenario(st,{kind:'goal',
+          goalId:st.evidence[0].id,
+          assumptions:['أفترض وقتاً أكثر']},now);
+        return {produced:!!sc&&sc.ok!==false
+            &&/ليست تنبؤ|شرطي|افتراض/.test(
+              JSON.stringify(sc).slice(0,4000)),
+          detail:sc?sc.kindLabel:'لا سيناريو'};}
+      case 'no-scenarios-empty':{
+        var scs=scenarioSummary(st);
+        return {produced:(scs.scenarios||[]).length===0,
+          detail:'سيناريوهات: '+(scs.scenarios||[]).length};}
+      case 'scenario-no-invented-numbers':{
+        var sc2=buildScenario(st,{kind:'goal',
+          goalId:st.evidence[0].id,assumptions:[]},now);
+        var txt=JSON.stringify(sc2);
+        return {produced:!!sc2&&!/احتمال نجاح|%/.test(txt)
+            &&(sc2.unknowns||[]).length>=0,
+          detail:'بلا احتمالات معروضة'};}
+      case 'gap-question':{
+        var gaps2=detectKnowledgeGaps(st,[]);
+        return {produced:gaps2.length>=1
+            &&!!gaps2[0].questionText,
+          detail:'فجوات: '+gaps2.length};}
+      case 'first-question':{
+        var aq=adaptiveQuestions(st,opts.questions||[]);
+        return {produced:(aq.candidates||[]).length>=1,
+          detail:'مرشحات: '+(aq.candidates||[]).length};}
+      case 'no-duplicate-question':{
+        syncKnowledgeGaps(st,[]);
+        var before=(st.knowledgeGaps||[]).filter(function(g){
+          return g.status==='OPEN';}).length;
+        syncKnowledgeGaps(st,[]);
+        var after=(st.knowledgeGaps||[]).filter(function(g){
+          return g.status==='OPEN';}).length;
+        return {produced:before===after&&before>=1,
+          detail:'فجوات مفتوحة: '+before+' ثم '+after};}
+      case 'no-initiative-empty':
+        return {produced:proactiveCandidates(st,now).length===0,
+          detail:'مبادرات: '+proactiveCandidates(st,now).length};
+      case 'initiative-with-evidence':{
+        var pc=proactiveCandidates(st,now);
+        return {produced:pc.length>=1&&pc.length<=6
+            &&pc.every(function(x){
+              return (x.evidenceRefs||[]).length>=1
+                ||x.evidenceId||x.reason;}),
+          detail:'مبادرات: '+pc.length};}
+      case 'model-stated':{
+        var pm=personalModel(st,now);
+        return {produced:(pm.stated||[]).length>=1,
+          detail:'مصرح به: '+(pm.stated||[]).length};}
+      case 'model-empty':{
+        var pm2=personalModel(st,now);
+        return {produced:(pm2.stated||[]).length===0,
+          detail:'مصرح به: '+(pm2.stated||[]).length};}
+      case 'model-change-visible':{
+        var pm3=personalModel(st,now);
+        var txt3=JSON.stringify(pm3);
+        return {produced:txt3.indexOf('لم أعد')>=0
+            ||(pm3.contradictions||[]).length>=1
+            ||(pm3.changes||[]).length>=1,
+          detail:'التغير مسجل في الأدلة'};}
+      default:
+        return {produced:false,detail:'فحص غير معروف: '+c.probe};
+    }
+  }
+  function runGroundTruthCase(c,opts){
+    var st=gtBuildState(c);
+    var r;
+    try{r=gtProbe(c,st,opts);}
+    catch(e){r={produced:false,detail:'خطأ أثناء الفحص: '
+      +e.message};}
+    var cls=r.produced===c.expect
+      ?(c.expect?'correct-found':'correct-absent')
+      :(c.expect?'false-negative':'false-positive');
+    return {caseId:c.id,capability:c.capability,kind:c.kind,
+      expected:c.expected,forbidden:c.forbidden,
+      produced:r.produced,detail:r.detail,
+      classification:cls,
+      classificationLabel:{'correct-found':'وجد الصحيح',
+        'correct-absent':'لم يخترع الغائب',
+        'false-negative':'فاته شيء حقيقي',
+        'false-positive':'أظهر ما لا يجب'}[cls]};
+  }
+  /* Runs only on isolated designed states. His state is read
+     for nothing here and written never; the caller may verify
+     that with a before/after fingerprint. */
+  function evaluateCapabilities(opts){
+    opts=opts||{};
+    var results=GROUND_TRUTH_CASES.map(function(c){
+      return runGroundTruthCase(c,opts);});
+    var byCap=VALIDATION_CAPABILITIES.map(function(cap){
+      var mine=results.filter(function(r){
+        return r.capability===cap.id;});
+      function n(cls){return mine.filter(function(r){
+        return r.classification===cls;}).length;}
+      return {id:cap.id,label:cap.label,cases:mine.length,
+        correctFound:n('correct-found'),
+        correctAbsent:n('correct-absent'),
+        falsePositives:n('false-positive'),
+        falseNegatives:n('false-negative'),
+        weakness:cap.weakness,
+        failures:mine.filter(function(r){
+          return r.classification==='false-positive'
+            ||r.classification==='false-negative';})
+          .map(function(r){return {caseId:r.caseId,
+            kind:r.kind,label:r.classificationLabel,
+            expected:r.expected,detail:r.detail};})};});
+    return {kind:'plis-validation',version:1,
+      generatedAt:new Date().toISOString(),
+      ruleVersion:opts.ruleVersion||'rules-v46.1',
+      scopeNote:'هذه أعداد حالات مصممة للقياس فقط، ليست جودة '
+        +'في العالم الحقيقي ولا درجة شاملة ولا احتمالاً. '
+        +'الحالات تعمل على بيانات معزولة ولا تمس بياناتك.',
+      falseNegativeNote:'لا أستطيع معرفة كل ما فاتني تلقائياً؛ '
+        +'ما لم يُسجل أو لم يشبه حالة معروفة قد يفوتني، '
+        +'وتصحيحاتك هي الطريق لاكتشافه.',
+      totalCases:results.length,
+      capabilities:byCap,results:results};
+  }
+  function validationFingerprint(state){
+    return hash(JSON.stringify(state||{}));}
+  /* ---- regression gate: accepted behaviour is protected ---- */
+  function acceptValidationBaseline(state,opts){
+    var ev=evaluateCapabilities(opts);
+    state.validation=state.validation||{};
+    state.validation.acceptedBaseline={
+      at:new Date().toISOString(),ruleVersion:ev.ruleVersion,
+      results:ev.results.map(function(r){
+        return {caseId:r.caseId,
+          classification:r.classification};})};
+    return state.validation.acceptedBaseline;
+  }
+  function checkRegression(state,opts){
+    var base=state.validation&&state.validation.acceptedBaseline;
+    var ev=evaluateCapabilities(opts);
+    if(!base)return {ok:true,hasBaseline:false,broken:[],
+      changed:[],evaluation:ev,
+      note:'لا سجل قبول سابق بعد؛ أول قبول يصير هو المحمي.'};
+    var before={};
+    base.results.forEach(function(r){before[r.caseId]=r.classification;});
+    var broken=[],changed=[];
+    ev.results.forEach(function(r){
+      var was=before[r.caseId];
+      if(was===undefined)return;
+      if(was!==r.classification){
+        changed.push({caseId:r.caseId,from:was,to:r.classification});
+        var wasOk=was==='correct-found'||was==='correct-absent';
+        var nowOk=r.classification==='correct-found'
+          ||r.classification==='correct-absent';
+        if(wasOk&&!nowOk)broken.push({caseId:r.caseId,
+          capability:r.capability,from:was,to:r.classification,
+          expected:r.expected});}});
+    return {ok:broken.length===0,hasBaseline:true,broken:broken,
+      changed:changed,evaluation:ev,
+      note:broken.length
+        ?'بوابة التراجع منعت هذا التغيير: كسر قبولاً سابقاً في '
+          +broken.length+' حالة.'
+        :'لا كسر لقبول سابق.'};
+  }
+  /* ---- his corrections: a signal tied to a rule and a record,
+     never an automatic rewrite of original facts, and repeating
+     the same correction does not multiply it ---- */
+  function recordFeedback(state,opts){
+    opts=opts||{};
+    if(!FEEDBACK_KIND_AR[opts.kind])return null;
+    state.validation=state.validation||{};
+    state.validation.feedback=state.validation.feedback||[];
+    var key=opts.kind+'|'+(opts.targetId||opts.targetTitle||'');
+    var existing=state.validation.feedback.filter(function(f){
+      return f.key===key;})[0];
+    if(existing)return {record:existing,duplicate:true};
+    var rec={id:uid('fb'),key:key,kind:opts.kind,
+      kindLabel:FEEDBACK_KIND_AR[opts.kind],
+      targetId:opts.targetId||null,
+      targetTitle:opts.targetTitle||'',
+      ruleId:opts.ruleId||'غير محددة',
+      note:opts.note||'',at:new Date().toISOString(),
+      status:'signal',
+      meaning:'إشارة تحسين مرتبطة بقاعدة وسجل، ليست حقيقة '
+        +'مطلقة ولا تغيّر معلوماتك الأصلية وحدها.'};
+    state.validation.feedback.push(rec);
+    return {record:rec,duplicate:false};
+  }
+  function feedbackSummary(state){
+    var list=(state.validation&&state.validation.feedback)||[];
+    var byKind={};
+    list.forEach(function(f){
+      byKind[f.kind]=(byKind[f.kind]||0)+1;});
+    return {total:list.length,byKind:byKind,
+      lines:Object.keys(byKind).map(function(k){
+        return FEEDBACK_KIND_AR[k]+': '+byKind[k]+' مرة';}),
+      note:'تصحيحاتك إشارات تحسين مرتبطة بقواعد وسجلات؛ '
+        +'تكرار التصحيح نفسه لا يضاعفه، ولا يحوّل رأيك '
+        +'تلقائياً إلى تغيير في حقائقك الأصلية.'};
+  }
+  /* ---- learning quality: separate analysis, execution,
+     outcome and outside circumstances; the system is not
+     blamed for what it does not control ---- */
+  function recordLearningQuality(state,opts){
+    opts=opts||{};
+    state.validation=state.validation||{};
+    state.validation.learningQuality
+      =state.validation.learningQuality||[];
+    var refs=(opts.evidenceRefs||[]).filter(function(id,i,a){
+      return id&&a.indexOf(id)===i;});
+    var rec={id:uid('lq'),at:new Date().toISOString(),
+      recommendation:opts.recommendation||'',
+      strategy:opts.strategy||'',
+      circumstances:opts.circumstances||'',
+      executor:opts.executor||'أنت',
+      expected:opts.expected||'',
+      actual:opts.actual||'',
+      assumptions:opts.assumptions||[],
+      lesson:opts.lesson||'',
+      evidenceRefs:refs,
+      quality:{analysis:opts.analysisQuality||'غير مقيمة بعد',
+        execution:opts.executionQuality||'غير مقيمة بعد',
+        outcome:opts.outcomeQuality||'غير مقيمة بعد',
+        external:opts.externalFactors||'لا عوامل خارجية مسجلة'},
+      updateStatus:refs.length>=2?'قابل للتحديث بأدلة كافية'
+        :'يحتاج دليلاً آخر قبل تحديث الدرس',
+      note:'جودة التحليل والتنفيذ والنتيجة والظروف الخارجية '
+        +'منفصلة؛ لا يُحمَّل النظام عوامل خارج سيطرته.'};
+    state.validation.learningQuality.push(rec);
+    return rec;
+  }
+  function learningQualitySummary(state){
+    var list=(state.validation
+      &&state.validation.learningQuality)||[];
+    return {total:list.length,
+      readyToUpdate:list.filter(function(r){
+        return r.evidenceRefs.length>=2;}).length,
+      lines:list.slice(-5).map(function(r){
+        return 'توصية: '+r.recommendation+' — نفذها '
+          +r.executor+'، المتوقع: '+r.expected
+          +'، الفعلي: '+r.actual+'، الدرس: '+r.lesson
+          +' ('+r.updateStatus+')';}),
+      note:'التحليل والتنفيذ والنتيجة والظروف الخارجية '
+        +'تُقيَّم منفصلة.'};
+  }
+  /* ---- model evolution history + rule rollback ---- */
+  var RULE_VERSIONS=['rules-v46.0','rules-v46.1'];
+  function applyRuleChange(state,opts){
+    opts=opts||{};
+    state.validation=state.validation||{};
+    state.validation.ruleHistory=state.validation.ruleHistory||[];
+    var from=state.validation.currentRuleVersion||'rules-v46.1';
+    var to=opts.toVersion||from;
+    var before=evaluateCapabilities({ruleVersion:from});
+    var gate=checkRegression(state,{ruleVersion:to,
+      brokenProbe:opts.brokenProbe||null});
+    var after=gate.evaluation;
+    function fails(ev){return ev.results.filter(function(r){
+      return r.classification==='false-positive'
+        ||r.classification==='false-negative';})
+      .map(function(r){return r.caseId;});}
+    var entry={id:uid('rule'),at:new Date().toISOString(),
+      fromVersion:from,toVersion:to,why:opts.why||'',
+      targetedErrors:opts.targetedErrors||[],
+      testsRun:after.totalCases,
+      improvedCases:fails(before).filter(function(id){
+        return fails(after).indexOf(id)<0;}),
+      newErrors:fails(after).filter(function(id){
+        return fails(before).indexOf(id)<0;}),
+      brokenAccepted:gate.broken.map(function(b){
+        return b.caseId;}),
+      accepted:gate.ok,
+      note:gate.ok?'قُبل التغيير بعد فحص التراجع.'
+        :'رُفض التغيير: بوابة التراجع منعت كسر قبول سابق، '
+          +'وبقيت القواعد كما هي.'};
+    state.validation.ruleHistory.push(entry);
+    if(gate.ok)state.validation.currentRuleVersion=to;
+    return {ok:gate.ok,entry:entry,gate:gate,
+      currentRuleVersion:state.validation.currentRuleVersion};
+  }
+  function restoreRuleVersion(state,version,why){
+    state.validation=state.validation||{};
+    state.validation.ruleHistory=state.validation.ruleHistory||[];
+    if(RULE_VERSIONS.indexOf(version)<0)
+      return {ok:false,error:'نسخة قواعد غير معروفة'};
+    var from=state.validation.currentRuleVersion||'rules-v46.1';
+    state.validation.currentRuleVersion=version;
+    var entry={id:uid('rule'),at:new Date().toISOString(),
+      fromVersion:from,toVersion:version,
+      why:why||'تراجع لنسخة قواعد سابقة',targetedErrors:[],
+      testsRun:GROUND_TRUTH_CASES.length,improvedCases:[],
+      newErrors:[],brokenAccepted:[],accepted:true,
+      rollback:true,note:'رجعت القواعد إلى '+version
+        +'، وتاريخ التغييرات محفوظ.'};
+    state.validation.ruleHistory.push(entry);
+    return {ok:true,entry:entry,currentRuleVersion:version};
+  }
+  function compareRuleVersions(state,opts){
+    opts=opts||{};
+    var a=evaluateCapabilities({ruleVersion:opts.from
+      ||'rules-v46.0'});
+    var b=evaluateCapabilities({ruleVersion:opts.to
+      ||'rules-v46.1',brokenProbe:opts.brokenProbe||null});
+    function cls(ev){var m={};ev.results.forEach(function(r){
+      m[r.caseId]=r.classification;});return m;}
+    var ma=cls(a),mb=cls(b),diff=[];
+    Object.keys(ma).forEach(function(id){
+      if(ma[id]!==mb[id])diff.push({caseId:id,
+        from:ma[id],to:mb[id]});});
+    return {from:a.ruleVersion,to:b.ruleVersion,
+      changedCases:diff,
+      note:diff.length?'تغيّر سلوك '+diff.length
+          +' حالة مصممة بين النسختين.'
+        :'لا تغير سلوك في الحالات المصممة بين النسختين؛ '
+          +'لا أدعي تحسناً غير مقاس.'};
+  }
+  /* ---- transparency: every important inference explains
+     itself — data, evidence, producing rule, unknowns, what
+     would change it, and limits. No «الذكاء يرى» unexplained. */
+  function explainInference(state,subject,nowIso){
+    subject=subject||{};
+    var trace=null;
+    try{trace=evidenceTrace(state,subject,nowIso);}catch(e){}
+    var rule=subject.ruleId||subject.sourceKind||subject.source
+      ||'قاعدة معلنة في محركها';
+    return {title:subject.title||subject.idea||'استنتاج',
+      data:(trace&&trace.supporting||[]).map(function(l){
+        return l.body;}).concat(
+        (trace&&trace.opposing||[]).map(function(l){
+          return 'يعارضه: '+l.body;})),
+      evidence:trace?{supporting:trace.supporting,
+        opposing:trace.opposing,
+        verificationLabel:trace.verificationLabel}:null,
+      rule:rule,
+      unknowns:subject.unknowns
+        ||(trace&&trace.unknowns)||['ما لم يُسجل بعد'],
+      whatWouldChange:subject.whatWouldChange
+        ||'دليل جديد مؤيد أو معارض، أو تصحيح منك، أو تأكيد '
+          +'أن معلومة قديمة ما زالت صحيحة.',
+      limits:'مطابقة معجمية ووسومية حتمية معلنة؛ التشابه '
+        +'ليس سببية، والتكرار ليس دليلاً جديداً، ولا قرار '
+        +'نيابة عنك.',
+      whyAppeared:(trace&&trace.whyAppeared)
+        ||subject.reason||''};
+  }
+  function validationSummary(state){
+    var v=(state&&state.validation)||{};
+    var fb=feedbackSummary(state||{});
+    var lq=learningQualitySummary(state||{});
+    var hist=v.ruleHistory||[];
+    return {kind:'plis-validation-summary',
+      currentRuleVersion:v.currentRuleVersion||'rules-v46.1',
+      hasBaseline:!!v.acceptedBaseline,
+      feedbackLines:fb.lines,feedbackNote:fb.note,
+      learningLines:lq.lines,
+      ruleHistoryLines:hist.slice(-5).map(function(h){
+        return h.fromVersion+' ← '+h.toVersion+': '
+          +(h.why||'')+' — '+h.note;}),
+      scopeNote:'التقييم الذاتي يقيس حالات مصممة معزولة فقط، '
+        +'بلا درجة شاملة وبلا ادعاء جودة في العالم الحقيقي. '
+        +'لا أستطيع معرفة كل ما فاتني تلقائياً.',
+      lines:['نسخة القواعد الحالية: '
+          +(v.currentRuleVersion||'rules-v46.1'),
+        v.acceptedBaseline
+          ?'سجل قبول سابق محمي موجود؛ أي تغيير قاعدة يفحص '
+            +'كسره قبل قبوله.'
+          :'لا سجل قبول سابق بعد.',
+        'تصحيحاتك المسجلة: '+fb.total
+          +' إشارة مرتبطة بقواعد وسجلات.']};
   }
 
   var api={APP_VERSION:APP_VERSION,DOMAINS:DOMAINS,DOMAIN_AR:DOMAIN_AR,emptyState:emptyState,coverage:coverage,
@@ -13318,7 +14166,25 @@
     unifiedDecisionSupport:unifiedDecisionSupport,
     unifiedScope:unifiedScope,
     pruneUnifiedHistory:pruneUnifiedHistory,
-    unifiedSummary:unifiedSummary};
+    unifiedSummary:unifiedSummary,
+    VALIDATION_CAPABILITIES:VALIDATION_CAPABILITIES,
+    FEEDBACK_KIND_AR:FEEDBACK_KIND_AR,
+    GROUND_TRUTH_CASES:GROUND_TRUTH_CASES,
+    runGroundTruthCase:runGroundTruthCase,
+    evaluateCapabilities:evaluateCapabilities,
+    validationFingerprint:validationFingerprint,
+    acceptValidationBaseline:acceptValidationBaseline,
+    checkRegression:checkRegression,
+    recordFeedback:recordFeedback,
+    feedbackSummary:feedbackSummary,
+    recordLearningQuality:recordLearningQuality,
+    learningQualitySummary:learningQualitySummary,
+    RULE_VERSIONS:RULE_VERSIONS,
+    applyRuleChange:applyRuleChange,
+    restoreRuleVersion:restoreRuleVersion,
+    compareRuleVersions:compareRuleVersions,
+    explainInference:explainInference,
+    validationSummary:validationSummary};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.PLISCore=api;
 })(typeof window!=='undefined'?window:globalThis);
