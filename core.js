@@ -3,11 +3,11 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v33'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v34'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null},revalidationStates:{},reconcileQueue:[],silentLinkStates:{},questionPace:[]};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null},revalidationStates:{},reconcileQueue:[],silentLinkStates:{},questionPace:[],insights:[],pipelineLog:[]};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
@@ -300,6 +300,17 @@
         state.silentLinkStates[k]=v;});
     syncEntities(state);
     syncOutcomeLedger(state);
+    /* v34 additive: insight registry + pipeline log. Old states
+       and old backups gain empty records, then one idempotent
+       sync registers what analysis already finds — nothing is
+       dropped, nothing duplicated on repeated loads. */
+    state.insights=Array.isArray(state.insights)
+      ?state.insights.filter(function(i){
+        return i&&typeof i==='object'&&i.id&&i.sourceKind;})
+      :[];
+    state.pipelineLog=Array.isArray(state.pipelineLog)
+      ?state.pipelineLog.slice(-50):[];
+    try{syncInsights(state);}catch(e){}
     return state;
   }
 
@@ -1057,6 +1068,9 @@
       reconcile:reconcileSummary(state),
       silentLinks:silentLinkSummary(state),
       inferences:state.inferences||[],entities:state.entities||[],
+      insights:(state.insights||[]).filter(function(i){
+        return i.status==='NEW'||i.status==='ACTIVE'
+          ||i.status==='NEEDS_REVIEW';}),
       unknowns:DOMAINS.filter(function(d){return cov[d].uncertainty>0.6;}).map(function(d){return {domain:d,uncertainty:cov[d].uncertainty};}),
       nextQuestions:rankedQuestions(state,questions,5).map(function(r){return {id:r.question.id,text:r.question.text};})});
   }
@@ -5374,6 +5388,632 @@
   }
 
 
+
+
+  /* ---- v34: Intelligence Orchestration Engine ----
+     The engines below already existed and are reused, not
+     replaced: memory/evidence (v10), entity resolution (v11),
+     context (v12), knowledge graph (v13), signals (v14),
+     reasoning (v15), adaptive questions (v16), opportunities
+     (v17), decisions (v18), outcomes (v19), pattern gate (v32).
+     What was missing was coordination: a change used to be a
+     save, and each engine only ran when a screen asked it.
+     This layer adds exactly that missing piece and nothing
+     else: (1) one event pipeline with declared stages per
+     event type, each stage a small function with a clear
+     contract, the whole event transactional — a stage error
+     restores the pre-event state in place, so the database
+     is never left half-updated; (2) a persistent insight
+     registry with stable ids so discoveries/signals/
+     opportunities/inferences/hypotheses are records with a
+     life cycle, re-evaluated when their evidence changes and
+     never duplicated by re-running analysis; (3) extra
+     conservative signal rules the old detector lacked
+     (cross-domain repetition, goal depending on an
+     unavailable resource, a change touching an earlier
+     decision, a goal's events repeating) under the same
+     honesty rules: repetition is not causation, the 21-day
+     pattern gate still governs the word "pattern", every
+     signal carries its evidence, date, status, source and
+     the declared reason it appeared. No language model, no
+     prediction, no displayed numeric confidence. */
+  var INSIGHT_STATUS_AR={NEW:'جديد',ACTIVE:'قائم',NEEDS_REVIEW:'يحتاج إلى تحقق',
+    CONFIRMED:'أكّدته',DISMISSED:'رفضته',OUTDATED:'لم يعد قائماً',
+    INVALIDATED:'سقط دليله'};
+  var PIPELINE_STAGES=['Validation','Normalization','EntityResolution',
+    'MemoryUpdate','KnowledgeGraphUpdate','ContextRetrieval',
+    'SignalDetection','EvidenceEvaluation','Reasoning',
+    'InsightManagement','OutcomeTracking'];
+  /* Which stages each event runs, and why: a deletion needs no
+     entity resolution of new text; an outcome needs no context
+     retrieval. Declared, not improvised per call. */
+  var EVENT_STAGES={
+    'info.added':['Validation','Normalization','MemoryUpdate',
+      'EntityResolution','KnowledgeGraphUpdate','ContextRetrieval',
+      'EvidenceEvaluation','SignalDetection','Reasoning',
+      'InsightManagement'],
+    'evidence.added':['Validation','Normalization','MemoryUpdate',
+      'EntityResolution','KnowledgeGraphUpdate',
+      'EvidenceEvaluation','SignalDetection','Reasoning',
+      'InsightManagement'],
+    'info.updated':['Validation','Normalization','MemoryUpdate',
+      'EntityResolution','KnowledgeGraphUpdate',
+      'EvidenceEvaluation','SignalDetection','Reasoning',
+      'InsightManagement'],
+    'info.deleted':['Validation','MemoryUpdate',
+      'KnowledgeGraphUpdate','EvidenceEvaluation',
+      'SignalDetection','InsightManagement'],
+    'decision.added':['Validation','Normalization','MemoryUpdate',
+      'ContextRetrieval','EvidenceEvaluation','Reasoning',
+      'InsightManagement','OutcomeTracking'],
+    'outcome.recorded':['Validation','MemoryUpdate',
+      'EvidenceEvaluation','SignalDetection','Reasoning',
+      'InsightManagement','OutcomeTracking'],
+    'goal.changed':['Validation','Normalization','MemoryUpdate',
+      'EntityResolution','KnowledgeGraphUpdate','ContextRetrieval',
+      'EvidenceEvaluation','SignalDetection','Reasoning',
+      'InsightManagement'],
+    'info.conflicting':['Validation','Normalization','MemoryUpdate',
+      'EntityResolution','KnowledgeGraphUpdate',
+      'EvidenceEvaluation','SignalDetection','Reasoning',
+      'InsightManagement'],
+    'reanalyze':['KnowledgeGraphUpdate','EvidenceEvaluation',
+      'SignalDetection','Reasoning','InsightManagement']};
+
+  function insightRefs(refs){
+    var seen={},out=[];
+    (refs||[]).forEach(function(r){
+      if(!r)return;
+      var id=r.evidenceId||r.id;if(!id)return;
+      var rel=r.relation||'supports';
+      if(seen[id+'|'+rel])return;seen[id+'|'+rel]=1;
+      out.push({evidenceId:id,relation:rel,
+        source:r.source||null,recordedAt:r.recordedAt||r.date||null});});
+    return out;
+  }
+  /* Extra signal rules (v34). Same contract as detectSignals:
+     declared rule, evidence refs with source/date, reason in
+     easy words, no causation from repetition, pattern wording
+     only past the 21-day gate. */
+  function orchestrationSignals(state,nowIso){
+    var now=nowIso?new Date(nowIso).getTime():Date.now();
+    var live=(state.evidence||[]).filter(function(e){
+      if(e.status==='deleted')return false;
+      if(e.tags&&e.tags.indexOf('imported-question')>=0
+        &&e.status!=='answered')return false;
+      /* future-dated items cannot prove a pattern yet */
+      var t=new Date(e.occurredAt||e.recordedAt||e.date||0).getTime();
+      return !t||t<=now;});
+    var out=[],seen={};
+    function dayOf(iso){return iso?String(iso).slice(0,10):null;}
+    function push(type,key,title,reason,refs,extra){
+      var id='sig-'+hash(type+'|'+key);
+      if(seen[id])return;seen[id]=1;
+      var st=(state.signalStates||{})[id]||{};
+      out.push({id:id,type:type,
+        typeLabel:(extra&&extra.typeLabel)||type,title:title,
+        reason:reason,evidence:refs,status:st.status||'new',
+        statusLabel:SIGNAL_STATUS_AR[st.status||'new'],
+        patternGate:(extra&&extra.patternGate)||null,
+        domain:(extra&&extra.domain)||null,
+        entityId:(extra&&extra.entityId)||null,
+        supportLabel:(extra&&extra.supportLabel)||'يحتاج إلى تحقق',
+        source:'orchestration',
+        latestAt:refs.map(function(r){return r.recordedAt||'';})
+          .sort().slice(-1)[0]||null});
+    }
+    function distinct(list){
+      var s={},res=[];
+      list.forEach(function(e){
+        var k=normalizeText(e.body||'');
+        if(k&&s[k])return;if(k)s[k]=1;res.push(e);});
+      return res;}
+    var goals=distinct(live.filter(function(e){
+      return e.type==='goal'||(e.tags||[]).indexOf('goal')>=0;}));
+    /* A) a goal whose events keep recurring on different days */
+    goals.forEach(function(g){
+      var gkw=keywordsOf(g.body).filter(function(k){return k.length>=4;});
+      if(!gkw.length)return;
+      var hits=distinct(live.filter(function(e){
+        return e.id!==g.id&&e.type==='event'
+          &&keywordsOf(e.body).some(function(k){
+            return gkw.indexOf(k)>=0;});}));
+      var days={};hits.forEach(function(e){
+        var d=dayOf(e.occurredAt||e.recordedAt||e.date);
+        if(d)days[d]=1;});
+      if(hits.length>=3&&Object.keys(days).length>=3){
+        var gate=patternGate(hits.map(function(e){
+          return e.occurredAt||e.recordedAt||e.date;}));
+        var claim=gate.status!=='collecting';
+        push('goal-event-repeat','goal:'+g.id,
+          (claim?'أحداث هدفك تتكرر: ':'أحداث قريبة من هدفك ظهرت أكثر من مرة: ')
+            +String(g.body||g.title).slice(0,50),
+          'القاعدة: '+hits.length+' أحداث مختلفة من كلامك تشارك هدفك '
+            +'كلماته، عبر '+Object.keys(days).length+' أيام مختلفة. '
+            +'التكرار ملاحظة من كلامك، لا دليل أن حدثاً يسبب آخر. '
+            +gate.note,
+          [signalEvRef(g)].concat(hits.slice(0,5).map(function(e){
+            return signalEvRef(e);})),
+          {domain:g.domain,typeLabel:'حدث مرتبط بهدف يتكرر',
+           patternGate:gate,supportLabel:'دعم جزئي'});}
+    });
+    /* B) repeated relation between two life domains: one unified
+       entity recorded in both domains on different days */
+    activeEntities(state).forEach(function(ent){
+      var items=distinct(live.filter(function(e){
+        return (e.entityIds||[]).indexOf(ent.id)>=0&&e.domain;}));
+      var byDom={};
+      items.forEach(function(e){
+        (byDom[e.domain]=byDom[e.domain]||[]).push(e);});
+      var doms=Object.keys(byDom).filter(function(d){
+        return byDom[d].length>=2;});
+      if(doms.length<2)return;
+      var pair=doms.slice(0,2);
+      var refs=distinct(pair.reduce(function(a,d){
+        return a.concat(byDom[d]);},[]));
+      var days={};refs.forEach(function(e){
+        var d=dayOf(e.occurredAt||e.recordedAt||e.date);
+        if(d)days[d]=1;});
+      if(Object.keys(days).length<3)return;
+      var gate=patternGate(refs.map(function(e){
+        return e.occurredAt||e.recordedAt||e.date;}));
+      var claim=gate.status!=='collecting';
+      push('cross-domain','ent:'+ent.id+'|'+pair.join('|'),
+        (claim?'علاقة تتكرر بين مجالين حول «':'شيء واحد يظهر في مجالين: «')
+          +ent.name+'»',
+        'القاعدة: الشيء الذي وحّدته بنفسك ظهر في كلامك عن '
+          +(DOMAIN_AR[pair[0]]||pair[0])+' وعن '+(DOMAIN_AR[pair[1]]||pair[1])
+          +' في معلومات مختلفة عبر '+Object.keys(days).length
+          +' أيام. يحدثان معاً في كلامك، وهذا لا يعني أن أحدهما '
+          +'يسبب الآخر. '+gate.note,
+        refs.slice(0,6).map(function(e){return signalEvRef(e);}),
+        {entityId:ent.id,typeLabel:'علاقة بين مجالين',
+         patternGate:gate,supportLabel:'دعم جزئي'});
+    });
+    /* C) risk: a goal leaning on a recorded constraint with no
+       recorded resource in its domain to carry it */
+    goals.forEach(function(g){
+      var cons=distinct(live.filter(function(e){
+        return e.id!==g.id&&e.domain===g.domain
+          &&((e.tags||[]).indexOf('constraint')>=0
+            ||(e.tags||[]).indexOf('problem')>=0);}));
+      if(cons.length<2)return;
+      var hasResource=live.some(function(e){
+        return e.domain===g.domain&&(e.type==='resource'
+          ||(e.tags||[]).indexOf('skill')>=0
+          ||(e.tags||[]).indexOf('resource-unused')>=0);});
+      if(hasResource)return;
+      push('goal-resource-risk','goal:'+g.id,
+        'هدف يعتمد على ما لا يتوفر بعد: '
+          +String(g.body||g.title).slice(0,50),
+        'القاعدة: سجلتَ هدفاً في هذا المجال وسجلتَ '+cons.length
+          +' قيود أو مشاكل فيه، ولا مورد أو مهارة مسجلة في المجال '
+          +'نفسه تحمل الهدف. الخطر هنا نقص وسيلة مسجلة، '
+          +'لا حكم أن الهدف مستحيل.',
+        [signalEvRef(g)].concat(cons.slice(0,4).map(function(e){
+          return signalEvRef(e,'opposes');})),
+        {domain:g.domain,typeLabel:'خطر على هدف',
+         supportLabel:'توجد أدلة متعارضة'});
+    });
+    /* D) risk: a recorded change touching an earlier decision */
+    (state.decisions||[]).forEach(function(d){
+      if(d.status!=='decided'&&d.status!=='reviewed')return;
+      var dkw=keywordsOf(d.title).filter(function(k){
+        return k.length>=4;});
+      if(!dkw.length)return;
+      var changed=live.filter(function(e){
+        return (e.history||[]).some(function(h){
+            return h.kind==='change'
+              &&(!d.decidedAt||String(h.editedAt||'')>String(d.decidedAt));})
+          &&keywordsOf(e.body).some(function(k){
+            return dkw.indexOf(k)>=0;});});
+      if(!changed.length)return;
+      push('decision-affected','dec:'+d.id,
+        'تغيّر قد يمس قراراً سابقاً: '+String(d.title).slice(0,50),
+        'القاعدة: بعد قرارك تغيّرت معلومة تشاركه كلماته تغيّراً '
+          +'حقيقياً في حياتك. قد يبقى القرار صالحاً، لكنه يستحق '
+          +'نظرة جديدة قبل أن تبني عليه.',
+        changed.slice(0,4).map(function(e){
+          return signalEvRef(e,'opposes');}),
+        {typeLabel:'تغيّر يمس قراراً سابقاً',
+         supportLabel:'يحتاج إلى تحقق'});
+    });
+    return out;
+  }
+
+  /* Insight registry: every discovery / signal / opportunity /
+     inference / hypothesis becomes one stable record. Sync is
+     idempotent: same analysis, same records, no duplicates;
+     a record whose evidence died becomes INVALIDATED, one
+     whose rule stopped firing becomes OUTDATED, and his own
+     confirm/dismiss words are never overwritten by re-analysis. */
+  function insightCandidates(state,nowIso,questions){
+    var cands=[];
+    function add(sourceKind,sourceId,type,typeLabel,title,desc,refs,
+        reason,unknowns,relations,status,supportLabel,createdAt){
+      if(!sourceId||!title)return;
+      var all=insightRefs(refs);
+      cands.push({sourceKind:sourceKind,sourceId:sourceId,type:type,
+        typeLabel:typeLabel||type,title:title,description:desc||'',
+        evidenceRefs:all.filter(function(r){
+          return r.relation!=='opposes';}),
+        opposingRefs:all.filter(function(r){
+          return r.relation==='opposes';}),
+        relations:relations||[],reason:reason||'',
+        unknowns:unknowns||[],status:status||'NEW',
+        supportLabel:supportLabel||'يحتاج إلى تحقق',
+        createdAt:createdAt||null});}
+    function userStatus(st){
+      return st==='hidden'?'DISMISSED':st==='resolved'?'CONFIRMED'
+        :st==='seen'?'ACTIVE':'NEW';}
+    try{detectSignals(state,nowIso).all.forEach(function(s){
+      add('signal',s.id,s.type,s.typeLabel,s.title,s.reason,
+        s.evidence,s.reason,
+        s.patternGate&&s.patternGate.status==='collecting'
+          ?[s.patternGate.note]:[],
+        s.entityId?[{kind:'entity',id:s.entityId}]:[],
+        userStatus(s.status),s.supportLabel,s.latestAt);});}catch(e){}
+    try{orchestrationSignals(state,nowIso).forEach(function(s){
+      add('signal',s.id,s.type,s.typeLabel,s.title,s.reason,
+        s.evidence,s.reason,
+        s.patternGate&&s.patternGate.status==='collecting'
+          ?[s.patternGate.note]:[],
+        s.entityId?[{kind:'entity',id:s.entityId}]:[],
+        userStatus(s.status),s.supportLabel,s.latestAt);});}catch(e){}
+    try{opportunitiesAndBlindSpots(state,nowIso).all.forEach(function(o){
+      add(o.kind==='opportunity'?'opportunity':'blind-spot',o.id,
+        o.type,o.typeLabel,o.title,o.reason,o.evidence,o.reason,
+        o.missing?[o.missing]:[],
+        o.goalId?[{kind:'goal',id:o.goalId}]:[],
+        userStatus(o.status),o.supportLabel,o.latestAt);});}catch(e){}
+    try{generateDiscoveries(state,questions||[]).forEach(function(d){
+      var accepted=state.discoveries&&state.discoveries.accepted
+        &&state.discoveries.accepted[d.id];
+      add('discovery',d.id,d.kind,'اكتشاف من ربط كلامك',d.title,
+        d.idea,d.evidenceRefs||d.evidence,
+        (d.stages&&d.stages.ideas)||'ربط بين معلومات من كلامك.',
+        d.unknowns||[],
+        (d.nodes||[]).map(function(n){return {kind:'node',label:n};}),
+        accepted?'CONFIRMED':'ACTIVE',d.supportLabel,null);});}catch(e){}
+    allInferences(state).forEach(function(inf){
+      reevaluateInference(state,inf,null);
+      add(inf.kind==='discovery'?'imported-discovery':'inference',
+        inf.id,'inference','استنتاج يحتاج تحققاً',
+        inf.title||inf.idea||'استنتاج',inf.idea||'',
+        inferenceRefs(inf),
+        'استنتاج مبني على الأدلة المرتبطة به، لا حقيقة.',
+        inf.unknowns||[],[],
+        inf.status==='INVALIDATED'?'INVALIDATED'
+          :inf.status==='CONTRADICTED'?'NEEDS_REVIEW'
+          :inf.status==='ACTIVE'?'ACTIVE':'NEEDS_REVIEW',
+        inf.supportLabel,inf.createdAt);});
+    Object.keys(state.hypotheses||{}).forEach(function(id){
+      var h=state.hypotheses[id];
+      if(!h||!h.text||h.supersededBy)return;
+      var refs=(h.evidence||[]).map(function(eid){
+          return {evidenceId:eid,relation:'supports'};})
+        .concat((h.opposingEvidence||[]).map(function(eid){
+          return {evidenceId:eid,relation:'opposes'};}));
+      add('hypothesis',h.id||id,'hypothesis','فكرة لم تثبت بعد',
+        h.text,'',refs,'فكرة تنتظر دليلاً يؤيدها أو يعارضها.',
+        refs.length?[]:['ما الدليل الذي يؤيد هذه الفكرة أو يعارضها؟'],
+        [],h.inferenceStatus==='INVALIDATED'?'INVALIDATED':'NEEDS_REVIEW',
+        h.supportLabel||'يحتاج إلى تحقق',h.createdAt);});
+    return cands;
+  }
+  function syncInsights(state,nowIso,questions){
+    state.insights=Array.isArray(state.insights)?state.insights:[];
+    var now=nowIso||new Date().toISOString();
+    var cands=insightCandidates(state,now,questions);
+    var byKey={},created=0,updated=0,retired=0;
+    state.insights.forEach(function(ins){
+      byKey[ins.sourceKind+'|'+ins.sourceId]=ins;});
+    var seenKey={};
+    cands.forEach(function(c){
+      var key=c.sourceKind+'|'+c.sourceId;
+      if(seenKey[key])return;seenKey[key]=1;
+      var ins=byKey[key];
+      if(!ins){
+        ins={id:'ins-'+hash(key),sourceKind:c.sourceKind,
+          sourceId:c.sourceId,createdAt:c.createdAt||now,
+          history:[{at:now,from:null,to:c.status,
+            reason:'ظهر من تحليل كلامك المسجل'}]};
+        state.insights.push(ins);byKey[key]=ins;created++;
+      }
+      var prev=ins.status;
+      ins.type=c.type;ins.typeLabel=c.typeLabel;ins.title=c.title;
+      ins.description=c.description;ins.evidenceRefs=c.evidenceRefs;
+      ins.opposingRefs=c.opposingRefs;ins.relations=c.relations;
+      ins.reason=c.reason;ins.unknowns=c.unknowns;
+      ins.supportLabel=c.supportLabel;ins.epistemic='INFERENCE';
+      ins.source=c.sourceKind;
+      /* his word outranks re-analysis */
+      if(prev!=='DISMISSED'&&prev!=='CONFIRMED')ins.status=c.status;
+      else if(c.status==='INVALIDATED')ins.status='INVALIDATED';
+      ins.lastEvaluatedAt=now;
+      if(prev&&prev!==ins.status){
+        ins.history=(ins.history||[]).concat([{at:now,from:prev,
+          to:ins.status,reason:'أعيد تقييمه بعد تغيّر الأدلة'}]);
+        updated++;}
+    });
+    state.insights.forEach(function(ins){
+      if(seenKey[ins.sourceKind+'|'+ins.sourceId])return;
+      if(ins.status==='DISMISSED'||ins.status==='CONFIRMED'
+        ||ins.status==='INVALIDATED'||ins.status==='OUTDATED')return;
+      var refs=(ins.evidenceRefs||[]).concat(ins.opposingRefs||[]);
+      var anyLive=refs.some(function(r){
+        return !!liveEvidence(state,r.evidenceId);});
+      var prev=ins.status;
+      ins.status=(refs.length&&!anyLive)?'INVALIDATED':'OUTDATED';
+      ins.lastEvaluatedAt=now;
+      ins.history=(ins.history||[]).concat([{at:now,from:prev,
+        to:ins.status,
+        reason:ins.status==='INVALIDATED'
+          ?'الدليل الذي بني عليه لم يعد قائماً'
+          :'القاعدة التي أنتجته لم تعد تنطبق على كلامك الحالي'}]);
+      retired++;
+    });
+    return {total:state.insights.length,created:created,
+      updated:updated,retired:retired,
+      active:state.insights.filter(function(i){
+        return i.status==='NEW'||i.status==='ACTIVE'
+          ||i.status==='NEEDS_REVIEW';}).length};
+  }
+  function insightsForEvidence(state,evidenceId){
+    return (state.insights||[]).filter(function(ins){
+      return (ins.evidenceRefs||[]).concat(ins.opposingRefs||[])
+        .some(function(r){return r.evidenceId===evidenceId;});});
+  }
+
+  /* Structured reasoning over the existing reasoning file:
+     the question, memory gathered, graph relations, supporting
+     and opposing evidence, what is missing, alternative
+     explanations compared, what can and cannot be concluded,
+     and a reviewable result with a stable id. Insufficient
+     evidence refuses a conclusion instead of inventing one. */
+  function structuredReasoning(state,subject,nowIso){
+    subject=subject||{};
+    var file=reasoningFile(state,subject,nowIso);
+    var relations=[];
+    try{
+      var g=buildGraph(state,nowIso);
+      var ids={};
+      (file.supporting||[]).concat(file.opposing||[])
+        .forEach(function(r){if(r.evidenceId)ids['ev:'+r.evidenceId]=1;});
+      g.edges.forEach(function(e){
+        if(ids[e.from]||ids[e.to])
+          relations.push({from:e.from,to:e.to,kind:e.kind,
+            kindLabel:GRAPH_KIND_AR[e.kind]||e.kind,
+            evidenceIds:e.evidenceIds||[]});});
+    }catch(e){relations=[];}
+    var canConclude=file.insufficient?[]
+      :['عندك أدلة مسجلة تؤيد هذا الاتجاه: '+file.supportLabel+'.'];
+    var cannotConclude=['لا أستطيع الجزم بسبب واحد من هذا وحده.'];
+    if(file.opposing&&file.opposing.length)
+      cannotConclude.push('لا أستطيع تجاهل الدليل المعارض المسجل.');
+    if(file.unknown&&file.unknown.length)
+      cannotConclude.push('لا أستطيع الحكم قبل سد ما لا أعرفه بعد.');
+    return {kind:'plis-structured-reasoning',version:1,
+      id:'rsn-'+hash(JSON.stringify(subject)+'|'
+        +(file.supporting||[]).map(function(r){
+          return r.evidenceId;}).join(',')),
+      question:subject.text||subject.title
+        ||(file.subject&&file.subject.title)||'',
+      epistemic:'INFERENCE',
+      known:file.known,inferred:file.inferred,unknown:file.unknown,
+      supporting:file.supporting,opposing:file.opposing,
+      relations:relations.slice(0,12),
+      alternatives:file.alternatives,
+      insufficient:file.insufficient,
+      conclusion:file.insufficient?null:canConclude[0],
+      canConclude:canConclude,cannotConclude:cannotConclude,
+      supportLabel:file.supportLabel,note:file.note,
+      test:file.test,generatedAt:file.generatedAt};
+  }
+
+  /* The pipeline itself. Contract: event {type, payload, nowIso,
+     questions}; result {ok, eventType, stagesRun, primaryId,
+     affected, insights, reasoning, rolledBack, failedStage}.
+     Every stage receives the same ctx and may only add to it;
+     the memory stage is the only one that applies the user's
+     change, later stages re-evaluate what depends on it. */
+  function pipelineStagesFor(type){return (EVENT_STAGES[type]||[]).slice();}
+  function processEvent(state,event,opts){
+    opts=opts||{};event=event||{};
+    var type=event.type,payload=event.payload||{};
+    var now=event.nowIso||opts.nowIso||new Date().toISOString();
+    if(!EVENT_STAGES[type])
+      return {ok:false,eventType:type||null,stagesRun:[],
+        error:'نوع حدث غير معروف: '+type,rolledBack:false};
+    var snapshot=JSON.parse(JSON.stringify(state));
+    var ctx={state:state,event:event,type:type,payload:payload,now:now,
+      questions:event.questions||opts.questions||[],
+      primaryId:null,duplicate:false,stagesRun:[],
+      affected:{evidenceIds:[],inferenceIds:[],insightIds:[]},
+      signals:[],context:null,reasoning:null,insights:null,
+      graphIntegrity:null,mergeProposals:0,outcome:null};
+    function touchEvidence(id){
+      if(id&&ctx.affected.evidenceIds.indexOf(id)<0)
+        ctx.affected.evidenceIds.push(id);}
+    var stageFns={
+      Validation:function(){
+        if(type==='info.added'||type==='evidence.added'
+            ||type==='info.conflicting'){
+          if(!String((payload.fields||payload).body||'').trim())
+            throw new Error('المعلومة فارغة');}
+        if(type==='info.updated'&&(!payload.id
+            ||!String(payload.body||'').trim()))
+          throw new Error('تعديل بلا معلومة أو بلا نص جديد');
+        if(type==='info.deleted'&&!payload.id)
+          throw new Error('حذف بلا معلومة محددة');
+        if(type==='decision.added'
+            &&!String(payload.title||'').trim())
+          throw new Error('قرار بلا عنوان');
+        if(type==='outcome.recorded'&&(!payload.kind||!payload.sourceId))
+          throw new Error('نتيجة بلا تجربة أو قرار');
+        if(type==='goal.changed'&&!payload.id
+            &&!String(payload.body||'').trim())
+          throw new Error('تغيّر هدف بلا هدف ولا نص');
+      },
+      Normalization:function(){
+        var f=payload.fields||payload;
+        if(f.body)f.body=String(f.body).trim().replace(/\s+/g,' ');
+        if(payload.body)payload.body=String(payload.body).trim();
+        if(payload.title)payload.title=String(payload.title).trim();
+        ctx.normalized=true;
+      },
+      MemoryUpdate:function(){
+        var f=payload.fields||payload;
+        if(type==='info.added'||type==='evidence.added'
+            ||type==='info.conflicting'){
+          var before=(state.evidence||[]).length;
+          var ev=addEvidence(state,f);
+          if(!ev)throw new Error('تعذر حفظ المعلومة');
+          ctx.primaryId=ev.id;touchEvidence(ev.id);
+          ctx.duplicate=(state.evidence||[]).length===before;
+          if(type==='info.conflicting'&&payload.inferenceId)
+            addCounterEvidence(state,payload.inferenceId,ev.id);
+          if(type==='info.conflicting'&&payload.opposesEvidenceId
+              &&!payload.inferenceId){
+            var inf=createInference(state,{
+              title:'تعارض يحتاج حسمك',
+              idea:'معلومتان مسجلتان لا تتوافقان، وكلتاهما بمصدرها.',
+              evidence:[{evidenceId:payload.opposesEvidenceId,
+                  relation:'supports'},
+                {evidenceId:ev.id,relation:'opposes'}],
+              unknowns:['أي المعلومتين أصدق الآن؟'],
+              source:'orchestration'});
+            ctx.affected.inferenceIds.push(inf.id);}
+        }else if(type==='info.updated'){
+          var up=updateEvidence(state,payload.id,payload.body,
+            payload.opts||{});
+          if(!up)throw new Error('المعلومة غير موجودة أو محذوفة');
+          ctx.primaryId=up.id;touchEvidence(up.id);
+        }else if(type==='info.deleted'){
+          var del=deleteEvidence(state,payload.id);
+          if(!del)throw new Error('المعلومة غير موجودة أو محذوفة أصلاً');
+          ctx.primaryId=del.id;touchEvidence(del.id);
+        }else if(type==='decision.added'){
+          var d=createDecision(state,payload);
+          if(!d)throw new Error('تعذر حفظ القرار');
+          ctx.primaryId=d.id;
+        }else if(type==='outcome.recorded'){
+          var entry=recordOutcome(state,payload);
+          if(!entry)throw new Error('تعذر تسجيل النتيجة');
+          ctx.primaryId=payload.sourceId;ctx.outcome=entry;
+          if(entry.resultEvidenceId)touchEvidence(entry.resultEvidenceId);
+          if(entry.lessonEvidenceId)touchEvidence(entry.lessonEvidenceId);
+        }else if(type==='goal.changed'){
+          if(payload.id){
+            var g=updateEvidence(state,payload.id,
+              payload.body||(evidenceById(state,payload.id)||{}).body,
+              {kind:'change'});
+            if(!g)throw new Error('الهدف غير موجود');
+            ctx.primaryId=g.id;touchEvidence(g.id);
+          }else{
+            var ng=addEvidence(state,{type:'goal',body:payload.body,
+              source:'user',epistemic:'FACT',
+              domain:payload.domain||'goals',tags:['goal']});
+            if(!ng)throw new Error('تعذر حفظ الهدف');
+            ctx.primaryId=ng.id;touchEvidence(ng.id);}
+        }
+      },
+      EntityResolution:function(){
+        syncEntities(state);
+        ctx.mergeProposals=mergeProposals(state).length;
+      },
+      KnowledgeGraphUpdate:function(){
+        ctx.graphIntegrity=graphIntegrity(state);
+        if(!ctx.graphIntegrity.ok)
+          throw new Error('علاقات يتيمة في الرسم المعرفي');
+      },
+      ContextRetrieval:function(){
+        var text=payload.title||payload.body
+          ||(payload.fields&&payload.fields.body)||'';
+        if(text)ctx.context=buildContext(state,
+          {text:text,topic:payload.topic},now);
+      },
+      EvidenceEvaluation:function(){
+        ctx.affected.evidenceIds.forEach(function(id){
+          reevaluateDependents(state,id,
+            type==='info.deleted'?'evidence-deleted':'evidence-changed')
+            .forEach(function(inf){
+              if(ctx.affected.inferenceIds.indexOf(inf.id)<0)
+                ctx.affected.inferenceIds.push(inf.id);});});
+        allInferences(state).forEach(function(inf){
+          reevaluateInference(state,inf,null);});
+      },
+      SignalDetection:function(){
+        ctx.signals=detectSignals(state,now).all
+          .concat(orchestrationSignals(state,now));
+      },
+      Reasoning:function(){
+        var text=payload.title||payload.body
+          ||(payload.fields&&payload.fields.body)||'';
+        if(text)ctx.reasoning=structuredReasoning(state,
+          {kind:'decision',text:text,topic:payload.topic},now);
+      },
+      InsightManagement:function(){
+        ctx.insights=syncInsights(state,now,ctx.questions);
+        ctx.affected.insightIds=(state.insights||[])
+          .filter(function(ins){
+            return ins.lastEvaluatedAt===now;})
+          .map(function(ins){return ins.id;});
+      },
+      OutcomeTracking:function(){
+        syncOutcomeLedger(state);
+        if(ctx.primaryId)
+          ctx.outcome=ctx.outcome
+            ||outcomeEntry(state,'decision',ctx.primaryId)
+            ||outcomeEntry(state,'experiment',ctx.primaryId);
+      }};
+    var stages=pipelineStagesFor(type);
+    for(var i=0;i<stages.length;i++){
+      var stage=stages[i];
+      try{
+        if(opts.failAtStage===stage)
+          throw new Error('خطأ مقصود للاختبار في مرحلة '+stage);
+        stageFns[stage]();
+        ctx.stagesRun.push(stage);
+      }catch(err){
+        /* transactional: restore the exact pre-event state */
+        Object.keys(state).forEach(function(k){delete state[k];});
+        Object.keys(snapshot).forEach(function(k){
+          state[k]=snapshot[k];});
+        return {ok:false,eventType:type,stagesRun:ctx.stagesRun,
+          failedStage:stage,error:String(err&&err.message||err),
+          rolledBack:true};
+      }
+    }
+    state.pipelineLog=Array.isArray(state.pipelineLog)
+      ?state.pipelineLog:[];
+    state.pipelineLog.push({at:now,type:type,primaryId:ctx.primaryId,
+      stages:ctx.stagesRun.slice(),duplicate:ctx.duplicate,
+      affected:{evidenceIds:ctx.affected.evidenceIds.slice(),
+        inferenceIds:ctx.affected.inferenceIds.slice(),
+        insightCount:ctx.affected.insightIds.length}});
+    if(state.pipelineLog.length>50)
+      state.pipelineLog=state.pipelineLog.slice(-50);
+    return {ok:true,eventType:type,stagesRun:ctx.stagesRun,
+      primaryId:ctx.primaryId,duplicate:ctx.duplicate,
+      affected:ctx.affected,signals:ctx.signals,
+      context:ctx.context,reasoning:ctx.reasoning,
+      insights:ctx.insights,graphIntegrity:ctx.graphIntegrity,
+      mergeProposals:ctx.mergeProposals,outcome:ctx.outcome,
+      rolledBack:false};
+  }
+  function orchestrationSummary(state){
+    var ins=state.insights||[];
+    var byStatus={};
+    ins.forEach(function(i){
+      byStatus[i.status]=(byStatus[i.status]||0)+1;});
+    return {kind:'plis-orchestration',version:1,
+      insights:ins.length,byStatus:byStatus,
+      pipelineRuns:(state.pipelineLog||[]).length,
+      lastRun:(state.pipelineLog||[]).slice(-1)[0]||null};
+  }
+
+
   /* ---- v31: readable long-life archive (Long Now lesson,
      research-roadmap.md). The JSON backup restores the app but
      only the app can read it. This plain-text copy explains
@@ -5553,7 +6193,14 @@
     silentLinks:silentLinks,confirmSilentLink:confirmSilentLink,
     rejectSilentLink:rejectSilentLink,
     silentLinkSummary:silentLinkSummary,
-    sessionLayers:sessionLayers};
+    sessionLayers:sessionLayers,
+    INSIGHT_STATUS_AR:INSIGHT_STATUS_AR,
+    PIPELINE_STAGES:PIPELINE_STAGES,EVENT_STAGES:EVENT_STAGES,
+    pipelineStagesFor:pipelineStagesFor,processEvent:processEvent,
+    syncInsights:syncInsights,insightsForEvidence:insightsForEvidence,
+    orchestrationSignals:orchestrationSignals,
+    structuredReasoning:structuredReasoning,
+    orchestrationSummary:orchestrationSummary};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.PLISCore=api;
 })(typeof window!=='undefined'?window:globalThis);

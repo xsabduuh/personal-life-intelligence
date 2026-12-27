@@ -31,6 +31,14 @@ function $(s){return document.querySelector(s);}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function toast(msg){var t=$('#toast');t.textContent=msg;t.classList.add('show');
   clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('show');},3000);}
+/* v34: every change passes the central pipeline, which
+   re-evaluates relations, inferences, signals and insights.
+   The interface itself is unchanged. */
+function orchestrate(type,payload){
+  var r=C.processEvent(state,{type:type,payload:payload||{},
+    questions:QUESTIONS});
+  if(!r.ok)toast('تعذر إتمام هذا التغيير، ولم يتغير شيء عندك.');
+  return r;}
 function fmtDate(iso){try{return new Date(iso).toLocaleDateString('ar-MA',{dateStyle:'medium'});}catch(e){return iso;}}
 function firstSentences(text,n){
   var parts=String(text||'').split(/(?<=[.。؟!])\s+/).filter(Boolean);
@@ -303,8 +311,9 @@ function captureHTML(){
 }
 function saveCapture(type,txt,occurredAt){
   var before=state.evidence.length;
-  C.addEvidence(state,{type:type,body:txt,source:'user',epistemic:'FACT',
-    occurredAt:occurredAt||null,domain:'thinking',tags:['manual']});
+  orchestrate(type==='goal'?'goal.changed':'info.added',
+    {fields:{type:type,body:txt,source:'user',epistemic:'FACT',
+    occurredAt:occurredAt||null,domain:'thinking',tags:['manual']}});
   save();
   toast(state.evidence.length>before?'تم الحفظ في ذاكرتك. سأربطه بما أعرفه.'
     :'هذا مسجل عندي أصلاً؛ التكرار لا يضيف دليلاً جديداً.');
@@ -500,10 +509,10 @@ function bindContext(el){
       var gap=ctxResult&&ctxResult.gaps[i];if(!gap)return;
       var txt=$('#ctx-gap-'+i).value.trim();
       if(!txt){toast('اكتب جوابك أولاً');return;}
-      C.addEvidence(state,{type:'personal',title:gap.question,body:txt,
-        source:'user',epistemic:'FACT',
+      orchestrate('evidence.added',{fields:{type:'personal',
+        title:gap.question,body:txt,source:'user',epistemic:'FACT',
         domain:CTX_DOMAIN[ctxTopic]||'thinking',
-        tags:['context-gap',gap.facet]});
+        tags:['context-gap',gap.facet]}});
       save();toast('حفظته. صار جزءاً من ما حول قرارك.');
       ctxResult=C.buildContext(state,{text:ctxText,topic:ctxTopic});
       render();});});
@@ -698,10 +707,10 @@ function bindDecisionActions(root){
       openDecision(b.dataset.decOpen);});});
   var saveBtn=$('#ctx-save-decision');
   if(saveBtn)saveBtn.addEventListener('click',function(){
-    var d=C.createDecision(state,
+    var pr=orchestrate('decision.added',
       {title:ctxText||'قرار بلا عنوان',topic:ctxTopic});
-    if(!d){toast('اكتب قرارك أولاً');return;}
-    ctxDecisionId=d.id;save();
+    if(!pr.ok){toast('اكتب قرارك أولاً');return;}
+    ctxDecisionId=pr.primaryId;save();
     toast('حفظته كقرار. اكتب خياراتك بكلماتك.');
     render();});
   var addOpt=root.querySelector('[data-dec-add-option]');
@@ -748,11 +757,11 @@ function bindDecisionActions(root){
         toast('اكتب ماذا حدث فعلاً أولاً');return;}
       var verdictMap={worked:'success',partial:'partial',
         didnt:'failure',unresolved:'unresolved'};
-      var d=C.recordOutcome(state,{kind:'decision',sourceId:id,
+      var pr=orchestrate('outcome.recorded',{kind:'decision',sourceId:id,
         actual:actual,lesson:lesEl?lesEl.value:'',
         adjustment:adjEl?adjEl.value:'',
         verdict:verdictMap[b.dataset.decVerdict]});
-      if(!d){toast('تعذر تسجيل النتيجة');return;}
+      if(!pr.ok){toast('تعذر تسجيل النتيجة');return;}
       save();
       toast('سجلت ما حدث والدرس. العين تعلمت من قرارك.');
       render();});});
@@ -861,6 +870,7 @@ function bindDialogue(el){
     var txt=$('#dlg-text').value.trim();
     if(!txt){toast('اكتب شيئاً أولاً');return;}
     var out=C.dialogueTurn(state,{text:txt,type:dlgType});
+    orchestrate('reanalyze',{});
     save();
     toast(out&&out.evidence?'حفظته وربطته.':'هذا مسجل عندي أصلاً؛ التكرار لا يضيف دليلاً.');
     render();window.scrollTo(0,document.body.scrollHeight);});
@@ -1008,7 +1018,8 @@ function bindStale(root){
       var ta=document.getElementById('stale-new-'+b.dataset.staleChange);
       var txt=ta?ta.value.trim():'';
       if(!txt){toast('اكتب الجديد أولاً');return;}
-      C.supersedeFact(state,b.dataset.staleChange,txt);save();
+      orchestrate('goal.changed',{id:b.dataset.staleChange,body:txt});
+      C.confirmFact(state,b.dataset.staleChange);save();
       toast('حفظت الجديد، والقديم باقٍ في تاريخه.');render();});});
   root.querySelectorAll('[data-stale-snooze]').forEach(function(b){
     b.addEventListener('click',function(){
@@ -2193,7 +2204,7 @@ function renderDecisions(){
     b.addEventListener('click',function(){
       var x=state.experiments.filter(function(e){return e.id===b.dataset.exp;})[0];if(!x)return;
       var adjEl=$('#adj-'+x.id);
-      C.recordOutcome(state,{kind:'experiment',sourceId:x.id,
+      orchestrate('outcome.recorded',{kind:'experiment',sourceId:x.id,
         verdict:b.dataset.outcome,
         actual:$('#act-'+x.id).value,lesson:$('#les-'+x.id).value,
         adjustment:adjEl?adjEl.value:''});
@@ -2357,6 +2368,7 @@ function bindTools(el){
   }
   function applyImportNow(obj){
     var added=C.applyImport(state,obj);
+    orchestrate('reanalyze',{});
     if(added.discoveries+added.questions+added.hypotheses+added.decisions
         +(added.reconcile||0)>0)
       C.markBackup(state,'import');
@@ -2598,7 +2610,7 @@ function bindMemItemActions(root){
   root.querySelectorAll('[data-delete]').forEach(function(b){
     b.addEventListener('click',function(){
       if(!confirm('أحذف هذا؟ الأفكار المعتمدة عليه سأراجعها فوراً.'))return;
-      C.deleteEvidence(state,b.dataset.delete);
+      orchestrate('info.deleted',{id:b.dataset.delete});
       memDetail=null;save();toast('حذفته، وراجعت ما اعتمد عليه.');render();});});
   root.querySelectorAll('[data-correct]').forEach(function(b){
     b.addEventListener('click',function(){
@@ -2607,7 +2619,7 @@ function bindMemItemActions(root){
       if(txt===null||!txt.trim())return;
       var isCorrection=confirm('هل هذا تصحيح لمعلومة كانت خاطئة؟\n'
         +'موافق = تصحيح، إلغاء = تغيّر حقيقي في حياتك.');
-      C.updateEvidence(state,e.id,txt,{kind:isCorrection?'correction':'change'});
+      orchestrate('info.updated',{id:e.id,body:txt,opts:{kind:isCorrection?'correction':'change'}});
       save();toast('حفظته، والقديم محفوظ، وراجعت ما اعتمد عليه.');render();});});
 }
 function bindExperimentOutcomes(root){

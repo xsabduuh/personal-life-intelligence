@@ -778,7 +778,7 @@ ok(restoredV14.evidence.length===rs.evidence.length
 ok(appSrc.includes('نتكلم معاً') && appSrc.includes('dialogueHTML')
   && appSrc.includes('data-dlg-act') && appSrc.includes('dialogueTurn')
   && appSrc.includes('انسخ ملخص الحوار لـ Muse')
-  && appSrc.includes('recordOutcome'),
+  && appSrc.includes("orchestrate('outcome.recorded'"),
   'REA10 UI phase 6: smart dialogue inside existing sections');
 
 
@@ -2576,6 +2576,178 @@ ok(!/confidence|\"scoring\"|\"uncertainty\"|%/.test(auditPkg)
   'AUDIT-CONF exports carry no numeric confidence/percent');
 ok(auditS.evidence.length===60,
   'AUDIT-DATA 60-answer simulation intact ('+auditS.evidence.length+')');
+
+
+// ---- v34 Intelligence Orchestration: 10 acceptance scenarios ----
+function orchState(){return C.normalizeState(C.emptyState());}
+// 1) adding information affects a previous inference + insight
+const o1=orchState();
+const o1a=C.processEvent(o1,{type:'evidence.added',payload:{fields:
+  {type:'personal',body:'نومي متقطع كل ليلة تقريباً',source:'user',
+   domain:'health',tags:['problem']}}});
+const o1inf=C.createInference(o1,{title:'النوم يسرق طاقتك',
+  idea:'نوم متقطع ثم تعب نهاري',evidence:[o1a.primaryId]});
+C.syncInsights(o1);
+const o1before=o1.insights.filter(i=>i.sourceId===o1inf.id)[0];
+const o1b=C.processEvent(o1,{type:'info.conflicting',payload:
+  {fields:{type:'personal',body:'نومي صار عميقاً هذا الأسبوع',
+    source:'user',domain:'health',tags:['manual']},
+   inferenceId:o1inf.id}});
+const o1after=o1.insights.filter(i=>i.sourceId===o1inf.id)[0];
+ok(o1b.ok&&o1inf.status==='CONTRADICTED'
+  &&o1after&&o1after.status==='NEEDS_REVIEW'
+  &&o1after.opposingRefs.length===1
+  &&o1b.stagesRun.includes('EvidenceEvaluation')
+  &&o1b.stagesRun.includes('InsightManagement'),
+  'ORCH-ACCEPT-1 new info re-evaluates prior inference+insight');
+// 2) editing re-evaluates dependents, history kept
+const o2=orchState();
+const o2a=C.processEvent(o2,{type:'info.added',payload:{fields:
+  {type:'goal',body:'هدفي أتعلم الإنجليزية',source:'user',
+   domain:'learning',tags:['goal']}}});
+const o2inf=C.createInference(o2,{title:'الإنجليزية هدف قائم',
+  idea:'هدف مسجل',evidence:[o2a.primaryId]});
+const o2r=C.processEvent(o2,{type:'info.updated',payload:
+  {id:o2a.primaryId,body:'هدفي أتعلم الفرنسية',
+   opts:{kind:'change'}}});
+const o2ev=o2.evidence.find(e=>e.id===o2a.primaryId);
+ok(o2r.ok&&o2ev.history.length===1
+  &&o2ev.history[0].body.includes('الإنجليزية')
+  &&o2inf.status==='NEEDS_REVIEW'
+  &&o2r.affected.inferenceIds.includes(o2inf.id),
+  'ORCH-ACCEPT-2 edit re-evaluates dependents, old value kept');
+// 3) deleting evidence invalidates unsupported conclusions
+const o3=orchState();
+const o3a=C.processEvent(o3,{type:'info.added',payload:{fields:
+  {type:'personal',body:'عندي مهارة في العصائر',source:'user',
+   domain:'work',tags:['skill']}}});
+const o3inf=C.createInference(o3,{title:'مهارة قابلة للتوظيف',
+  idea:'مهارة مسجلة',evidence:[o3a.primaryId]});
+C.syncInsights(o3);
+const o3r=C.processEvent(o3,{type:'info.deleted',
+  payload:{id:o3a.primaryId}});
+const o3ins=o3.insights.filter(i=>i.sourceId===o3inf.id)[0];
+ok(o3r.ok&&o3inf.status==='INVALIDATED'
+  &&o3ins&&o3ins.status==='INVALIDATED'
+  &&C.graphIntegrity(o3).orphanValidEdges===0,
+  'ORCH-ACCEPT-3 delete invalidates unsupported, no orphan edges');
+// 4) contradiction shows each source
+const o4=orchState();
+const o4a=C.processEvent(o4,{type:'info.added',payload:{fields:
+  {type:'personal',body:'راتبي يكفيني كل شهر',source:'user',
+   domain:'money',tags:['manual']}}});
+const o4b=C.processEvent(o4,{type:'info.conflicting',payload:
+  {fields:{type:'personal',body:'راتبي لا يكفيني وأستدين',
+     source:'user',domain:'money',tags:['problem']},
+   opposesEvidenceId:o4a.primaryId}});
+const o4sig=o4b.signals.filter(s=>s.type==='contradiction')[0];
+ok(o4b.ok&&o4sig&&o4sig.evidence.length===2
+  &&o4sig.evidence.every(r=>r.source&&r.recordedAt)
+  &&o4sig.evidence.some(r=>r.relation==='opposes'),
+  'ORCH-ACCEPT-4 contradiction with source+date of each side');
+// 5) repeated pattern without causation claim (21-day gate)
+const o5=orchState();
+['2026-11-01','2026-11-08','2026-11-15','2026-11-22','2026-11-29']
+.forEach((d,i)=>{
+  const e=C.addEvidence(o5,{type:'event',
+    body:'تأخرت عن العمل بسبب النوم مرة '+i,source:'user',
+    domain:'work',tags:['problem']});
+  e.occurredAt=d+'T07:00:00.000Z';e.recordedAt=d+'T08:00:00.000Z';});
+const o5g=C.addEvidence(o5,{type:'goal',body:'هدفي أصل العمل مبكراً',
+  source:'user',domain:'work',tags:['goal']});
+o5g.recordedAt='2026-11-01T06:00:00.000Z';
+const o5sigs=C.orchestrationSignals(o5,'2026-12-05T00:00:00.000Z');
+const o5sig=o5sigs.filter(s=>s.type==='goal-event-repeat')[0];
+const o5early=C.orchestrationSignals(o5,'2026-11-10T00:00:00.000Z')
+  .filter(s=>s.type==='goal-event-repeat')[0];
+ok(!!o5sig&&/لا دليل أن حدثاً يسبب آخر/.test(o5sig.reason)
+  &&o5sig.patternGate.status!=='collecting'
+  &&(!o5early||!/تتكرر/.test(o5early.title)),
+  'ORCH-ACCEPT-5 pattern past 21-day gate, no causation claimed');
+// 6) goal x resource in a different domain
+const o6=orchState();
+C.addEvidence(o6,{type:'goal',body:'هدفي أفتح مشروع عصائر صغير',
+  source:'user',domain:'goals',tags:['goal']});
+C.addEvidence(o6,{type:'resource',body:'عندي خلاط احترافي غير مستغل للعصائر',
+  source:'user',domain:'money',tags:['resource-unused']});
+for(let i=0;i<7;i++)C.addEvidence(o6,{type:'personal',
+  body:'معلومة يومية رقم '+i+' عن يومي',source:'user',
+  domain:'thinking',tags:['manual']});
+const o6r=C.processEvent(o6,{type:'reanalyze',payload:{}});
+const o6ins=o6.insights.filter(i=>i.sourceKind==='opportunity');
+ok(o6r.ok&&o6ins.length>=1
+  &&o6ins[0].evidenceRefs.length>=2
+  &&o6ins[0].reason.length>10,
+  'ORCH-ACCEPT-6 goal linked to resource from another domain');
+// 7) insufficient evidence refuses a conclusion
+const o7=orchState();
+C.addEvidence(o7,{type:'personal',body:'أشعر بالتعب اليوم',
+  source:'user',domain:'health',tags:['manual']});
+const o7r=C.structuredReasoning(o7,{kind:'decision',
+  text:'هل أترك عملي بسبب التعب؟'});
+ok(o7r.insufficient===true&&o7r.conclusion===null
+  &&o7r.alternatives.length===0
+  &&o7r.cannotConclude.length>=1,
+  'ORCH-ACCEPT-7 insufficient evidence: conclusion refused');
+// 8) re-running pipeline creates no duplicates
+const o8=orchState();
+QUESTIONS.slice(0,20).forEach(q=>C.applyAnswer(o8,q,q.options[0],null));
+const o8r1=C.processEvent(o8,{type:'reanalyze',payload:{},
+  nowIso:'2026-12-27T00:00:00.000Z',questions:QUESTIONS});
+const o8count=o8.insights.length;
+const o8hist=o8.insights.reduce((a,i)=>a+(i.history||[]).length,0);
+const o8r2=C.processEvent(o8,{type:'reanalyze',payload:{},
+  nowIso:'2026-12-27T00:00:00.000Z',questions:QUESTIONS});
+ok(o8r1.ok&&o8r2.ok&&o8.insights.length===o8count
+  &&o8.insights.reduce((a,i)=>a+(i.history||[]).length,0)===o8hist
+  &&new Set(o8.insights.map(i=>i.id)).size===o8.insights.length,
+  'ORCH-ACCEPT-8 pipeline re-run: no duplicate insights/history');
+// 9) old backup restores without loss, gains registry
+const o9old=C.emptyState();
+QUESTIONS.slice(0,60).forEach(q=>C.applyAnswer(o9old,q,q.options[0],null));
+const o9json=JSON.parse(JSON.stringify(o9old));
+delete o9json.insights;delete o9json.pipelineLog;
+const o9=C.normalizeState(Object.assign(C.emptyState(),o9json));
+ok(o9.evidence.length===60&&Array.isArray(o9.insights)
+  &&Array.isArray(o9.pipelineLog)
+  &&Object.keys(o9.answers).length===60,
+  'ORCH-ACCEPT-9 old backup restored, 60 answers intact');
+// 10) a stage error leaves the state exactly as before
+const o10=orchState();
+C.addEvidence(o10,{type:'personal',body:'معلومة ثابتة قبل الخطأ',
+  source:'user',domain:'thinking',tags:['manual']});
+const o10before=JSON.stringify(o10);
+const o10r=C.processEvent(o10,{type:'info.added',payload:{fields:
+  {type:'personal',body:'معلومة يجب ألا تبقى',source:'user',
+   domain:'thinking',tags:['manual']}}},
+  {failAtStage:'SignalDetection'});
+ok(o10r.ok===false&&o10r.rolledBack===true
+  &&o10r.failedStage==='SignalDetection'
+  &&JSON.stringify(o10)===o10before,
+  'ORCH-ACCEPT-10 stage error rolls back, state consistent');
+// Extra: insight record shape + outcome through pipeline
+const o11=orchState();
+const o11d=C.processEvent(o11,{type:'decision.added',payload:
+  {title:'هل أغير عملي؟',topic:'work',options:['أبقى','أرحل']}});
+const dec=o11.decisions[0];
+C.decideOption(o11,dec.id,dec.options[0].id,
+  {reason:'الاستقرار',expected:'راتب ثابت'});
+const o11o=C.processEvent(o11,{type:'outcome.recorded',payload:
+  {kind:'decision',sourceId:dec.id,verdict:'success',
+   actual:'بقي الراتب ثابتاً',lesson:'الاستقرار نفعني هذا الشهر'}});
+const o11entry=C.outcomeEntry(o11,'decision',dec.id);
+ok(o11d.ok&&o11o.ok&&o11entry&&o11entry.status==='completed'
+  &&o11entry.expected==='راتب ثابت'
+  &&o11entry.lesson.includes('الاستقرار'),
+  'ORCH-OUTCOME decision+outcome through pipeline, expectation frozen');
+ok(o6.insights.every(i=>i.id&&i.title&&i.type&&i.createdAt
+  &&i.lastEvaluatedAt&&C.INSIGHT_STATUS_AR[i.status]
+  &&Array.isArray(i.evidenceRefs)&&Array.isArray(i.opposingRefs)
+  &&Array.isArray(i.unknowns)&&typeof i.reason==='string'),
+  'ORCH-INSIGHT every record has id/type/evidence/reason/dates/status');
+ok(!/%|احتمال \d/.test(JSON.stringify(o6.insights)),
+  'ORCH-CONF insight registry shows no numeric probability');
+
 
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
 (async () => {
