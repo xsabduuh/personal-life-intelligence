@@ -791,6 +791,7 @@ function decisionHTML(d){
     +'<button class="btn ghost" data-dec-add-criterion="1">'
     +'أضف المعيار</button></details></div>';
   h+=decisionAnalysisHTML(d);
+  h+=unifiedDecisionHTML(d);
   if(!file.options.length)
     h+='<div class="card"><div class="empty">لا خيارات مكتوبة بعد.<br>'
       +'اكتب خياراتك بكلماتك أسفله، وسأربط كل خيار بأدلتك.</div></div>';
@@ -2253,6 +2254,7 @@ function analysisHTML(){
     +'فلا تتكرر عليك.</p></div>';
   h+=patternGateHTML();
   h+=proactiveDeepHTML();
+  h+=unifiedHTML();
   h+=learningRecordsHTML(function(r){
     return r.kind==='pattern'||r.status==='CONTRADICTED'
       ||r.status==='NEEDS_EVIDENCE';});
@@ -2402,6 +2404,141 @@ function bindSignalActions(root){
       if(t)t.scrollIntoView({behavior:'smooth'});});});
 }
 
+/* ---- v45 الصورة الموحدة: سياق مشترك واحد، آراء المحركات
+   عند تعارضها، وسجل اكتشافات واحد بدليله وسبب ظهوره.
+   داخل اكتشافات/نظرة أعمق، بلا قسم سادس. ---- */
+function unifiedTraceHTML(trace){
+  if(!trace)return '';
+  var h='<p class="muted">حالة تحققه: '
+    +esc(trace.verificationLabel)+'</p>';
+  if(trace.whyAppeared)
+    h+='<p class="muted">لماذا ظهر؟ '+esc(trace.whyAppeared)+'</p>';
+  trace.supporting.slice(0,4).forEach(function(l){
+    h+='<p>· يؤيده: «'+esc(String(l.body||'').slice(0,120))
+      +'» <span class="muted">('
+      +esc(l.epistemicLabel||'')+' · '
+      +(l.source==='imported'?'من كلام مع Muse':'قلته أنت')
+      +(l.recordedAt?' · '+fmtDate(l.recordedAt):'')
+      +' · '+esc(l.validityLabel)+')</span></p>';});
+  trace.opposing.slice(0,4).forEach(function(l){
+    h+='<p>· يعارضه: «'+esc(String(l.body||'').slice(0,120))
+      +'» <span class="muted">('
+      +esc(l.epistemicLabel||'')+' · '
+      +(l.recordedAt?fmtDate(l.recordedAt):'')
+      +' · '+esc(l.validityLabel)+')</span></p>';});
+  if(!trace.supporting.length&&!trace.opposing.length)
+    h+='<p class="muted">لا دليل قابل للتتبع، فلا أقدمه '
+      +'كاستنتاج مهم.</p>';
+  trace.unknowns.slice(0,3).forEach(function(u){
+    h+='<p class="muted">لا أعرف بعد: '+esc(u)+'</p>';});
+  return h;
+}
+function unifiedHTML(){
+  var shared,ins,conflict;
+  try{shared=C.sharedContextModel(state,null,{limit:5});
+    ins=C.unifiedInsights(state,null,{limit:8});
+    conflict=C.engineConflictResolution(state);}
+  catch(e){return '';}
+  var c=shared.counts;
+  var h='<div class="sec-label">الصورة الموحدة</div>'
+    +'<div class="card"><p class="step-title" '
+    +'style="font-size:19px">كل محركاتي تنظر إلى صورة واحدة</p>'
+    +'<p class="muted">'+esc(shared.note)+'</p>'
+    +'<p>عندك الآن: '+c.goals+' هدفاً، '+c.decisions
+    +' قراراً، '+c.resources+' مورداً، '+c.constraints
+    +' قيداً، '+c.outcomes+' نتيجة، '+c.unknowns
+    +' شيئاً لا أعرفه بعد، '+c.contradictions
+    +' تعارضاً قائماً.</p>';
+  if(state.unified&&state.unified.lastRun)
+    h+='<p class="muted">آخر حدث مر بالدورة الموحدة: '
+      +esc(state.unified.lastRun.scopeReason||'')+'</p>';
+  h+='</div>';
+  if(conflict&&conflict.hasConflict){
+    h+='<div class="card"><div class="step-label">'
+      +'محركاتي لا تتفق هنا</div>'
+      +'<p>'+esc(conflict.agreement)+'</p>'
+      +'<p>'+esc(conflict.disagreement)+'</p>';
+    conflict.views.forEach(function(v){
+      h+='<p>· <b>'+esc(v.label)+':</b> '+esc(v.line)+'</p>';});
+    if(conflict.resolvingQuestion)
+      h+='<p><b class="gold">ما قد يحسمه:</b> '
+        +esc(conflict.resolvingQuestion)+'</p>';
+    h+='<p class="muted">'+esc(conflict.note)+'</p></div>';
+  }
+  h+='<div class="sec-label">اكتشافاتك في سجل واحد</div>'
+    +'<p class="muted">'+esc(ins.note)
+    +' أعرض '+ins.items.length+' من '+ins.total+'.</p>';
+  if(!ins.items.length)
+    h+='<p class="empty-line">لا اكتشافات قائمة الآن. '
+      +'كلما سجلت أكثر، ربطت بين كلامك هنا بدليله.</p>';
+  ins.items.forEach(function(i){
+    h+='<div class="disc-card"><div class="disc-type violet">'
+      +esc(i.categoryLabel)+' · '+esc(i.statusLabel)+'</div>'
+      +'<div class="disc-title">'+esc(i.title)+'</div>'
+      +(i.description?'<p class="disc-desc">'
+        +esc(firstSentences(i.description,2))+'</p>':'')
+      +(i.mergedFrom.length?'<p class="muted">ربطت به '
+        +i.mergedFrom.length+' فكرة بنفس المعنى، '
+        +'وتاريخها وكلمتك محفوظة.</p>':'')
+      +'<details><summary>أرني الدليل ولماذا ظهر</summary>'
+      +unifiedTraceHTML(i.trace)+'</details></div>';});
+  return h;
+}
+/* v45 دعم قرار موحد داخل قراراتي وتجاربي: سياق وتجارب
+   وموارد وتبعيات وبدائل وسيناريوهات ومخاطر ومجهول وسؤال
+   واحد، بلا قرار نيابة عنه. */
+function unifiedDecisionHTML(d){
+  var u;
+  try{u=C.unifiedDecisionSupport(state,d.id);}catch(e){return '';}
+  if(!u)return '';
+  var h='<div class="card"><div class="step-label">'
+    +'دعم قرارك من كل محركاتي</div>'
+    +'<p class="muted">'+esc(u.note)+'</p>'
+    +'<p>'+esc(u.agreement)+' '+esc(u.disagreement)+'</p>';
+  if(u.oneQuestion)
+    h+='<p><b class="gold">سؤال واحد قد يغيّر الصورة:</b> '
+      +esc(u.oneQuestion)+'</p>';
+  h+='<details><summary>السياق والتجارب السابقة</summary>';
+  if(u.pastExperiments&&u.pastExperiments.length)
+    u.pastExperiments.slice(0,4).forEach(function(x){
+      h+='<p>· جربت «'+esc(x.title||'')+'»'
+        +(x.outcome?' وحدث: '+esc(x.outcome):'')+'</p>';});
+  else h+='<p class="muted">لا تجارب سابقة قريبة مسجلة.</p>';
+  if(u.pastDecisions&&u.pastDecisions.length)
+    u.pastDecisions.slice(0,4).forEach(function(x){
+      h+='<p>· قرار قريب سابق: '+esc(x.title||'')+'</p>';});
+  h+='</details>';
+  h+='<details><summary>الموارد والتبعيات</summary>';
+  if(u.resources.length)u.resources.forEach(function(r){
+    h+='<p>· هدف «'+esc(r.goal)+'»: '+esc(r.feasibility)
+      +(r.reason?' — '+esc(r.reason):'')
+      +(r.nextAction?'<br><span class="muted">الإجراء '
+        +'التالي: '+esc(r.nextAction)+'</span>':'')+'</p>';});
+  else h+='<p class="muted">لا هدف مرتبط بموارد محسوبة بعد.</p>';
+  u.dependencies.forEach(function(dep){
+    h+='<p class="muted">تبعية: '+esc(dep.label)+' — '
+      +esc(dep.reason)+'</p>';});
+  h+='</details>';
+  h+='<details><summary>البدائل والسيناريوهات والمخاطر</summary>';
+  u.alternatives.slice(0,6).forEach(function(a){
+    h+='<p>· بديل: '+esc(a.text)
+      +(a.basis?' <span class="muted">('+esc(a.basis)
+        +')</span>':'')+'</p>';});
+  u.scenarios.slice(0,4).forEach(function(s){
+    h+='<p>· سيناريو محفوظ: '+esc(s.title)
+      +' ('+esc(s.statusLabel||'')+')</p>';});
+  if(u.risks&&u.risks.length)
+    h+='<p class="muted">مخاطر مفصلة في تحليل قرارك '
+      +'أعلاه، بأدلتها وحدودها.</p>';
+  u.unknowns.slice(0,5).forEach(function(x){
+    h+='<p class="muted">لا أعرف بعد: '+esc(x)+'</p>';});
+  h+='</details>';
+  h+='<details><summary>رأي كل محرك بدليله</summary>';
+  u.engineViews.forEach(function(v){
+    h+='<p>· <b>'+esc(v.label)+':</b> '+esc(v.line)+'</p>';});
+  h+='</details></div>';
+  return h;
+}
 function renderDiscoveries(){
   var el=$('#sec-discoveries');
   var answered=Object.keys(state.answers).length;

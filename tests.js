@@ -2597,8 +2597,8 @@ const o1after=o1.insights.filter(i=>i.sourceId===o1inf.id)[0];
 ok(o1b.ok&&o1inf.status==='CONTRADICTED'
   &&o1after&&o1after.status==='NEEDS_REVIEW'
   &&o1after.opposingRefs.length===1
-  &&o1b.stagesRun.includes('EvidenceEvaluation')
-  &&o1b.stagesRun.includes('InsightManagement'),
+  &&o1b.stagesRun.includes('EvidenceValidation')
+  &&o1b.stagesRun.includes('Signal'),
   'ORCH-ACCEPT-1 new info re-evaluates prior inference+insight');
 // 2) editing re-evaluates dependents, history kept
 const o2=orchState();
@@ -2722,7 +2722,7 @@ const o10r=C.processEvent(o10,{type:'info.added',payload:{fields:
    domain:'thinking',tags:['manual']}}},
   {failAtStage:'SignalDetection'});
 ok(o10r.ok===false&&o10r.rolledBack===true
-  &&o10r.failedStage==='SignalDetection'
+  &&o10r.failedStage==='Signal'
   &&JSON.stringify(o10)===o10before,
   'ORCH-ACCEPT-10 stage error rolls back, state consistent');
 // Extra: insight record shape + outcome through pipeline
@@ -2893,11 +2893,14 @@ ok(!/%|احتمال \d/.test(JSON.stringify(o6.insights)),
       ===JSON.stringify(C.EVENT_STAGES['state.changed']),
     'AUDIT36-STATE-CHANGED generic UI write runs full pipeline');
   // failure injected at every stage restores exact prior state
-  const stageEvent={Validation:'info.added',Normalization:'info.added',
-    MemoryUpdate:'info.added',EntityResolution:'info.added',
-    KnowledgeGraphUpdate:'info.added',ContextRetrieval:'info.added',
-    EvidenceEvaluation:'info.added',SignalDetection:'info.added',
-    Reasoning:'info.added',InsightManagement:'info.added',
+  const stageEvent={Ingestion:'info.added',Extraction:'info.added',
+    Validation:'info.added',EntityResolution:'info.added',
+    ConflictDetection:'info.added',MemoryUpdate:'info.added',
+    GraphUpdate:'info.added',Learning:'info.added',
+    Strategic:'info.added',Resource:'info.added',
+    Scenario:'info.added',Signal:'info.added',
+    EvidenceValidation:'info.added',
+    InterventionDecision:'info.added',
     OutcomeTracking:'decision.added'};
   let failOk=0;
   C.PIPELINE_STAGES.forEach(stage=>{
@@ -4879,6 +4882,318 @@ ok(!/%|احتمال \d/.test(JSON.stringify(o6.insights)),
   ok(!r18.ok&&r18.rolledBack
     &&JSON.stringify(t18.s)===snap18,
     'PRO44-X pipeline failure rolls back initiative word whole');
+}
+
+// ---- v45 Unified Personal Intelligence Orchestrator (UNI45) ----
+{
+  const mk=()=>C.normalizeState(C.emptyState());
+  const ev=(s,type,payload,opts)=>C.processEvent(s,
+    {type,payload,questions:QUESTIONS},opts);
+  const add=(s,body,type,domain,tags)=>ev(s,'evidence.added',
+    {fields:{body,type:type||'personal',
+      domain:domain||'thinking',tags:tags||['manual'],
+      source:'user',epistemic:'FACT'}});
+
+  // integrated 12-step flow, every step proven in state
+  const s=mk();
+  const g1=add(s,'هدف بيع العصير في السوق صباحاً','goal','work',['goal']);
+  const g2=add(s,'هدف توصيل العصير للزبائن صباحاً','goal','work',['goal']);
+  ok(g1.ok&&g2.ok&&s.evidence.length===2,
+    'UNI45-FLOW-1 information added through unified cycle');
+  const shared1=C.sharedContextModel(s);
+  ok(shared1.counts.goals===2&&shared1.counts.stated===2
+    &&shared1.groups.goals.every(i=>i.id&&i.source
+      &&i.recordedAt&&i.epistemic==='FACT'),
+    'UNI45-FLOW-2 shared memory: identity/source/date/class');
+  ok(g2.graphIntegrity.ok&&C.buildGraph(s).nodeList.length>=2,
+    'UNI45-FLOW-3 graph updated and integrity clean');
+  const blender=add(s,'خلاط العصير الكبير عندي متاح للبيع والتوصيل صباحاً',
+    'resource','work',['resource']);
+  add(s,'أول خطوة بيع العصير في السوق صباحاً غداً',
+    'personal','work',['goal-step']);
+  ['2026-12-01','2026-12-08','2026-12-15','2026-12-22']
+    .forEach((d,i)=>{
+      const e=C.addEvidence(s,{body:'بعت العصير في السوق صباحاً مرة '+(i+1),
+        type:'event',domain:'work',tags:['manual'],source:'user'});
+      e.recordedAt=d+'T08:00:00.000Z';e.occurredAt=e.recordedAt;});
+  const re=ev(s,'reanalyze',{});
+  ok(re.signals.some(x=>x.type==='goal-event-repeat')
+    &&s.insights.some(i=>i.category==='pattern'),
+    'UNI45-FLOW-4 repeated goal events become a pattern signal');
+  const exp=ev(s,'state.changed',{label:'exp'},
+    {apply:st=>C.createExperiment(st,
+      {title:'بيع العصير صباحاً أسبوعاً',expected:'يبيع أكثر'})});
+  const expId=s.experiments[0].id;
+  const out1=ev(s,'outcome.recorded',{kind:'experiment',
+    sourceId:expId,verdict:'success',
+    actual:'بعت العصير كل صباح في السوق',
+    lesson:'البدء باكراً يبيع العصير'});
+  const lessonEv=s.evidence.filter(e=>
+    e.body.includes('البدء باكراً'))[0];
+  const editLesson=lessonEv&&ev(s,'info.updated',
+    {id:lessonEv.id,
+     body:'البدء باكراً مع خلاط جاهز يبيع العصير أكثر',
+     opts:{kind:'change'}});
+  ok(out1.ok&&editLesson.ok&&lessonEv.history.length>=1
+    &&lessonEv.body.includes('خلاط جاهز'),
+    'UNI45-FLOW-5 lesson edited, previous wording kept in history');
+  const orderBefore=C.strategicAnalysis(s).goals
+    .map(g=>g.goalId).join(',');
+  const imp=ev(s,'state.changed',{label:'importance'},
+    {apply:st=>C.setStrategicImportance(st,g2.primaryId,'high')});
+  const orderAfter=C.strategicAnalysis(s).goals
+    .map(g=>g.goalId).join(',');
+  ok(imp.ok&&orderBefore!==orderAfter
+    &&C.strategicAnalysis(s).goals[0].goalId===g2.primaryId,
+    'UNI45-FLOW-6 his importance reorders goal priorities');
+  const scen=ev(s,'state.changed',{label:'scenario'},
+    {apply:st=>C.createScenario(st,{kind:'resource-change',
+      goalId:g1.primaryId,changeText:'إذا تعطل خلاط العصير',
+      variable:'tool',direction:'decrease'})});
+  const feasBefore=C.resourceAnalysis(s).feasibility
+    .map(f=>f.status).join(',');
+  const upd=ev(s,'info.updated',{id:blender.primaryId,
+    body:'خلاط العصير الكبير معطّل غير متاح للبيع والتوصيل صباحاً',
+    opts:{kind:'change'}});
+  const feasAfter=C.resourceAnalysis(s).feasibility
+    .map(f=>f.status).join(',');
+  ok(upd.ok&&feasBefore.includes('FEASIBLE')
+    &&feasAfter.includes('BLOCKED')
+    &&upd.crossEngine.some(c=>c.engine==='feasibility'),
+    'UNI45-FLOW-7 resource change flips goal feasibility');
+  ok(scen.ok&&s.scenarios[0].status==='NEEDS_REVIEW'
+    &&s.scenarios[0].history.length>=2
+    &&upd.crossEngine.some(c=>c.engine==='scenarios'),
+    'UNI45-FLOW-8 saved scenario re-evaluated on new evidence');
+  ok(s.proactiveInitiatives.some(r=>r.status==='PRESENTED')
+    &&upd.crossEngine.some(c=>c.engine==='proactive'),
+    'UNI45-FLOW-9 initiative presented from the change');
+  const dec=ev(s,'decision.added',
+    {title:'هل أصلح خلاط العصير أم أشتري غيره؟',topic:'work',
+     options:['أصلح الخلاط','أشتري خلاطاً آخر']});
+  const d=s.decisions[0];
+  const support=C.unifiedDecisionSupport(s,d.id);
+  ok(dec.ok&&support&&support.alternatives.length>=2
+    &&support.engineViews.length===4
+    &&support.chosenOptionId===null
+    &&support.note.includes('بلا قرار نيابة عنك'),
+    'UNI45-FLOW-10 unified decision support, nothing chosen for him');
+  const choose=ev(s,'state.changed',{label:'choose'},
+    {apply:st=>C.decideOption(st,d.id,d.options[0].id,
+      {reason:'أرخص',expected:'يعود بيع العصير'})});
+  const out2=ev(s,'outcome.recorded',{kind:'decision',
+    sourceId:d.id,verdict:'success',
+    actual:'أصلحت الخلاط وعاد بيع العصير في السوق',
+    lesson:'إصلاح الأداة الوحيدة أولاً يحمي بيع العصير'});
+  ok(choose.ok&&out2.ok&&s.outcomes.length>=2,
+    'UNI45-FLOW-11 decision outcome recorded in one ledger');
+  ok(s.learningRecords.length>=1
+    &&C.sharedContextModel(s).counts.outcomes>=2
+    &&C.unifiedInsights(s).total>=1,
+    'UNI45-FLOW-12 outcome becomes learning in shared context');
+
+  // cycle order + contracts + outputs
+  const sc2=mk();
+  const rc=add(sc2,'هدف تعلم الرسم بالألوان','goal','learning',['goal']);
+  ok(JSON.stringify(rc.stagesRun)
+      ===JSON.stringify(C.PIPELINE_STAGES.slice(0,14))
+    &&C.PIPELINE_STAGES.join('>')==='Ingestion>Extraction>'
+      +'Validation>EntityResolution>ConflictDetection>'
+      +'MemoryUpdate>GraphUpdate>Learning>Strategic>Resource>'
+      +'Scenario>Signal>EvidenceValidation>'
+      +'InterventionDecision>OutcomeTracking'
+    &&Object.values(rc.stageOutputs).every(o=>
+      o.contract&&o.contract.input&&o.contract.output
+      &&typeof o.examined==='number'),
+    'UNI45-CYCLE declared order, contract and output per stage');
+
+  // engine conflict: opportunity vs impossible resources
+  const conf=C.engineConflictResolution(s);
+  ok(conf.hasConflict&&conf.views.length===4
+    &&conf.views.some(v=>v.engine==='opportunity'
+      &&v.stance==='supports')
+    &&conf.views.some(v=>v.engine==='resources'
+      &&v.stance==='opposes')
+    &&conf.agreement&&conf.disagreement
+    &&conf.resolvingQuestion
+    &&s.unified.conflicts.length>=1,
+    'UNI45-CONFLICT every engine view, agreement, disagreement, resolver');
+
+  // middle-stage failure rolls the whole event back
+  const sf=mk();add(sf,'هدف بيع العصير في السوق','goal','work',['goal']);
+  const snapF=JSON.stringify(sf);
+  const rf=ev(sf,'evidence.added',{fields:{body:'خلاط جديد متاح',
+    type:'resource',domain:'work',tags:['resource'],
+    source:'user'}},{failAtStage:'Resource'});
+  ok(!rf.ok&&rf.rolledBack&&rf.failedStage==='Resource'
+    &&JSON.stringify(sf)===snapF,
+    'UNI45-FAIL middle stage failure restores exact state');
+
+  // repeated event / duplicate information
+  const sd=mk();
+  const payload={fields:{body:'عندي كاميرا تصوير متاحة',
+    type:'resource',domain:'work',tags:['resource'],
+    source:'user'}};
+  const d1=C.processEvent(sd,{type:'evidence.added',payload,
+    eventId:'evt-1',questions:QUESTIONS});
+  const evCount=sd.evidence.length,insCount=sd.insights.length;
+  const d2=C.processEvent(sd,{type:'evidence.added',payload,
+    eventId:'evt-1',questions:QUESTIONS});
+  const d3=ev(sd,'evidence.added',payload);
+  ok(d1.ok&&d2.duplicateEvent&&d3.duplicate
+    &&sd.evidence.length===evCount
+    &&sd.insights.length===insCount,
+    'UNI45-DUP repeated event and duplicate info create nothing new');
+
+  // evidence-first: stale, opposing, deleted, untraced
+  const se=mk();
+  const old=add(se,'خلاط العصير عندي متاح للبيع في السوق',
+    'resource','work',['resource']);
+  const oldEv=se.evidence[0];
+  oldEv.recordedAt=new Date(Date.now()-90*864e5).toISOString();
+  const traceStale=C.evidenceTrace(se,{title:'فرصة خلاط',
+    reason:'مورد مسجل',evidenceRefs:
+      [{evidenceId:oldEv.id,relation:'supports'}]});
+  ok(traceStale.verification==='needs-review'
+    &&traceStale.supporting[0].validity==='stale'
+    &&traceStale.whyAppeared==='مورد مسجل',
+    'UNI45-STALE old evidence needs his confirmation');
+  const counter=add(se,'خلاط العصير معطّل غير متاح للبيع في السوق',
+    'personal','work',['constraint']);
+  const traceOpp=C.evidenceTrace(se,{title:'فرصة خلاط',
+    evidenceRefs:[{evidenceId:oldEv.id,relation:'supports'},
+      {evidenceId:counter.primaryId,relation:'opposes'}]});
+  ok(traceOpp.verification==='contradicted'
+    &&traceOpp.opposing.length===1
+    &&traceOpp.opposing[0].source==='user',
+    'UNI45-OPPOSING counter-evidence shown with source and date');
+  ev(se,'info.deleted',{id:oldEv.id});
+  const traceDel=C.evidenceTrace(se,{title:'فرصة خلاط',
+    evidenceRefs:[{evidenceId:oldEv.id,relation:'supports'}]});
+  ok(traceDel.verification==='invalidated'
+    &&traceDel.gone.length===1,
+    'UNI45-DELETE deleted evidence invalidates the conclusion');
+  se.insights.push({id:'ins-untraced',sourceKind:'discovery',
+    sourceId:'x1',title:'استنتاج بلا دليل',description:'',
+    evidenceRefs:[],opposingRefs:[],relations:[],reason:'',
+    unknowns:[],status:'ACTIVE',supportLabel:'مدعوم بالأدلة',
+    history:[]});
+  ev(se,'reanalyze',{});
+  const untraced=se.insights.filter(i=>i.id==='ins-untraced')[0];
+  ok(!untraced||untraced.status!=='ACTIVE'
+    ||untraced.supportLabel==='غير كافٍ للحكم',
+    'UNI45-UNTRACED important conclusion without trace is downgraded');
+
+  // semantic dedup keeps history and his word
+  const sm=mk();
+  sm.insights.push(
+    {id:'ins-a',sourceKind:'opportunity',sourceId:'a',
+     category:'opportunity',title:'فرصة بيع العصير بالخلاط',
+     description:'',evidenceRefs:[],opposingRefs:[],
+     relations:[],reason:'',unknowns:[],status:'CONFIRMED',
+     supportLabel:'دعم جزئي',history:[{at:'2026-12-01',
+       from:null,to:'CONFIRMED',reason:'أكّدته بنفسك'}]},
+    {id:'ins-b',sourceKind:'discovery',sourceId:'b',
+     category:'opportunity',title:'فرصة بيع العصير بالخلاط',
+     description:'',evidenceRefs:[],opposingRefs:[],
+     relations:[],reason:'',unknowns:[],status:'CONFIRMED',
+     supportLabel:'دعم جزئي',history:[]});
+  const merge=C.syncUnifiedInsights(sm);
+  const uni=C.unifiedInsights(sm);
+  ok(merge.merged===1&&uni.total===1
+    &&sm.insights[1].mergedInto==='ins-a'
+    &&sm.insights[0].history[0].reason.includes('أكّدته')
+    &&sm.unified.mergedInsights.length===1,
+    'UNI45-DEDUP same idea linked once, history and his word kept');
+
+  // old backup restore + round trip
+  const raw=JSON.parse(JSON.stringify(s));
+  delete raw.unified;
+  const restored=C.normalizeState(raw);
+  const round=C.normalizeState(JSON.parse(JSON.stringify(restored)));
+  ok(restored.unified&&Array.isArray(restored.unified.conflicts)
+    &&round.evidence.length===s.evidence.length
+    &&round.decisions.length===s.decisions.length,
+    'UNI45-RESTORE old backup gains unified record, nothing lost');
+
+  // insufficient data invents nothing
+  const empty=mk();
+  const ec=C.engineConflictResolution(empty);
+  ok(C.sharedContextModel(empty).counts.goals===0
+    &&C.unifiedInsights(empty).total===0
+    &&ec.views.length===4
+    &&ec.views.every(v=>v.stance==='unknown')
+    &&C.unifiedDecisionSupport(empty,'nope')===null,
+    'UNI45-EMPTY no data, every engine says unknown, nothing invented');
+
+  // performance: large memory, partial small change vs full
+  const big=mk();
+  add(big,'هدف بيع العصير في السوق','goal','work',['goal']);
+  for(let i=0;i<300;i++)
+    C.addEvidence(big,{body:'ملاحظة يومية رقم '+i+' عن الطقس والمشي والقراءة',
+      type:'personal',domain:'environment',tags:['manual'],
+      source:'user'});
+  C.normalizeState(big);
+  const tLoad=Date.now();
+  const bigShared=C.sharedContextModel(big);
+  const loadMs=Date.now()-tLoad;
+  const tPartial=Date.now();
+  const rp=add(big,'رأيت قطة برتقالية قرب النهر','personal',
+    'environment',['manual']);
+  const partialMs=Date.now()-tPartial;
+  const tFull=Date.now();
+  ev(big,'reanalyze',{});
+  const fullMs=Date.now()-tFull;
+  console.log('  UNI45 perf Node: shared-context '+loadMs
+    +'ms, partial event '+partialMs+'ms, full reanalyze '
+    +fullMs+'ms, evidence '+big.evidence.length);
+  ok(bigShared.counts.evidence>=300&&rp.ok
+    &&rp.scope.mode==='partial'
+    &&rp.stageOutputs.Strategic.skipped
+    &&rp.stageOutputs.Resource.skipped
+    &&rp.stageOutputs.Scenario.skipped
+    &&partialMs<fullMs,
+    'UNI45-PERF partial update skips unrelated engines, measured in Node');
+
+  // pruning caps operational history, keeps his word
+  const sp=mk();
+  sp.pipelineLog=Array.from({length:80},(_,i)=>
+    ({at:'2026-12-01',type:'info.added',stages:[]}));
+  sp.insights.push({id:'ins-h',sourceKind:'discovery',
+    sourceId:'h',title:'x',status:'CONFIRMED',
+    evidenceRefs:[],opposingRefs:[],
+    history:Array.from({length:40},(_,i)=>
+      ({at:'2026-12-01',from:'NEW',
+        to:i===5?'CONFIRMED':'ACTIVE',reason:'r'+i}))});
+  const pruned=C.pruneUnifiedHistory(sp);
+  ok(sp.pipelineLog.length===50&&pruned.pruned>0
+    &&sp.insights[0].history.some(h=>h.to==='CONFIRMED')
+    &&sp.insights[0].history.length<40,
+    'UNI45-PRUNE caps logs, never deletes his word');
+
+  // UI + export + archive + 60 answers
+  const appSrc45=require('fs').readFileSync(__dirname+'/app.js','utf8');
+  const idxSrc45=require('fs').readFileSync(__dirname+'/index.html','utf8');
+  ok(appSrc45.includes('الصورة الموحدة')
+    &&appSrc45.includes('محركاتي لا تتفق هنا')
+    &&appSrc45.includes('اكتشافاتك في سجل واحد')
+    &&appSrc45.includes('أرني الدليل ولماذا ظهر')
+    &&appSrc45.includes('دعم قرارك من كل محركاتي')
+    &&(idxSrc45.match(/class="section/g)||[]).length===5,
+    'UNI45-UI unified view inside existing five sections');
+  const pkg45=C.exportPackage(s,QUESTIONS);
+  ok(!!pkg45.unified&&pkg45.unified.insightLines.length>=1
+    &&!/confidence|%/.test(JSON.stringify(pkg45.unified))
+    &&C.readableArchive(s).includes('الصورة الموحدة'),
+    'UNI45-EXPORT unified summary in words, readable archive too');
+  const gs45=mk();
+  QUESTIONS.slice(0,60).forEach(q=>
+    C.applyAnswer(gs45,q,q.options[0],null));
+  const r60=ev(gs45,'reanalyze',{});
+  ok(r60.ok&&Object.keys(gs45.answers).length===60
+    &&C.sharedContextModel(gs45).counts.evidence>=60
+    &&C.unifiedInsights(gs45).items.length<=12,
+    'UNI45-60 sixty answers survive, display capped');
 }
 
 
