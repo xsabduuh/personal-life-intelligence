@@ -3152,6 +3152,166 @@ ok(!/%|احتمال \d/.test(JSON.stringify(o6.insights)),
     +' candidates, '+ms+'ms)');
 }
 
+
+// ---- Decision Intelligence v38 acceptance ----
+{
+  const mk=()=>C.normalizeState(C.emptyState());
+  const rich=()=>{
+    const st=mk();
+    C.addEvidence(st,{type:'goal',body:'هدفي عمل براتب أفضل ووقت للعائلة',domain:'work',tags:['goal']});
+    C.addEvidence(st,{type:'personal',body:'مهارة الباريستا مورد يدعم الانتقال لعمل أقرب',domain:'work',tags:['skill','resource']});
+    C.addEvidence(st,{type:'personal',body:'لا أستطيع الانتقال لعمل بعيد بسبب الدين والراتب',domain:'money',tags:['constraint','debt']});
+    C.addEvidence(st,{type:'personal',body:'نومي متقطع والتعب يمس عملي ووقتي',domain:'health',tags:['problem']});
+    C.addEvidence(st,{type:'personal',body:'وقتي للعائلة قليل بسبب عملي الحالي',domain:'relationships',tags:['constraint']});
+    C.addEvidence(st,{type:'personal',body:'لون الغرفة أزرق فاتح',domain:'environment',tags:[]});
+    const dec=C.createDecision(st,{title:'تغيير عملي الحالي',
+      options:['البقاء في عملي الحالي','الانتقال لعمل أقرب براتب أفضل'],
+      criteria:['راتب أفضل','وقت للعائلة']});
+    return {st,dec};
+  };
+  const {st,dec}=rich();
+  const a=C.decisionIntelligence(st,dec.id);
+  const domains=new Set(a.context.items.map(i=>i.domain));
+  ok(domains.size>=3&&a.context.groups.length>=3
+    &&a.context.items.every(i=>i.source&&i.recordedAt&&i.epistemic),
+    'DI38-1 decision analysed with multi-domain context, sourced items');
+  ok(!a.context.items.some(i=>String(i.body).includes('لون الغرفة'))
+    &&a.context.excluded.unrelated>=1,
+    'DI38-2 unrelated memory excluded from decision context');
+  ok(a.alternatives.some(x=>x.hardConstraints.length
+      &&x.feasibility.includes('غير قابل للتنفيذ')),
+    'DI38-3 recorded constraint marks an alternative infeasible');
+  ok(a.alternatives.some(x=>x.supporting.some(r=>
+      (r.tags||[]).includes('resource')))
+    &&a.derivedAlternatives.some(x=>x.basis.includes('مسجلة')),
+    'DI38-4 recorded resource supports an alternative, derived from it');
+  const bare=mk();
+  const bareDec=C.createDecision(bare,{title:'قرار وحيد',options:['خيار واحد']});
+  const bareA=C.decisionIntelligence(bare,bareDec.id);
+  ok(bareA.derivedAlternatives.length===0,
+    'DI38-5 no alternative invented from absent resources');
+  ok(a.comparison.userCriteria.length===2
+    &&a.comparison.dimensions.length===9
+    &&a.comparison.dimensions.every(d=>d.perOption.length===2)
+    &&!/%|درجة رقمية/.test(JSON.stringify(a.comparison.dimensions.map(d=>d.perOption.map(c=>c.verdict)))),
+    'DI38-6 alternatives compared by user criteria and dimensions, no scores');
+  ok(bareA.recommendation.state==='INSUFFICIENT'
+    &&bareA.recommendation.label.includes('غير كافية'),
+    'DI38-7 insufficient information stated explicitly');
+  ok(a.risks.some(r=>r.evidenceBacked.length)
+    &&a.risks.every(r=>r.hypothetical.every(x=>x.kind==='hypothetical')),
+    'DI38-8 evidence-backed risk separated from hypothetical');
+  ok(a.scenarios.every(sc=>sc.scenarios.length===3
+      &&sc.scenarios.every(x=>x.line.includes('إذا'))
+      &&sc.note.includes('ليست تنبؤات')),
+    'DI38-9 conditional scenarios, never certain predictions');
+  const voiSt=rich();
+  C.addDecisionCriterion(voiSt.st,voiSt.dec.id,'قرب العمل من بيت جدتي');
+  const gaps=C.detectKnowledgeGaps(voiSt.st);
+  const cand=C.adaptiveQuestions(voiSt.st,[]).candidates
+    .find(c=>c.gapType==='decision-information');
+  ok(gaps.some(g=>g.type==='decision-information')&&!!cand,
+    'DI38-10 influential unknown requested via Adaptive Questioning');
+  const crit=dec.criteria[1];
+  C.setDecisionCriterionPriority(st,dec.id,crit.id,'high');
+  const a2=C.decisionIntelligence(st,dec.id);
+  ok(a2.comparison.userCriteria[0].criterionId===crit.id
+    &&a2.comparison.userCriteria[0].priority==='high',
+    'DI38-11 criterion priority change re-evaluates comparison');
+  const beforeOpp=a.alternatives[0].opposing.length;
+  const evNew=C.addEvidence(st,{type:'personal',
+    body:'البقاء في عملي الحالي يزيد الدين والتعب',domain:'money',
+    tags:['constraint','problem']});
+  const a3=C.decisionIntelligence(st,dec.id);
+  ok(a3.alternatives[0].opposing.length>beforeOpp,
+    'DI38-12 new/edited information re-evaluates the decision');
+  C.deleteEvidence(st,evNew.id);
+  const a4=C.decisionIntelligence(st,dec.id);
+  ok(a4.alternatives[0].opposing.length===beforeOpp
+    &&!JSON.stringify(a4.context.items).includes('يزيد الدين'),
+    'DI38-13 deleting evidence re-evaluates dependents');
+  const saved=JSON.parse(JSON.stringify(st));
+  const restored=C.normalizeState(Object.assign(C.emptyState(),saved));
+  const rDec=C.decisionById(restored,dec.id);
+  ok(!!rDec&&rDec.options.length===2&&rDec.lifecycleHistory.length>=1
+    &&rDec.criteria.some(c=>c.priority==='high'),
+    'DI38-14 decision and its history saved without loss');
+  const life=rich();
+  const chosen=life.dec.options[1];
+  C.decideOption(life.st,life.dec.id,chosen.id,
+    {reason:'أقرب وراتب أفضل',expected:'وقت أكثر للعائلة',
+     reviewAt:new Date(Date.now()-1000).toISOString()});
+  ok(C.dueDecisionReviews(life.st).some(d=>d.id===life.dec.id)
+    &&life.dec.lifecycle==='DECIDED'&&!!life.dec.analysisSnapshot,
+    'DI38-15 outcome follow-up due, lifecycle and snapshot frozen');
+  C.recordDecisionOutcome(life.st,life.dec.id,
+    {actual:'الوقت تحسن قليلاً',lesson:'القرب وحده لا يكفي',
+     verdict:'partial'});
+  const learn=C.decisionIntelligence(life.st,life.dec.id).learning;
+  ok(!!learn&&learn.difference.includes('توقعت')
+    &&learn.rejected.length===1&&life.dec.lifecycle==='COMPLETED',
+    'DI38-16 actual outcome compared with prior hypothesis');
+  const idsBefore=life.st.decisions.map(d=>d.id).join(',');
+  C.decisionIntelligence(life.st,life.dec.id);
+  C.decisionIntelligence(life.st,life.dec.id);
+  C.processEvent(life.st,{type:'reanalyze',payload:{},questions:[]});
+  ok(life.st.decisions.map(d=>d.id).join(',')===idsBefore,
+    'DI38-17 reanalysis creates no duplicate decision records');
+  const failSt=rich();
+  const snapshot=JSON.stringify(failSt.st);
+  C.addDecisionOption(failSt.st,failSt.dec.id,'خيار لم يُحفظ');
+  const persistRes=C.persistOrRollback(failSt.st,snapshot,()=>{
+    throw new Error('disk full');});
+  ok(persistRes.ok===false&&persistRes.rolledBack
+    &&JSON.stringify(failSt.st)===snapshot,
+    'DI38-18 save failure rolls session back to durable state');
+  const old={version:1,answers:{},evidence:[],decisions:[{
+    id:'dec-old',title:'قرار قديم',options:[{id:'o1',text:'أ'}],
+    criteria:['معيار قديم'],status:'open',createdAt:'2026-01-01'}]};
+  const oldRestored=C.normalizeState(Object.assign(C.emptyState(),
+    JSON.parse(JSON.stringify(old))));
+  ok(oldRestored.decisions.length===1
+    &&oldRestored.decisions[0].criteria[0].text==='معيار قديم'
+    &&!!oldRestored.decisions[0].lifecycle,
+    'DI38-19 old backup restored, decision migrated additively');
+  const snapBefore=JSON.stringify(life.dec.analysisSnapshot);
+  C.addEvidence(life.st,{type:'personal',
+    body:'معلومة جديدة كلياً عن الانتقال لعمل أقرب براتب أفضل',
+    domain:'work',tags:['resource']});
+  const aAfter=C.decisionIntelligence(life.st,life.dec.id);
+  ok(JSON.stringify(life.dec.analysisSnapshot)===snapBefore
+    &&JSON.stringify(aAfter.snapshot)===snapBefore,
+    'DI38-20 historical analysis unchanged by new information');
+  // extras: structure stated vs inferred, experiment, UI, 60 answers
+  C.updateDecisionStructure(st,dec.id,{goalText:'دخل أفضل',
+    reasonWhy:'التعب',timeframe:'قبل نهاية الشهر'});
+  const aStruct=C.decisionIntelligence(st,dec.id);
+  ok(aStruct.structure.goalStated==='دخل أفضل'
+    &&aStruct.structure.timeframe==='قبل نهاية الشهر'
+    &&aStruct.lifecycleLabel.length>0,
+    'DI38-X structured decision keeps stated fields separate');
+  const exp=C.startDecisionExperiment(st,dec.id);
+  const exp2=C.startDecisionExperiment(st,dec.id);
+  ok(!!exp&&exp.id===exp2.id&&exp.decisionId===dec.id
+    &&st.outcomes.some(o=>o.sourceId===exp.id),
+    'DI38-X small experiment linked to Outcome Tracking, no duplicate');
+  const appSrc38=require('fs').readFileSync(__dirname+'/app.js','utf8');
+  ok(appSrc38.includes('decisionAnalysisHTML')
+    &&appSrc38.includes('persistOrRollback')
+    &&appSrc38.includes('pendingSaveSnapshot')
+    &&appSrc38.includes('المخاطر والسيناريوهات المشروطة'),
+    'DI38-X UI gradual analysis inside decisions, save rollback wired');
+  const gs=mk();
+  QUESTIONS.forEach(q=>C.applyAnswer(gs,q,q.options[0],null));
+  const gDec=C.createDecision(gs,{title:'تغيير عملي',
+    options:['البقاء','الانتقال']});
+  const t0=Date.now();
+  const ga=C.decisionIntelligence(gs,gDec.id);
+  const ms=Date.now()-t0;
+  ok(Object.keys(gs.answers).length===60&&!!ga&&ms<2000,
+    'DI38-X 60 answers: analysis intact and fast ('+ms+'ms)');
+}
+
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
 (async () => {
   const subtle = globalThis.crypto.subtle;

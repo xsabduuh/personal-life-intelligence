@@ -18,9 +18,18 @@ function idb(){return new Promise(function(res,rej){
   var r=indexedDB.open('plis-db',1);
   r.onupgradeneeded=function(){r.result.createObjectStore('kv');};
   r.onsuccess=function(){res(r.result);};r.onerror=function(){rej(r.error);};});}
-function save(){return idb().then(function(db){return new Promise(function(res,rej){
-  var tx=db.transaction('kv','readwrite');tx.objectStore('kv').put(JSON.stringify(state),'state');
-  tx.oncomplete=res;tx.onerror=function(){rej(tx.error);};});}).catch(function(e){toast('تعذر الحفظ: '+e.message);});}
+var pendingSaveSnapshot=null;
+function save(){
+  var snapshot=pendingSaveSnapshot;pendingSaveSnapshot=null;
+  var result=C.persistOrRollback(state,snapshot,function(){
+    return idb().then(function(db){return new Promise(function(res,rej){
+      var tx=db.transaction('kv','readwrite');
+      tx.objectStore('kv').put(JSON.stringify(state),'state');
+      tx.oncomplete=res;tx.onerror=function(){rej(tx.error);};});});});
+  return Promise.resolve(result).then(function(r){
+    if(!r.ok){toast('تعذر الحفظ الدائم، فأرجعت التغيير كما كان. '
+      +'لم يتقدم شيء عندك.');render();}
+    return r;});}
 function load(){return idb().then(function(db){return new Promise(function(res){
   var rq=db.transaction('kv').objectStore('kv').get('state');
   rq.onsuccess=function(){if(rq.result){try{state=C.normalizeState(Object.assign(C.emptyState(),JSON.parse(rq.result)));}catch(e){}}res();};
@@ -35,6 +44,7 @@ function toast(msg){var t=$('#toast');t.textContent=msg;t.classList.add('show');
    re-evaluates relations, inferences, signals and insights.
    The interface itself is unchanged. */
 function orchestrate(type,payload){
+  if(!pendingSaveSnapshot)pendingSaveSnapshot=JSON.stringify(state);
   var r=C.processEvent(state,{type:type,payload:payload||{},
     questions:QUESTIONS});
   if(!r.ok)toast('تعذر إتمام هذا التغيير، ولم يتغير شيء عندك.');
@@ -45,6 +55,7 @@ function orchestrate(type,payload){
    sync insights, and any stage failure rolls the write back
    whole. Callers save() only when r.ok. */
 function orchestrateApply(label,fn,text){
+  if(!pendingSaveSnapshot)pendingSaveSnapshot=JSON.stringify(state);
   var value;
   var r=C.processEvent(state,{type:'state.changed',
     payload:{label:label,text:text||''},questions:QUESTIONS},
@@ -637,6 +648,128 @@ function decisionReviewHTML(d){
     +'<button class="btn ghost" data-dec-verdict="unresolved">لم يتضح بعد</button>'
     +'<button class="btn ghost" data-dec-defer="1">أحتاج وقتاً آخر</button>';
 }
+
+function decisionAnalysisHTML(d){
+  var a=C.decisionIntelligence(state,d.id);
+  if(!a)return '';
+  var h='<div class="card"><div class="step-label">تحليل قرارك · '
+    +esc(a.lifecycleLabel)+'</div>'
+    +'<p class="step-title" style="font-size:19px">'
+    +esc(a.recommendation.label)+'</p>'
+    +'<p>'+esc(a.recommendation.line)+'</p>'
+    +'<p class="muted">'+esc(a.note)+'</p>';
+  if(a.valueOfInformation)
+    h+='<p><b class="gold">معلومة قد تغيّر القرار:</b> '
+      +esc(a.valueOfInformation.question)+'<br>'
+      +'<span class="muted">'+esc(a.valueOfInformation.why)
+      +' ستظهر لك في سؤال اليوم، سؤالاً واحداً في كل مرة.</span></p>';
+  h+='<details><summary>السياق الذي جمعته من ذاكرتك</summary>';
+  if(!a.context.items.length)
+    h+='<p class="muted">لا معلومات مرتبطة مسجلة بعد.</p>';
+  a.context.groups.forEach(function(g){
+    h+='<h3>'+esc(g.label)+'</h3>';
+    g.items.slice(0,5).forEach(function(it){
+      h+='<p>· «'+esc(String(it.body||it.title||'').slice(0,120))
+        +'» <span class="muted">('
+        +esc(C.EPISTEMIC_AR[it.epistemic]||'')+' · '
+        +(it.source==='imported'?'من كلام مع Muse':'قلته أنت')
+        +(it.recordedAt?' · '+fmtDate(it.recordedAt):'')+')</span></p>';});});
+  h+='<p class="muted">استبعدت ما لا يرتبط بقرارك، ولم أجمع '
+    +'ذاكرتك كلها عشوائياً.</p></details>';
+  h+='<details><summary>هيكل القرار: ما أعرفه وما ينقصني</summary>'
+    +'<p>المجال: '+esc(a.structure.domain)+'</p>'
+    +'<p>الهدف: '+esc(a.structure.goalStated
+      ||a.structure.goalInferred||'غير مسجل')
+    +' <span class="muted">('+esc(a.structure.goalNote)+')</span></p>'
+    +(a.structure.reasonStated?'<p>سبب التفكير: '
+      +esc(a.structure.reasonStated)+'</p>':'')
+    +(a.structure.timeframe?'<p>الإطار الزمني: '
+      +esc(a.structure.timeframe)+'</p>':'')
+    +'<p>قيود مسجلة: '+a.structure.constraints.length
+    +' · موارد مرتبطة: '+a.structure.resources.length+'</p>';
+  a.unknowns.slice(0,6).forEach(function(u){
+    h+='<p class="muted">لا أعرف: '+esc(u)+'</p>';});
+  h+='<label>هدفك من هذا القرار بكلماتك</label>'
+    +'<input type="text" id="dec-goal" value="'
+    +esc(d.goalText||'')+'" placeholder="مثال: دخل أفضل بلا إرهاق">'
+    +'<label>لماذا تفكر فيه الآن؟</label>'
+    +'<input type="text" id="dec-why" value="'
+    +esc(d.reasonWhy||'')+'" placeholder="سببك بكلماتك">'
+    +'<label>متى يجب أن يُحسم؟</label>'
+    +'<input type="text" id="dec-when" value="'
+    +esc(d.timeframe||'')+'" placeholder="مثال: قبل نهاية الشهر">'
+    +'<button class="btn ghost" data-dec-structure="1">'
+    +'احفظ هيكل القرار</button></details>';
+  if(a.derivedAlternatives.length){
+    h+='<details><summary>بدائل مشتقة من كلامك ومواردك</summary>';
+    a.derivedAlternatives.forEach(function(alt,i){
+      h+='<p>· '+esc(alt.text)+'<br><span class="muted">أساسه: '
+        +esc(alt.basis)
+        +(alt.assumptions.length?' · يفترض: '
+          +esc(alt.assumptions.join('؛ ')):'')+'</span></p>'
+        +'<button class="btn ghost" data-dec-derived="'+i+'">'
+        +'أضفه خياراً عندي</button>';});
+    h+='<p class="muted">لا أخترع موارد غير مسجلة؛ كل مشتق '
+      +'من خياراتك أو مواردك أو قيودك.</p></details>';}
+  h+='<details><summary>مقارنة البدائل بمعاييرك</summary>'
+    +'<p class="muted">'+esc(a.comparison.note)+'</p>';
+  a.comparison.userCriteria.forEach(function(c){
+    h+='<h3>'+esc(c.text)+' <span class="muted">(أولوية: '
+      +(c.priority==='high'?'عالية':c.priority==='low'?'منخفضة':'عادية')
+      +')</span></h3>';
+    c.perOption.forEach(function(cell){
+      h+='<p class="muted">· '+esc(cell.text)+': '
+        +esc(cell.line)+'</p>';});
+    h+='<div class="btn-row">'
+      +'<button class="btn ghost" data-dec-prio="'+esc(c.criterionId)
+      +':high">أولوية عالية</button>'
+      +'<button class="btn ghost" data-dec-prio="'+esc(c.criterionId)
+      +':normal">عادية</button>'
+      +'<button class="btn ghost" data-dec-prio="'+esc(c.criterionId)
+      +':low">منخفضة</button></div>';});
+  a.comparison.dimensions.forEach(function(dim){
+    h+='<p><b>'+esc(dim.label)+':</b> '
+      +dim.perOption.map(function(cell){
+        return esc(cell.text)+' — '+esc(cell.verdict);}).join(' · ')
+      +'</p>';});
+  h+='</details>';
+  h+='<details><summary>المخاطر والسيناريوهات المشروطة</summary>';
+  a.risks.forEach(function(r){
+    h+='<h3>'+esc(r.text)+' · '+esc(r.reversibility.label)+'</h3>';
+    r.evidenceBacked.forEach(function(x){
+      h+='<p>· '+esc(x.line)+'</p>';});
+    r.hypothetical.forEach(function(x){
+      h+='<p class="muted">· '+esc(x.line)+'</p>';});
+    r.pastActual.forEach(function(x){
+      h+='<p>· حدث فعلاً قبلاً في «'+esc(x.title)+'»: '
+        +esc(x.outcome)+'</p>';});
+    h+='<p class="muted">تقليل الضرر: '+esc(r.mitigation)
+      +'<br>'+esc(r.secondary)+'</p>';});
+  a.scenarios.forEach(function(sc){
+    h+='<h3>سيناريوهات «'+esc(sc.text)+'»</h3>';
+    sc.scenarios.forEach(function(x){
+      h+='<p>· <b>'+esc(x.label)+':</b> '+esc(x.line)+'</p>';});
+    h+='<p class="muted">'+esc(sc.note)+' ما قد يغيّرها: '
+      +esc(sc.whatChangesIt)+'</p>';});
+  h+='</details>';
+  if(a.experimentSuggestion&&d.status==='open')
+    h+='<p><b class="gold">قبل الالتزام الكامل:</b> '
+      +esc(a.experimentSuggestion.text)+'</p>'
+      +'<button class="btn ghost" data-dec-experiment="1">'
+      +'ابدأ هذه التجربة الصغيرة</button>';
+  if(a.learning)
+    h+='<details><summary>ما تعلمته من نتيجة هذا القرار</summary>'
+      +'<p>اخترت: '+esc(a.learning.chosen)
+      +(a.learning.reason?' — سببك: '+esc(a.learning.reason):'')
+      +'</p><p>'+esc(a.learning.difference)+'</p>'
+      +(a.learning.lesson?'<p>الدرس: '+esc(a.learning.lesson)+'</p>':'')
+      +'<p class="muted">تحليل يوم القرار محفوظ كما كان'
+      +(a.learning.snapshotFrozenAt?' في '
+        +fmtDate(a.learning.snapshotFrozenAt):'')
+      +'، ولا يُعدَّل بمعلومات جديدة.</p></details>';
+  h+='</div>';
+  return h;
+}
 function decisionHTML(d){
   var file=C.decisionFile(state,d.id);
   if(!file)return '';
@@ -657,6 +790,7 @@ function decisionHTML(d){
     +'placeholder="مثال: لا يأخذ من وقت عائلتي">'
     +'<button class="btn ghost" data-dec-add-criterion="1">'
     +'أضف المعيار</button></details></div>';
+  h+=decisionAnalysisHTML(d);
   if(!file.options.length)
     h+='<div class="card"><div class="empty">لا خيارات مكتوبة بعد.<br>'
       +'اكتب خياراتك بكلماتك أسفله، وسأربط كل خيار بأدلتك.</div></div>';
@@ -768,6 +902,42 @@ function bindDecisionActions(root){
   root.querySelectorAll('[data-dec-open]').forEach(function(b){
     b.addEventListener('click',function(){
       openDecision(b.dataset.decOpen);});});
+
+  root.querySelectorAll('[data-dec-prio]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var parts=b.dataset.decPrio.split(':');
+      var r=orchestrateApply('decision-criterion-priority',function(st){
+        return C.setDecisionCriterionPriority(st,ctxDecisionId,
+          parts[0],parts[1]);});
+      if(!r.ok||!r.value)return;
+      save();toast('غيّرت أولوية المعيار وأعدت المقارنة.');render();});});
+  var structBtn=root.querySelector('[data-dec-structure]');
+  if(structBtn)structBtn.addEventListener('click',function(){
+    var r=orchestrateApply('decision-structure',function(st){
+      return C.updateDecisionStructure(st,ctxDecisionId,{
+        goalText:($('#dec-goal')||{}).value||'',
+        reasonWhy:($('#dec-why')||{}).value||'',
+        timeframe:($('#dec-when')||{}).value||''});});
+    if(!r.ok||!r.value)return;
+    save();toast('حفظت هيكل قرارك بكلماتك.');render();});
+  root.querySelectorAll('[data-dec-derived]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var a=C.decisionIntelligence(state,ctxDecisionId);
+      var alt=a&&a.derivedAlternatives[Number(b.dataset.decDerived)];
+      if(!alt)return;
+      var r=orchestrateApply('decision-derived-option',function(st){
+        return C.addDecisionOption(st,ctxDecisionId,alt.text,
+          {source:'derived',basis:alt.basis,
+           assumptions:alt.assumptions});},alt.text);
+      if(!r.ok)return;
+      save();toast('أضفت البديل المشتق خياراً عندك.');render();});});
+  var expBtn=root.querySelector('[data-dec-experiment]');
+  if(expBtn)expBtn.addEventListener('click',function(){
+    var r=orchestrateApply('decision-experiment',function(st){
+      return C.startDecisionExperiment(st,ctxDecisionId);});
+    if(!r.ok||!r.value){toast('تعذر بدء التجربة');return;}
+    save();toast('بدأت تجربة صغيرة، ونتائجها تُتابع في تجاربك.');
+    render();});
   var saveBtn=$('#ctx-save-decision');
   if(saveBtn)saveBtn.addEventListener('click',function(){
     var pr=orchestrate('decision.added',
