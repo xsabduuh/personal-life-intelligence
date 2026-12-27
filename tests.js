@@ -1723,6 +1723,732 @@ ok(cssSrc24.includes('prefers-reduced-motion')
   &&cssSrc24.includes('#dock button'),
   'UI25 css: 44px targets, safe areas, dvh, reduced motion');
 
+
+// v26 import reconciliation: near-duplicates wait for his word,
+// never added/merged/deleted silently (Mem0/Graphiti ideas, his call)
+const recS=C.normalizeState(C.emptyState());
+const recD1={title:'نومك يؤثر في عملك',
+  idea:'عندما تنام متأخرا يقل تركيزك في العمل صباحا وتزيد أخطاؤك',evidenceIds:[]};
+const recD2={title:'النوم المتأخر يضعف تركيزك',
+  idea:'النوم متأخرا يقلل تركيزك في العمل صباحا ويزيد الأخطاء',evidenceIds:[]};
+ok(C.applyImport(recS,{discoveries:[recD1]}).discoveries===1
+  &&recS.reconcileQueue.length===0,'REC1 first discovery added, queue empty');
+const recNear=C.applyImport(recS,{discoveries:[recD2]});
+ok(recNear.discoveries===0&&recNear.reconcile===1
+  &&recS.imported.length===1&&C.pendingReconcile(recS).length===1
+  &&recS.reconcileQueue[0].kind==='discovery'
+  &&recS.reconcileQueue[0].existingId===recS.imported[0].id
+  &&recS.reconcileQueue[0].sharedWords.length>=2
+  &&recS.reconcileQueue[0].status==='pending',
+  'REC2 near-duplicate queued, not added, shared words recorded');
+const recExact=C.applyImport(recS,{discoveries:[recD1]});
+ok(recExact.duplicates===1&&recExact.reconcile===0
+  &&recS.reconcileQueue.length===1,
+  'REC3 exact duplicate ignored, not queued');
+const recTwin=C.applyImport(recS,{discoveries:[recD2]});
+ok(recTwin.duplicates===1&&recS.reconcileQueue.length===1,
+  'REC4 same pending incoming never queued twice');
+const recNew=C.applyImport(recS,{discoveries:[{title:'الطبخ يوم الأحد',
+  idea:'طبخ الطواجن مع العائلة يوم الأحد يقربكم من بعضكم',evidenceIds:[]}]});
+ok(recNew.discoveries===1&&recNew.reconcile===0&&recS.imported.length===2,
+  'REC5 clearly new discovery added, not queued');
+// resolve 'same': incoming discarded, old untouched, choice recorded
+const recSameS=C.normalizeState(C.emptyState());
+C.applyImport(recSameS,{hypotheses:[{text:'أتعب بسرعة عندما أعمل في الليل وأنام قليلا'}]});
+const recHypNear=C.applyImport(recSameS,
+  {hypotheses:[{text:'التعب يزيد عندما تعمل ليلا وتنام قليلا'}]});
+ok(recHypNear.reconcile===1&&Object.keys(recSameS.hypotheses).length===1,
+  'REC6 near-duplicate hypothesis queued, not added');
+const recSameItem=C.resolveReconcile(recSameS,
+  recSameS.reconcileQueue[0].id,'same','2026-12-25T22:00:00.000Z');
+ok(recSameItem.status==='resolved'&&recSameItem.choice==='same'
+  &&recSameItem.resolvedAt==='2026-12-25T22:00:00.000Z'
+  &&Object.keys(recSameS.hypotheses).length===1
+  &&C.pendingReconcile(recSameS).length===0,
+  'REC7 resolve same discards incoming, records choice+date');
+ok(C.applyImport(recSameS,
+    {hypotheses:[{text:'التعب يزيد عندما تعمل ليلا وتنام قليلا'}]}).duplicates===1
+  &&recSameS.reconcileQueue.length===1,
+  'REC8 re-import after his same-word does not nag again');
+// resolve 'adds': both live side by side
+const recAddS=C.normalizeState(C.emptyState());
+C.applyImport(recAddS,{questions:[{text:'هل تنام جيدا في الليل قبل العمل؟'}]});
+ok(C.applyImport(recAddS,
+    {questions:[{text:'هل نومك جيد في الليل قبل يوم العمل؟'}]}).reconcile===1
+  &&C.pendingImportedQuestions(recAddS).length===1,
+  'REC9 near-duplicate question queued, not added');
+C.resolveReconcile(recAddS,recAddS.reconcileQueue[0].id,'adds');
+ok(C.pendingImportedQuestions(recAddS).length===2
+  &&recAddS.reconcileQueue[0].choice==='adds'
+  &&!!recAddS.reconcileQueue[0].addedId,
+  'REC10 resolve adds keeps old and adds new');
+// resolve 'replaces': new added, old superseded but never deleted
+const recOldId=recS.imported[0].id;
+const recRepItem=C.resolveReconcile(recS,recS.reconcileQueue[0].id,'replaces');
+const recOld=recS.imported.filter(d=>d.id===recOldId)[0];
+ok(recRepItem.choice==='replaces'&&recS.imported.length===3
+  &&recOld.supersededBy===recRepItem.addedId
+  &&recOld.history.some(h=>h.kind==='superseded')
+  &&recS.imported.some(d=>d.id===recRepItem.addedId&&!d.supersededBy),
+  'REC11 resolve replaces adds new, old kept superseded in history');
+// decision kind: near title queues; replaces supersedes the open one
+const recDecS=C.normalizeState(C.emptyState());
+C.applyImport(recDecS,{decisions:[{title:'أغيّر عملي الآن أم أبقى في المقهى؟',
+  options:['أغيّر','أبقى']}]});
+ok(C.applyImport(recDecS,{decisions:[{title:'أغيّر عملي الآن أم أبقى في عملي الحالي؟',
+    options:['أغيّر','أبقى']}]}).reconcile===1
+  &&recDecS.decisions.length===1,
+  'REC12 near-duplicate open decision queued, not added');
+C.resolveReconcile(recDecS,recDecS.reconcileQueue[0].id,'replaces');
+ok(recDecS.decisions.length===2
+  &&recDecS.decisions[0].status==='superseded'
+  &&recDecS.decisions[1].status==='open'
+  &&C.DECISION_STATUS_AR.superseded.includes('محفوظ'),
+  'REC13 replaced decision superseded (kept), new one open');
+// invalid resolves change nothing
+ok(C.resolveReconcile(recS,'rec-missing','adds')===null
+  &&C.resolveReconcile(recS,recS.reconcileQueue[0].id,'adds')===null
+  &&C.resolveReconcile(recDecS,recDecS.reconcileQueue[0].id,'delete')===null,
+  'REC14 unknown/already-resolved/bad choice resolve nothing');
+// old v25 state without the field loads with zero loss; queue round-trips
+const recV25=JSON.parse(JSON.stringify(recAddS));delete recV25.reconcileQueue;
+const recRestored=C.normalizeState(Object.assign(C.emptyState(),recV25));
+ok(Array.isArray(recRestored.reconcileQueue)
+  &&recRestored.evidence.length===recAddS.evidence.length,
+  'REC15 v25 state without queue loads without loss');
+const recRound=C.normalizeState(JSON.parse(JSON.stringify(recS)));
+ok(recRound.reconcileQueue.length===1
+  &&recRound.reconcileQueue[0].choice==='replaces'
+  &&recRound.imported.filter(d=>d.supersededBy).length===1,
+  'REC16 queue and superseded flag survive save/load shape');
+// export carries the summary so Muse sees his decisions
+const recPkg=C.exportPackage(recS,QUESTIONS);
+ok(recPkg.reconcile&&recPkg.reconcile.pending===0
+  &&recPkg.reconcile.resolved.length===1
+  &&recPkg.reconcile.resolved[0].choice==='replaces'
+  &&recPkg.reconcile.resolved[0].kind==='discovery',
+  'REC17 export carries reconcile summary with his choices');
+// thresholds are declared, similarity is lexical and explainable
+ok(C.RECONCILE_JACCARD_MIN>0&&C.RECONCILE_MIN_SHARED>=2
+  &&C.textSimilarity('نومك يؤثر في عملك وتركيزك صباحا',
+      'النوم يؤثر في العمل والتركيز صباحا').near
+  &&!C.textSimilarity('هدفي تعلم الإنجليزية للسفر',
+      'أحب طبخ الطواجن يوم الأحد').near,
+  'REC18 declared thresholds; similar near, unrelated not');
+// UI: easy Arabic cards in أدواتي, one line in يومي, import message
+const appSrcRec=require('fs').readFileSync(__dirname+'/app.js','utf8');
+ok(appSrcRec.includes('أشياء تحتاج كلمتك')
+  &&appSrcRec.includes('عندك من قبل:')
+  &&appSrcRec.includes('جاء جديد من Muse:')
+  &&appSrcRec.includes('يتشابهان في:')
+  &&appSrcRec.includes('نفس الشيء')
+  &&appSrcRec.includes('الجديد يكمّل القديم')
+  &&appSrcRec.includes('الجديد يغيّر القديم')
+  &&appSrcRec.includes('data-rec-choice')
+  &&appSrcRec.includes('أشياء من Muse تحتاج كلمتك')
+  &&appSrcRec.includes('تحتاج كلمتك — ')
+  &&appSrcRec.includes('C.pendingReconcile(state)')
+  &&appSrcRec.includes('C.resolveReconcile(state'),
+  'REC19 UI cards, three big choices, attention line, import message');
+ok(!/استدلال|فرضية|إشارة|سياق/.test(
+    appSrcRec.slice(appSrcRec.indexOf('أشياء تحتاج كلمتك'),
+      appSrcRec.indexOf('أدواتي: الكلام مع Muse'))),
+  'REC20 no hard words in the reconcile UI');
+
+
+// v27 silent links: «روابط قد لا تراها» — prose connections the
+// graph does not know (Obsidian unlinked mentions + RRF ideas,
+// reimplemented). Proposed with shared words, linked only by him.
+function silEv(st,body,domain,extra){
+  const e=Object.assign({id:C.uid('ev'),type:'personal',title:body,body,
+    source:'user',date:new Date().toISOString(),
+    recordedAt:new Date().toISOString(),status:'active',domain,
+    tags:['manual'],entityIds:[]},extra||{});
+  st.evidence.push(e);return e;
+}
+const silS=C.normalizeState(C.emptyState());
+const silA=silEv(silS,'أشرب القهوة في المقهى صباحا قبل الذهاب بعيدا','work');
+const silB=silEv(silS,'القهوة في الليل تفسد نومي والمقهى قريب من دارنا','health');
+const silFound=C.silentLinks(silS);
+ok(silFound.length===1&&silFound[0].sharedWords.length>=2
+  &&silFound[0].reason.includes('يتشابهان في:')
+  &&silFound[0].crossDomain
+  &&silFound[0].a.quote&&silFound[0].b.quote
+  &&!('score' in silFound[0]),
+  'SILENT1 pair found, shared rare words are the visible reason, no score');
+// already related (stored link, or cited together) is never proposed
+const silLinked=C.normalizeState(JSON.parse(JSON.stringify(silS)));
+silLinked.links.push({id:'lnk-x',from:'ev:'+silA.id,to:'ev:'+silB.id,
+  kind:'يرتبط بـ',evidenceIds:[silA.id,silB.id],status:'active'});
+const silCited=C.normalizeState(JSON.parse(JSON.stringify(silS)));
+C.createInference(silCited,{title:'x',idea:'y',
+  evidenceIds:[silA.id,silB.id]});
+ok(C.silentLinks(silLinked).length===0
+  &&C.silentLinks(silCited).length===0,
+  'SILENT2 already-linked or co-cited pair excluded');
+// rejection is remembered forever
+const silRej=C.normalizeState(JSON.parse(JSON.stringify(silS)));
+C.rejectSilentLink(silRej,silFound[0].key);
+ok(C.silentLinks(silRej).length===0
+  &&C.silentLinks(C.normalizeState(
+    JSON.parse(JSON.stringify(silRej)))).length===0,
+  'SILENT3 rejected pair never returns, even after save/load');
+// confirmation creates a real relation; twice is a no-op
+const silConf=C.normalizeState(JSON.parse(JSON.stringify(silS)));
+const silLink=C.confirmSilentLink(silConf,silFound[0].key);
+const silLink2=C.confirmSilentLink(silConf,silFound[0].key);
+const silGraph=C.buildGraph(silConf);
+ok(!!silLink&&silLink.source==='user-confirmed-silent-link'
+  &&silLink2===silLink
+  &&silConf.links.filter(l=>l.source==='user-confirmed-silent-link').length===1
+  &&C.silentLinks(silConf).length===0
+  &&silGraph.edges.some(e=>(e.from==='ev:'+silA.id&&e.to==='ev:'+silB.id)||(e.from==='ev:'+silB.id&&e.to==='ev:'+silA.id))
+  &&C.graphIntegrity(silConf,silGraph).ok,
+  'SILENT4 confirm creates graph relation, disappears, double-confirm no-op');
+// deleted / superseded / expired never proposed
+const silDead=['deleted','superseded','expired'].every(kind=>{
+  const st=C.normalizeState(C.emptyState());
+  silEv(st,'أشرب القهوة في المقهى صباحا قبل الذهاب بعيدا','work');
+  const extra=kind==='expired'
+    ?{validUntil:'2020-01-01T00:00:00.000Z'}:{status:kind};
+  silEv(st,'القهوة في الليل تفسد نومي والمقهى قريب من دارنا',
+    'health',extra);
+  return C.silentLinks(st).length===0;});
+ok(silDead,'SILENT5 deleted/superseded/expired excluded');
+// common words alone never suggest
+const silCommon=C.normalizeState(C.emptyState());
+for(let i=0;i<8;i++)
+  silEv(silCommon,'العمل اليوم متعب جدا رقم'+i+' كلمات مختلفة تماما هنا'+i,'work');
+ok(C.silentLinks(silCommon).length===0,
+  'SILENT6 common words only -> no suggestion');
+// near-duplicate is reconciliation's job, not a silent link
+const silNear=C.normalizeState(C.emptyState());
+silEv(silNear,'النوم المتأخر يضعف التركيز في العمل صباحا','health');
+silEv(silNear,'النوم متأخرا يقلل التركيز في العمل صباحا ويزيد الأخطاء','work');
+ok(C.silentLinks(silNear).length===0,
+  'SILENT7 near-duplicate skipped');
+// cap 3, cross-domain before same-domain, deterministic
+function silMany(){
+  const st=C.normalizeState(C.emptyState());
+  silEv(st,'أشرب القهوة في المقهى صباحا قبل الذهاب بعيدا','work');
+  silEv(st,'القهوة في الليل تفسد نومي والمقهى قريب من دارنا','health');
+  silEv(st,'أتعلم السباحة في البحر كل صيف مع أخي','learning');
+  silEv(st,'السباحة تقوي ظهري والبحر يريح أعصابي كثيرا','health');
+  silEv(st,'الرسم بالألوان يهدئ رأسي بعد يوم طويل','thinking');
+  silEv(st,'أريد بيع الرسم والألوان في سوق المدينة القديم','goals');
+  silEv(st,'طبخ الطواجن مع العائلة يجمعنا حول المائدة','relationships');
+  silEv(st,'مطعم صغير يبيع طبخ الطواجن للزبناء بالثمن','money');
+  silEv(st,'السفر بالقطار عبر الجبال منظر جميل هادئ','environment');
+  silEv(st,'القطار يتأخر والسفر يأكل وقتي في المحطة','time');
+  return st;
+}
+const silCap=C.silentLinks(silMany());
+ok(silCap.length===3,'SILENT8 capped at 3 ('+silCap.length+')');
+const silRank=C.normalizeState(C.emptyState());
+silEv(silRank,'أتعلم السباحة في البحر كل صيف مع أخي','health');
+silEv(silRank,'السباحة تقوي ظهري والبحر يريح أعصابي كثيرا','health');
+silEv(silRank,'أشرب القهوة في المقهى صباحا قبل الذهاب بعيدا','work');
+silEv(silRank,'القهوة في الليل تفسد نومي والمقهى قريب من دارنا','money');
+const silRanked=C.silentLinks(silRank);
+ok(silRanked.length===2&&silRanked[0].crossDomain
+  &&!silRanked[1].crossDomain,
+  'SILENT9 cross-domain ranked before same-domain');
+const silDetState=silMany();
+const silDet1=C.silentLinks(silDetState).map(x=>x.key).join(',');
+const silDet2=C.silentLinks(silDetState).map(x=>x.key).join(',');
+ok(silDet1===silDet2&&silDet1.length>0,'SILENT10 deterministic order');
+// v26 state (no silentLinkStates) with 60 answers loads losslessly
+const silV26=C.normalizeState(C.emptyState());
+QUESTIONS.slice(0,60).forEach(q=>C.applyAnswer(silV26,q,q.options[0],null));
+const silV26raw=JSON.parse(JSON.stringify(silV26));
+delete silV26raw.silentLinkStates;
+const silV26back=C.normalizeState(silV26raw);
+ok(Object.keys(silV26back.answers).length===60
+  &&silV26back.evidence.length===silV26.evidence.length
+  &&JSON.stringify(silV26back.silentLinkStates)==='{}'
+  &&Array.isArray(C.silentLinks(silV26back)),
+  'SILENT11 v26 state without new field loads with zero loss');
+// empty / thin data invents nothing
+ok(C.silentLinks(C.normalizeState(C.emptyState())).length===0
+  &&C.confirmSilentLink(silS,'ev-missing|ev-nope')===null
+  &&C.rejectSilentLink(silS,'bogus')===null,
+  'SILENT12 empty state -> [], bad keys change nothing');
+// confirmed link travels in the export (links + summary)
+const silPkg=C.exportPackage(silConf,QUESTIONS);
+ok(silPkg.links.some(l=>l.source==='user-confirmed-silent-link')
+  &&silPkg.silentLinks.confirmed.length===1
+  &&silPkg.silentLinks.confirmed[0].sharedWords.length>=2,
+  'SILENT13 export carries confirmed silent link for Muse');
+// UI: easy Arabic block in نظرة أعمق + one line in يومي
+const appSrcSil=require('fs').readFileSync(__dirname+'/app.js','utf8');
+ok(appSrcSil.includes('روابط قد لا تراها')
+  &&appSrcSil.includes('نعم، اربطهما')
+  &&appSrcSil.includes('لا علاقة بينهما')
+  &&appSrcSil.includes('يتشابهان في:')
+  &&appSrcSil.includes('C.silentLinks(state)')
+  &&appSrcSil.includes('C.confirmSilentLink(state')
+  &&appSrcSil.includes('C.rejectSilentLink(state')
+  &&appSrcSil.includes("act:'silent'")
+  &&appSrcSil.includes('h+=silentLinksHTML();'),
+  'SILENT14 UI block, two big buttons, attention line');
+ok(!/استدلال|فرضية|إشارة|سياق|درجة|نسبة/.test(
+    appSrcSil.slice(appSrcSil.indexOf('v27 روابط قد لا تراها'),
+      appSrcSil.indexOf('function analysisHTML'))),
+  'SILENT15 no hard words or scores in the silent-link UI');
+
+
+// v28 burden budget: EMA lesson — fixed cap ignores how questions
+// land; repeated «ليس الآن» makes the app itself go quieter.
+const burS=C.normalizeState(C.emptyState());
+ok(C.burdenBudget(burS).quiet===false&&C.burdenBudget(burS).cap===3
+  &&C.questionSession(burS).cap===3,'BURDEN1 fresh state: normal pace, cap 3');
+['q1','q2','q3'].forEach(id=>C.skipAdaptiveQuestion(burS,id));
+ok(C.burdenBudget(burS).quiet===true&&C.burdenBudget(burS).cap===1
+  &&C.questionSession(burS).cap===1
+  &&C.burdenBudget(burS).note.includes('خففتها'),
+  'BURDEN2 three skips in a week: quiet pace, cap 1, says so plainly');
+// answers raise the pace back
+const burA=C.normalizeState(JSON.parse(JSON.stringify(burS)));
+burA.questionPace.push({at:new Date().toISOString(),kind:'answered'},
+  {at:new Date().toISOString(),kind:'answered'},
+  {at:new Date().toISOString(),kind:'answered'});
+ok(C.burdenBudget(burA).quiet===false&&C.burdenBudget(burA).cap===3,
+  'BURDEN3 answering again restores normal pace');
+// old skips (>7 days) do not quiet him forever
+const burOld=C.normalizeState(C.emptyState());
+const oldIso=new Date(Date.now()-10*86400000).toISOString();
+burOld.questionPace=[{at:oldIso,kind:'skipped'},{at:oldIso,kind:'skipped'},
+  {at:oldIso,kind:'silenced'}];
+ok(C.burdenBudget(burOld).quiet===false,'BURDEN4 skips older than a week expire');
+// quiet pace: only a truly important question interrupts
+const burQ=C.normalizeState(C.emptyState());
+for(let i=0;i<10;i++)burQ.answers['x'+i]={optionId:'a',at:oldIso};
+['a','b','c','d'].forEach(id=>C.skipAdaptiveQuestion(burQ,id));
+const burAq=C.adaptiveQuestions(burQ,QUESTIONS);
+ok(burAq.pace.quiet===true
+  &&(!burAq.top||burAq.top.impact>=0.9)
+  &&burAq.note.includes('خففت'),
+  'BURDEN5 quiet pace holds back ordinary questions, note explains');
+// v27 state without questionPace loads with zero loss
+const burLegacy=C.normalizeState(JSON.parse(JSON.stringify(
+  Object.assign(C.emptyState(),{questionPace:undefined}))));
+ok(Array.isArray(burLegacy.questionPace)
+  &&C.burdenBudget(burLegacy).cap===3,
+  'BURDEN6 legacy state without questionPace loads fine');
+// UI line exists, easy Arabic, no scores
+const appSrcBur=require('fs').readFileSync(__dirname+'/app.js','utf8');
+ok(appSrcBur.includes('لاحظت أن الأسئلة كثرت عليك')
+  &&appSrcBur.includes('aq.pace&&aq.pace.quiet'),
+  'BURDEN7 UI explains the quieter pace in easy Arabic');
+
+
+// v29 session layers: Letta/MemGPT three-layer reading order for
+// the deep-session package — core first, recent, then archive.
+// Reading order only: nothing removed, no new state field.
+const layNow=new Date('2026-12-26T12:00:00.000Z');
+const layDay=86400000;
+function layEv(state,daysAgo,domain,extra){
+  const e=Object.assign({id:C.uid('ev'),type:'personal',
+    title:'معلومة',body:'معلومة مسجلة '+Math.random(),
+    source:'user',status:'active',domain:domain||'work',
+    tags:['manual'],
+    recordedAt:new Date(layNow.getTime()-daysAgo*layDay).toISOString(),
+    date:new Date(layNow.getTime()-daysAgo*layDay).toISOString()},
+    extra||{});
+  state.evidence.push(e);return e;}
+// LAYER1: empty state is honest zeros, all domains still weak
+const layEmpty=C.sessionLayers(C.normalizeState(C.emptyState()),layNow);
+ok(layEmpty.core.values.count===0
+  &&layEmpty.core.openDecisions.count===0
+  &&layEmpty.core.runningExperiments.count===0
+  &&layEmpty.core.activeHypotheses.count===0
+  &&layEmpty.core.lessons.count===0
+  &&layEmpty.recent.evidenceCount===0
+  &&layEmpty.archive.evidenceCount===0
+  &&layEmpty.archive.totalEvidence===0
+  &&layEmpty.core.weakDomains.length===10,
+  'LAYER1 empty state: honest zeros in all three layers');
+// LAYER2: core counts only what is open/running/active
+const layS=C.normalizeState(C.emptyState());
+layS.values={'value:freedom':3,'value:family':2,work:5};
+layS.decisions=[{id:'d1',title:'قرار مفتوح',status:'open'},
+  {id:'d2',title:'قرار محسوم',status:'decided'},
+  {id:'d3',title:'قرار مستبدل',status:'superseded'}];
+layS.experiments=[{id:'x1',title:'تجربة جارية',status:'running'},
+  {id:'x2',title:'تجربة منتهية',status:'done'}];
+layS.hypotheses={h1:{id:'h1',text:'فكرة حية',inferenceStatus:'NEEDS_REVIEW'},
+  h2:{id:'h2',text:'فكرة مستبدلة',supersededBy:'h9'},
+  h3:{id:'h3',text:'فكرة ساقطة',inferenceStatus:'INVALIDATED'}};
+layS.outcomes=[
+  {id:'o1',title:'نتيجة بدرس',status:'completed',
+   actual:'حدث كذا',lesson:'البدء الصغير ينجح',
+   completedAt:'2026-12-20T00:00:00.000Z'},
+  {id:'o2',title:'نتيجة مكررة حرفياً',status:'completed',
+   actual:'حدث كذا',lesson:'البدء الصغير ينجح',
+   completedAt:'2026-12-21T00:00:00.000Z'},
+  {id:'o3',title:'نتيجة بلا درس',status:'completed',actual:'حدث آخر',
+   lesson:'',completedAt:'2026-12-22T00:00:00.000Z'},
+  {id:'o4',title:'تنتظر',status:'awaiting',lesson:'لا تحسب'}];
+const layCore=C.sessionLayers(layS,layNow).core;
+ok(layCore.values.count===2&&layCore.values.list[0].label==='الحرية'
+  &&layCore.openDecisions.count===1
+  &&layCore.openDecisions.titles[0]==='قرار مفتوح'
+  &&layCore.runningExperiments.count===1
+  &&layCore.runningExperiments.titles[0]==='تجربة جارية'
+  &&layCore.activeHypotheses.count===1
+  &&layCore.lessons.count===1,
+  'LAYER2 core: open/running/active only, decided/finished/repeat excluded');
+// LAYER3: recent window is exactly the last 14 days
+const layW=C.normalizeState(C.emptyState());
+const layToday=layEv(layW,0,'work');
+const layEdge=layEv(layW,14,'work');
+const layOld=layEv(layW,14.001,'work');
+const layWk=C.sessionLayers(layW,layNow);
+ok(layWk.recent.evidenceCount===2
+  &&layWk.recent.evidenceIds.includes(layToday.id)
+  &&layWk.recent.evidenceIds.includes(layEdge.id)
+  &&!layWk.recent.evidenceIds.includes(layOld.id)
+  &&layWk.archive.evidenceCount===1
+  &&Array.isArray(layWk.recent.weeklyLines)
+  &&layWk.recent.weeklyLines.length>=1,
+  'LAYER3 recent: 14-day boundary inclusive, older falls to archive');
+// LAYER4: archive grouped by domain, deleted/superseded excluded
+const layA=C.normalizeState(C.emptyState());
+layEv(layA,30,'money');layEv(layA,40,'money');layEv(layA,50,'health');
+layEv(layA,60,'money',{status:'deleted'});
+layEv(layA,60,'health',{status:'superseded',supersededBy:'ev-new'});
+layEv(layA,1,'goals');
+const layArch=C.sessionLayers(layA,layNow);
+ok(layArch.archive.evidenceCount===3
+  &&layArch.archive.totalEvidence===4
+  &&layArch.archive.byDomain.length===2
+  &&layArch.archive.byDomain[0].label===C.DOMAIN_AR.money
+  &&layArch.archive.byDomain[0].count===2
+  &&layArch.archive.byDomain[1].label===C.DOMAIN_AR.health
+  &&layArch.archive.byDomain[1].count===1,
+  'LAYER4 archive: grouped by domain, deleted/superseded never counted');
+// LAYER5: export carries layers, full evidence and old fields intact
+const layPkg=C.exportPackage(layA,QUESTIONS);
+ok(!!layPkg.layers&&layPkg.layers.core&&layPkg.layers.recent
+  &&layPkg.layers.archive
+  &&layPkg.evidence.length
+    ===layA.evidence.filter(e=>e.status!=='deleted').length
+  &&layPkg.instructions.includes('بثلاث طبقات')
+  &&layPkg.instructions.includes('الأساس أولاً')
+  &&layPkg.instructions.includes('ترتيب قراءة لا حذف')
+  &&'coverage' in layPkg&&'weekly' in layPkg&&'decisions' in layPkg
+  &&'outcomes' in layPkg&&'nextQuestions' in layPkg,
+  'LAYER5 export: layers added, full evidence and old fields unchanged');
+// LAYER6: three easy lines, counts only, never percentages
+const layLines=C.sessionLayers(layS,layNow).lines;
+ok(layLines.length===3
+  &&layLines.every(l=>typeof l==='string'&&l.length>5
+    &&!l.includes('%')&&!l.includes('٪'))
+  &&layLines[0].startsWith('الأساس:')
+  &&layLines[1].startsWith('آخر أسبوعين:')
+  &&layLines[2].startsWith('الأرشيف:'),
+  'LAYER6 lines: three easy-Arabic lines, no percentages');
+// LAYER7: a v28-shaped state (and even a bare one) works as-is
+const layV28=C.normalizeState(JSON.parse(JSON.stringify(layS)));
+const layBare=C.sessionLayers({evidence:[],values:{},hypotheses:{}},layNow);
+ok(C.sessionLayers(layV28,layNow).core.openDecisions.count===1
+  &&layBare.archive.totalEvidence===0
+  &&layBare.lines.length===3,
+  'LAYER7 old v28-shaped state works, no new field needed');
+// LAYER8: pure — state is byte-identical after the call
+const layBefore=JSON.stringify(layA);
+C.sessionLayers(layA,layNow);
+ok(JSON.stringify(layA)===layBefore,
+  'LAYER8 sessionLayers does not mutate state');
+// LAYER9: stale facts counted in archive; weak domains shrink as
+// evidence grows (2+ in a domain leaves the weak list)
+const laySt=C.normalizeState(C.emptyState());
+layEv(laySt,90,'money',{type:'personal',epistemic:'FACT'});
+layEv(laySt,90,'money',{type:'personal',epistemic:'FACT'});
+const layStL=C.sessionLayers(laySt,layNow);
+ok(layStL.archive.staleFactsCount===2
+  &&!layStL.core.weakDomains.some(d=>d.domain==='money')
+  &&layStL.core.weakDomains.length===9,
+  'LAYER9 archive counts stale facts; covered domain leaves weak list');
+// LAYER10: UI shows what he will send, in easy Arabic, no new section
+const appSrcLay=require('fs').readFileSync(__dirname+'/app.js','utf8');
+ok(appSrcLay.includes('ما سترسله:')
+  &&appSrcLay.includes('C.sessionLayers(state).lines'),
+  'LAYER10 UI: «ما سترسله» three lines under the deep-session status');
+
+// v30 template fields: a written thing with a known type, an
+// empty field becomes one simple question (Tana supertags idea)
+function tplState(){return C.normalizeState(C.emptyState());}
+function tplCands(st){return C.adaptiveQuestions(st,QUESTIONS)
+  .candidates.filter(c=>c.source==='template');}
+// TPL1: a goal generates its first empty field, with his words quoted
+const tplS=tplState();
+const tplGoal=C.addEvidence(tplS,{type:'goal',domain:'goals',
+  body:'أريد تعلم الإنجليزية',tags:['goal']});
+const tplQ1=tplCands(tplS);
+ok(tplQ1.length===1&&tplQ1[0].id==='aq-template-'+tplGoal.id+'-why'
+  &&tplQ1[0].text.includes('أريد تعلم الإنجليزية')
+  &&tplQ1[0].text.includes('لماذا يهمك')
+  &&tplQ1[0].sourceLabel==='شيء ناقص في ما كتبته',
+  'TPL1 goal template asks first empty field, quoting his words');
+// TPL2: answering fills it, never re-asks it, next field appears
+const tplAns=C.answerAdaptiveQuestion(tplS,tplQ1[0].id,
+  {freeText:'لأعمل في مكان أفضل'},QUESTIONS);
+ok(!!tplAns&&tplAns.closed==='template-filled'
+  &&tplAns.evidence.epistemic==='FACT'
+  &&tplAns.evidence.tags.includes('adaptive-answer')
+  &&tplAns.evidence.tags.includes('template')
+  &&tplAns.evidence.tags.includes('template:'+tplGoal.id+':why'),
+  'TPL2 answer saved as FACT with template tags, closed template-filled');
+const tplQ2=tplCands(tplS);
+ok(tplQ2.length===1&&tplQ2[0].id==='aq-template-'+tplGoal.id+'-when',
+  'TPL2 filled field not re-asked, next field offered');
+// TPL3: silencing never brings the same field back
+C.skipAdaptiveQuestion(tplS,tplQ2[0].id,{silence:true});
+ok(!tplCands(tplS).some(c=>c.id===tplQ2[0].id),
+  'TPL3 silenced template field never returns');
+// TPL4: deleted / superseded / expired evidence generates nothing
+const tplDel=tplState();
+const tplGone=C.addEvidence(tplDel,{type:'goal',domain:'goals',
+  body:'هدف سيحذف',tags:['goal']});
+C.deleteEvidence(tplDel,tplGone.id);
+const tplExp=C.addEvidence(tplDel,{type:'knowledge',domain:'learning',
+  body:'معرفة منتهية',tags:['knowledge'],
+  validUntil:new Date(Date.now()-86400000).toISOString()});
+const tplSup=C.addEvidence(tplDel,{type:'person',domain:'relationships',
+  body:'شخص متجاوز',tags:['person']});
+tplSup.status='superseded';tplSup.supersededBy='ev-newer';
+ok(tplCands(tplDel).length===0,
+  'TPL4 deleted, expired and superseded evidence ask nothing');
+// TPL5: at most one per evidence, at most two in total
+const tplCap=tplState();
+['هدف أول مكتوب','هدف ثان مكتوب','هدف ثالث مكتوب'].forEach(b=>
+  C.addEvidence(tplCap,{type:'goal',domain:'goals',body:b,tags:['goal']}));
+const tplCapQ=tplCands(tplCap);
+ok(tplCapQ.length===2
+  &&new Set(tplCapQ.map(c=>c.subject.id)).size===2,
+  'TPL5 template candidates capped at two, one per evidence');
+// TPL6: decision with a saved decision record is skipped; a lone
+// decision evidence asks what he is choosing between
+const tplDec=tplState();
+C.createDecision(tplDec,{title:'تغيير العمل',options:['البقاء','الرحيل']});
+C.addEvidence(tplDec,{type:'decision',domain:'work',
+  body:'قرار: تغيير العمل',tags:['decision']});
+const tplLone=C.addEvidence(tplDec,{type:'decision',domain:'money',
+  body:'أفكر في شراء دراجة',tags:['decision']});
+const tplDecQ=tplCands(tplDec);
+ok(tplDecQ.length===1&&tplDecQ[0].subject.id===tplLone.id
+  &&tplDecQ[0].text.includes('ما الذي ستختار بينه'),
+  'TPL6 saved decision skipped, lone decision asks its options');
+// TPL7: templateStatus reports filled/empty; unknown type is null
+const tplSt=C.templateStatus(tplS,tplGoal);
+ok(!!tplSt&&tplSt.noun==='هذا الهدف'&&tplSt.fields.length===3
+  &&tplSt.fields[0].filled===true&&tplSt.fields[1].filled===false
+  &&tplSt.fields[0].label==='لماذا يهمك'
+  &&C.templateStatus(tplS,{type:'personal',body:'x'})===null,
+  'TPL7 templateStatus filled/empty correct, no template = null');
+// TPL8: shared entity + declared field tag fills without asking
+const tplEnt=tplState();
+const tplPG=C.addEvidence(tplEnt,{type:'goal',domain:'goals',
+  body:'هدف مرتبط بشيء موحد',tags:['goal']});
+tplPG.entityIds=['ent-tpl-1'];
+const tplRel=C.addEvidence(tplEnt,{type:'personal',domain:'goals',
+  body:'سبب هذا الهدف واضح عندي',tags:['goal-why']});
+tplRel.entityIds=['ent-tpl-1'];
+ok(C.templateStatus(tplEnt,tplPG).fields[0].filled===true
+  &&tplCands(tplEnt)[0].id==='aq-template-'+tplPG.id+'-when',
+  'TPL8 related evidence with field tag fills the field');
+// TPL9: a v29-shaped state (no new field at all) reads losslessly
+const tplOld=JSON.parse(JSON.stringify(tplS));
+const tplRestored=C.normalizeState(tplOld);
+ok(tplRestored.evidence.length===tplS.evidence.length
+  &&C.templateStatus(tplRestored,
+    tplRestored.evidence.find(e=>e.id===tplGoal.id)).fields[0].filled
+  &&!('templateFields' in tplRestored),
+  'TPL9 old state read without loss, no new state field');
+// TPL10: UI line in memory detail, easy Arabic, no new section
+const appSrcTpl=require('fs').readFileSync(__dirname+'/app.js','utf8');
+ok(appSrcTpl.includes('ما أعرفه عن ')
+  &&appSrcTpl.includes('C.templateStatus(state,e)')
+  &&appSrcTpl.includes('لم تخبرني بعد'),
+  'TPL10 UI: one «ما أعرفه عن» line in the evidence detail');
+
+
+// ---- PAT32: بوابة صدق الأنماط (pattern honesty gate) ----
+{
+  const D=n=>new Date(Date.now()-n*86400000).toISOString();
+  // below gate: many items, short span -> collecting, no claim
+  const g1=C.patternGate([D(10),D(8),D(6),D(4),D(2),D(0)]);
+  ok(g1.status==='collecting'&&g1.label==='بيانات تجمع بعد'
+    &&g1.note.includes('ما زلت أجمع أياماً كافية قبل أن أسمي هذا نمطاً')
+    &&g1.distinctDays===6&&g1.spanDays===10,
+    'PAT32-1 short span stays collecting however many items');
+  // at gate: 21 days span, 5 distinct days -> early signal
+  const g2=C.patternGate([D(21),D(16),D(11),D(5),D(0)]);
+  ok(g2.status==='early'&&g2.label==='إشارة أولى'
+    &&g2.note.includes('لا قاعدة ولا سبب مؤكد'),
+    'PAT32-2 21-day span with 5 distinct days is an early signal');
+  // established: 28+ span, evidence in both halves
+  const g3=C.patternGate([D(35),D(30),D(24),D(12),D(6),D(0)]);
+  ok(g3.status==='established'&&g3.bothHalves
+    &&g3.label==='نمط ظهر في أول المدة وآخرها',
+    'PAT32-3 both halves over 28+ days is established wording');
+  // one lone late day cannot carry a pattern: stays early
+  const g4=C.patternGate([D(35),D(34),D(33),D(32),D(0)]);
+  ok(g4.status==='early'&&!g4.bothHalves,
+    'PAT32-4 lone late day fails the split-half test');
+  // same-day repetition never counts as distinct days
+  const g5=C.patternGate(Array.from({length:20},()=>D(0)));
+  ok(g5.distinctDays===1&&g5.spanDays===0
+    &&g5.status==='collecting',
+    'PAT32-5 same-day repetition is one day, never a pattern');
+  // recurring problem below gate: factual, no recurrence claim
+  const rpS=C.normalizeState(C.emptyState());
+  [4,3,1,0].forEach((n,i)=>setDate(C.addEvidence(rpS,
+    {type:'personal',body:'مشكلة مال مختلفة رقم '+i,
+     domain:'money',tags:['problem']}),D(n)));
+  const rpSig=C.detectSignals(rpS).signals
+    .find(x=>x.type==='repeated-problem');
+  ok(!!rpSig&&rpSig.title.includes('ظهرت أكثر من مرة')
+    &&!rpSig.title.includes('تتكرر')
+    &&rpSig.reason.includes('ما زلت أجمع أياماً كافية')
+    &&rpSig.patternGate&&rpSig.patternGate.status==='collecting',
+    'PAT32-6 recurring problem below gate claims no pattern');
+  // lesson patterns: close together downgrade, lessons still shown
+  function patFail(st,title,actual,lesson){
+    const x=C.createExperiment(st,{title:title,
+      expected:'سأنجح',metric:'الالتزام'});
+    const entry=C.outcomeEntry(st,'experiment',x.id);
+    entry.domains=['learning'];
+    return C.recordOutcome(st,{kind:'experiment',sourceId:x.id,
+      verdict:'failure',actual:actual,lesson:lesson});}
+  const lpS=C.normalizeState(C.emptyState());
+  patFail(lpS,'دراسة مساءً','نمت قبل الدراسة','المساء لا يناسبني');
+  patFail(lpS,'لغة ليلاً','توقفت بعد يومين','الليل يقتل الاستمرار');
+  const lpPat=C.outcomePatterns(lpS)[0];
+  const lpSig=C.detectSignals(lpS).signals
+    .find(x=>x.type==='lesson-pattern');
+  const lpAq=C.adaptiveQuestions(lpS,QUESTIONS).candidates
+    .find(c=>c.source==='lesson');
+  ok(lpPat&&lpPat.gateStatus==='collecting'
+    &&lpPat.note.includes('درسان قريبان، أنتظر أياماً أكثر قبل تسميته نمطاً')
+    &&lpPat.lessons.length===2
+    &&lpSig&&lpSig.title.includes('درسان قريبان')
+    &&lpAq&&lpAq.text.includes('درسان قريبان')
+    &&!lpAq.text.includes('تكرر درس'),
+    'PAT32-7 two close lessons downgrade, lessons still shown');
+  // same lessons 22 days apart -> early; 30 days -> established
+  lpS.outcomes[0].completedAt=D(22);
+  const lpEarly=C.outcomePatterns(lpS)[0];
+  ok(lpEarly.gateStatus==='early'
+    &&lpEarly.note.includes('إشارة أولى')
+    &&C.detectSignals(lpS).signals
+      .some(x=>x.type==='lesson-pattern'
+        &&x.title.includes('درس يتكرر')),
+    'PAT32-8 lessons 22 days apart earn early wording');
+  lpS.outcomes[0].completedAt=D(30);
+  const lpEst=C.outcomePatterns(lpS)[0];
+  ok(lpEst.gateStatus==='established'
+    &&lpEst.note.includes('أول المدة وآخرها')
+    &&lpEst.note.includes('لا قاعدة عامة'),
+    'PAT32-9 lessons in both halves over 28+ days, still no rule');
+  // pattern-change below gate: 12 items in 10 days claims nothing
+  const pcS=C.normalizeState(C.emptyState());
+  for(let i=0;i<12;i++)
+    setDate(C.addEvidence(pcS,{type:'personal',
+      body:'ملاحظة قصيرة المدى '+i,
+      domain:i%2?'money':'health'}),D(i%10));
+  const pcRes=C.detectSignals(pcS);
+  ok(!pcRes.enoughForPattern
+    &&!pcRes.signals.some(x=>x.type==='pattern-change')
+    &&pcRes.patternGate.status==='collecting',
+    'PAT32-10 pattern-change below gate is never claimed');
+  // reasoning alternative below/above gate
+  const ref=(id,n,body)=>({evidenceId:id,relation:'supports',
+    body:body,tags:[],type:'personal',recordedAt:D(n)});
+  const altLow=C.alternativeExplanations(
+    [ref('a1',1,'أول كلام'),ref('a2',0,'ثاني كلام')],[]);
+  const altEarly=C.alternativeExplanations(
+    [ref('b1',22,'كلام واحد'),ref('b2',17,'كلام اثنان'),
+     ref('b3',12,'كلام ثلاثة'),ref('b4',6,'كلام أربعة'),
+     ref('b5',0,'كلام خمسة')],[]);
+  ok(altLow.length===1
+    &&altLow[0].title.includes('ما زلت أجمع أياماً كافية قبل أن أسميه نمطاً')
+    &&!altLow[0].title.startsWith('نمط')
+    &&altEarly.length===1
+    &&altEarly[0].title.includes('إشارة أولى'),
+    'PAT32-11 reasoning pattern alternative respects the gate');
+  // summary + export carry the same honesty state
+  const sum=C.patternGateSummary(rpS);
+  const pkg32=C.exportPackage(rpS,QUESTIONS);
+  ok(sum.status==='collecting'
+    &&sum.line.includes('لا نمط مدّعى بعد')
+    &&sum.line.includes('من 21 يوماً على الأقل')
+    &&sum.associationNote
+      ==='النمط يعني أنهما يحدثان معاً، لا أن أحدهما يسبب الآخر.'
+    &&pkg32.patternGate&&pkg32.patternGate.status==='collecting'
+    &&pkg32.instructions.includes('patternGate')
+    &&pkg32.instructions.includes('collecting'),
+    'PAT32-12 summary and export carry the gate honestly');
+  // weekly most-touched stays a factual count, never a pattern
+  const wkS=C.normalizeState(C.emptyState());
+  [2,1,0].forEach((n,i)=>setDate(C.addEvidence(wkS,
+    {type:'personal',body:'مصروف أسبوعي '+i,domain:'money'}),D(n)));
+  const wk=C.weeklySummary(wkS);
+  ok(wk.lines.some(l=>l.includes('أكثر ما لمسته هذا الأسبوع'))
+    &&!wk.lines.join(' ').includes('نمط'),
+    'PAT32-13 weekly most-touched is a count, not a pattern claim');
+  // old state loads with zero loss, gate works on it
+  const old32=JSON.parse(JSON.stringify(lpS));
+  delete old32.signalStates;delete old32.silentLinkStates;
+  const restored32=C.normalizeState(
+    Object.assign(C.emptyState(),old32));
+  ok(restored32.evidence.length===lpS.evidence.length
+    &&restored32.outcomes.length===lpS.outcomes.length
+    &&C.patternGateSummary(restored32).distinctDays>=1
+    &&C.outcomePatterns(restored32).length>=1,
+    'PAT32-14 old state loads losslessly, gate reads it');
+  // UI: one honest card inside نظرة أعمق, no new section
+  const appSrc32=require('fs').readFileSync(__dirname+'/app.js','utf8');
+  ok(appSrc32.includes('أنماطك')
+    &&appSrc32.includes('patternGateHTML')
+    &&appSrc32.includes('C.patternGateSummary(state)')
+    &&appSrc32.includes('درسان قريبان — لم يصيرا نمطاً بعد'),
+    'PAT32-15 UI أنماطك card in deep look, gated lesson label');
+}
+
+// ARCH: readable long-life archive (v31, Long Now lesson)
+{
+  const st=C.emptyState();
+  C.addEvidence(st,{body:'أعمل باريستا في مراكش',domain:'work'});
+  C.addEvidence(st,{body:'هدفي أتعلم البرمجة',domain:'learning'});
+  const gone=C.addEvidence(st,{body:'معلومة سأحذفها',domain:'work'});
+  C.deleteEvidence(st,gone.id);
+  const dec=C.createDecision(st,{title:'أغيّر عملي؟'});
+  C.addDecisionOption(st,dec.id,'أبقى');C.addDecisionOption(st,dec.id,'أرحل');
+  const txt=C.readableArchive(st,'2026-12-27T08:00:00.000Z');
+  ok(txt.includes('نسخة مقروءة تعيش طويلاً')&&txt.includes('2026-12-27'),
+    'ARCH1 self-describing header with date');
+  ok(txt.includes('أعمل باريستا في مراكش')&&txt.includes('هدفي أتعلم البرمجة')
+    &&txt.includes('حقيقة صرّحت بها'),
+    'ARCH2 his words with kind labels');
+  ok(!txt.includes('معلومة سأحذفها')&&txt.includes('لم تدخل هنا 1'),
+    'ARCH3 deleted excluded and counted honestly');
+  ok(txt.includes('أغيّر عملي؟')&&txt.includes('ما زال مفتوحاً'),
+    'ARCH4 open decision shown as open, never decided for him');
+  ok(txt.includes('لا ترجع وحدها إلى')&&txt.includes('JSON'),
+    'ARCH5 header warns it is not a restore file');
+  const empty=C.readableArchive(C.emptyState(),'2026-12-27T08:00:00.000Z');
+  ok(empty.includes('لا معلومات بعد'),'ARCH6 empty state honest');
+  const before=JSON.stringify(st);
+  C.readableArchive(st);
+  ok(JSON.stringify(st)===before,'ARCH7 pure, no state change');
+  const appSrcArch=require('fs').readFileSync(__dirname+'/app.js','utf8');
+  ok(appSrcArch.includes('bk-readable')
+    &&appSrcArch.includes('نسخة مقروءة تعيش طويلاً'),
+    'ARCH8 UI button in tools backup card');
+}
+
 // Backup round-trip (plain JSON state)
 const restored = JSON.parse(JSON.stringify({ kind: 'plis-backup', state: s3 }));
 ok(restored.state.evidence.length === s3.evidence.length && restored.state.nodes.length === s3.nodes.length,

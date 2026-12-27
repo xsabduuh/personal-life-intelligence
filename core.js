@@ -3,11 +3,11 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v25'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v32'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null},revalidationStates:{}};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null},revalidationStates:{},reconcileQueue:[],silentLinkStates:{},questionPace:[]};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
@@ -80,7 +80,9 @@
   function allInferences(state){
     var out=(state.inferences||[]).slice();
     (state.imported||[]).forEach(function(d){
-      if(d.kind==='discovery')out.push(d);});
+      /* v26: a discovery he replaced stays in data/history only,
+         never presented as current again */
+      if(d.kind==='discovery'&&!d.supersededBy)out.push(d);});
     return out;
   }
   function reevaluateDependents(state,evidenceId,reason){
@@ -256,6 +258,7 @@
     state.dialogue=Array.isArray(state.dialogue)?state.dialogue:[];
     state.questionStates=state.questionStates||{};
     state.questionSession=state.questionSession||{};
+    state.questionPace=Array.isArray(state.questionPace)?state.questionPace:[];
     state.opportunityStates=state.opportunityStates||{};
     state.decisions=Array.isArray(state.decisions)?state.decisions:[];
     state.decisions.forEach(function(d){
@@ -279,6 +282,22 @@
     state.outcomes=Array.isArray(state.outcomes)?state.outcomes:[];
     state.backupInfo=normalizeBackupInfo(state.backupInfo);
     state.revalidationStates=state.revalidationStates||{};
+    /* v26 additive: import reconciliation queue. Old states gain
+       an empty queue; existing items keep their shape untouched. */
+    state.reconcileQueue=Array.isArray(state.reconcileQueue)
+      ?state.reconcileQueue.filter(function(r){
+        return r&&typeof r==='object'&&r.id&&r.kind;})
+      :[];
+    /* v27 additive: silent-link decisions (confirmed/rejected).
+       Old states gain an empty map; only his two words are kept. */
+    var sls=(state.silentLinkStates
+      &&typeof state.silentLinkStates==='object')
+      ?state.silentLinkStates:{};
+    state.silentLinkStates={};
+    Object.keys(sls).forEach(function(k){
+      var v=sls[k];
+      if(v&&(v.status==='confirmed'||v.status==='rejected'))
+        state.silentLinkStates[k]=v;});
     syncEntities(state);
     syncOutcomeLedger(state);
     return state;
@@ -826,17 +845,130 @@
     return out;
   }
 
+  /* ---- v29: the deep-session package in three reading layers ----
+     Research step (Letta/MemGPT three-layer memory: a small core
+     always in view, recent context next, the full archive behind
+     it — idea reimplemented, no code copied). Nothing is removed
+     from the package: layers only tell Muse (and him, in the UI)
+     what to read first, so the deep session starts from his
+     values, open decisions, running experiments and lessons
+     instead of drowning in the whole archive at once.
+     Pure and deterministic: no state mutation, no new state
+     field, deleted/superseded evidence never counted, counts and
+     easy words only — never percentages. */
+  var SESSION_RECENT_DAYS=14;
+  function sessionLayers(state,now){
+    var ref=(now instanceof Date)?now.getTime()
+      :(typeof now==='number'?now:Date.parse(now));
+    if(isNaN(ref))ref=Date.now();
+    var from=ref-SESSION_RECENT_DAYS*86400000;
+    var live=(state.evidence||[]).filter(function(e){
+      return e&&e.status!=='deleted'&&e.status!=='superseded'
+        &&!e.supersededBy;});
+    var recent=[],archive=[];
+    live.forEach(function(e){
+      var t=Date.parse(e.recordedAt||e.date||'');
+      if(!isNaN(t)&&t>=from&&t<=ref)recent.push(e);
+      else archive.push(e);});
+    var VALUE_AR={money:'المال',family:'العائلة',freedom:'الحرية',
+      health:'الصحة',learning:'التعلم'};
+    var valueList=Object.keys(state.values||{})
+      .filter(function(k){return k.indexOf('value:')===0
+        &&state.values[k]>0;})
+      .sort(function(a,b){
+        return (state.values[b]-state.values[a])
+          ||a.localeCompare(b);})
+      .map(function(k){return {key:k.slice(6),
+        label:VALUE_AR[k.slice(6)]||k.slice(6)};});
+    var openDecisions=(state.decisions||[]).filter(function(d){
+      return d&&d.status==='open';});
+    var running=(state.experiments||[]).filter(function(x){
+      return x&&x.status==='running';});
+    var activeHypotheses=Object.keys(state.hypotheses||{})
+      .map(function(id){return state.hypotheses[id];})
+      .filter(function(h){return h&&h.text&&!h.supersededBy
+        &&h.inferenceStatus!=='INVALIDATED';});
+    /* lessons counted read-only from completed outcomes with a
+       lesson (learningSummary would sync the ledger = mutation);
+       a verbatim repeat is one lesson, as in v19 */
+    var seenLesson={},lessons=[];
+    (state.outcomes||[]).filter(function(o){
+      return o&&o.status==='completed'&&o.lesson;})
+      .slice().sort(function(a,b){
+        return String(a.completedAt||'')
+          .localeCompare(String(b.completedAt||''));})
+      .forEach(function(o){
+        var key=normalizeText((o.actual||'')+' '+(o.lesson||''));
+        if(key&&seenLesson[key])return;
+        if(key)seenLesson[key]=1;
+        lessons.push(o);});
+    var byDomainCount={};
+    live.forEach(function(e){
+      if(e.domain&&DOMAIN_AR[e.domain])
+        byDomainCount[e.domain]=(byDomainCount[e.domain]||0)+1;});
+    var weakDomains=DOMAINS.filter(function(d){
+      return (byDomainCount[d]||0)<2;})
+      .map(function(d){return {domain:d,label:DOMAIN_AR[d],
+        evidence:byDomainCount[d]||0};});
+    var archiveByDomain={};
+    archive.forEach(function(e){
+      var d=(e.domain&&DOMAIN_AR[e.domain])?e.domain:'thinking';
+      archiveByDomain[d]=(archiveByDomain[d]||0)+1;});
+    var weekly=weeklySummary(state,new Date(ref));
+    var core={label:'الأساس',
+      values:{count:valueList.length,list:valueList},
+      openDecisions:{count:openDecisions.length,
+        titles:openDecisions.map(function(d){return d.title||'';})},
+      runningExperiments:{count:running.length,
+        titles:running.map(function(x){return x.title||'';})},
+      activeHypotheses:{count:activeHypotheses.length},
+      lessons:{count:lessons.length,
+        titles:lessons.map(function(o){return o.title||'';})},
+      weakDomains:weakDomains};
+    var recentLayer={label:'آخر أسبوعين',days:SESSION_RECENT_DAYS,
+      evidenceCount:recent.length,
+      evidenceIds:recent.map(function(e){return e.id;}),
+      weeklyLines:weekly.lines};
+    var archiveLayer={label:'الأرشيف',
+      evidenceCount:archive.length,
+      byDomain:DOMAINS.filter(function(d){
+          return archiveByDomain[d];})
+        .map(function(d){return {domain:d,label:DOMAIN_AR[d],
+          count:archiveByDomain[d]};})
+        .sort(function(a,b){return b.count-a.count
+          ||DOMAINS.indexOf(a.domain)-DOMAINS.indexOf(b.domain);}),
+      totalEvidence:live.length,
+      staleFactsCount:staleFacts(state,
+        new Date(ref).toISOString(),100000).length};
+    var lines=[
+      'الأساس: قيمك ('+core.values.count+') وقراراتك المفتوحة ('
+        +core.openDecisions.count+') وتجاربك الجارية ('
+        +core.runningExperiments.count+') ودروسك ('
+        +core.lessons.count+') — تُقرأ أولاً.',
+      'آخر أسبوعين: '+recentLayer.evidenceCount+' معلومة جديدة.',
+      'الأرشيف: '+archiveLayer.evidenceCount
+        +' معلومة أقدم، تُقرأ عند الحاجة للربط العميق.'];
+    return {kind:'plis-session-layers',version:1,
+      generatedAt:new Date(ref).toISOString(),
+      core:core,recent:recentLayer,archive:archiveLayer,
+      lines:lines};
+  }
+
   /* ---- Deep-session bridge ---- */
   function exportPackage(state,questions){
     var cov=coverage(state,questions);
     return {kind:'plis-deep-session',version:1,exportedAt:new Date().toISOString(),
-      instructions:'حلّل هذه الحزمة واكتشف روابط غير بديهية. أعد JSON فقط (يمكن داخل كتلة كود) بالشكل: {"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"","alternatives":[],"unknowns":[]}],"questions":[{"text":"","domain":"goals","options":["",""]}],"hypotheses":[{"text":"","confidence":0.5}],"decisions":[{"title":"","options":["",""],"criteria":[""]}]}. القرارات المستوردة تبقى مفتوحة وأنا أختار، لا تحسمها عني. سألصق ردك كما هو في التطبيق. لا تخترع حقائق عني؛ كل اكتشاف مربوط بأدلة موجودة.',
+      layers:sessionLayers(state),
+      instructions:'اقرأ الحزمة بثلاث طبقات: الأساس أولاً (قيمي وقراراتي المفتوحة وتجاربي الجارية ودروسي)، ثم آخر أسبوعين، ثم الأرشيف عند الحاجة للربط العميق. كل المعلومات موجودة كاملة كما هي، الطبقات ترتيب قراءة لا حذف. حلّل هذه الحزمة واكتشف روابط غير بديهية. أعد JSON فقط (يمكن داخل كتلة كود) بالشكل: {"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"","alternatives":[],"unknowns":[]}],"questions":[{"text":"","domain":"goals","options":["",""]}],"hypotheses":[{"text":"","confidence":0.5}],"decisions":[{"title":"","options":["",""],"criteria":[""]}]}. القرارات المستوردة تبقى مفتوحة وأنا أختار، لا تحسمها عني. سألصق ردك كما هو في التطبيق. لا تخترع حقائق عني؛ كل اكتشاف مربوط بأدلة موجودة. حقل patternGate يقول حالة صدق الأنماط من أيام تسجيلي الحقيقية: إن كانت الحالة collecting فلا تسمِّ شيئاً نمطاً، وإن كانت early فهي إشارة أولى بحذر، والنمط يعني الحدوث معاً لا أن أحدهما يسبب الآخر.',
       coverage:cov,values:state.values,
       evidence:state.evidence.filter(function(e){return e.status!=='deleted';}),
       nodes:state.nodes,links:state.links,hypotheses:state.hypotheses,
       experiments:state.experiments,decisions:state.decisions||[],
       outcomes:state.outcomes||[],learning:learningSummary(state),
       weekly:weeklySummary(state),staleFacts:staleFacts(state),
+      patternGate:patternGateSummary(state),
+      reconcile:reconcileSummary(state),
+      silentLinks:silentLinkSummary(state),
       inferences:state.inferences||[],entities:state.entities||[],
       unknowns:DOMAINS.filter(function(d){return cov[d].uncertainty>0.6;}).map(function(d){return {domain:d,uncertainty:cov[d].uncertainty};}),
       nextQuestions:rankedQuestions(state,questions,5).map(function(r){return {id:r.question.id,text:r.question.text,scoring:r.scoring};})};
@@ -853,38 +985,312 @@
     return {ok:errors.length===0,errors:errors,
       counts:{discoveries:(obj.discoveries||[]).length,questions:(obj.questions||[]).length,hypotheses:(obj.hypotheses||[]).length,decisions:(obj.decisions||[]).length}};
   }
+  /* ---- v26: import reconciliation — his word, never silent ----
+     Inspired by Mem0's write-time ADD/UPDATE/DELETE/NOOP comparison
+     and Graphiti's supersede-not-delete (ideas reimplemented, no
+     code copied), with one change that matters here: the USER
+     decides. On import, each incoming discovery / hypothesis /
+     question / open decision is compared with existing items of
+     the same kind by declared lexical similarity:
+       exact duplicate  -> ignored (NOOP, as before)
+       clearly new      -> added (ADD, as before)
+       near-duplicate   -> NOT added yet; it waits in
+                           state.reconcileQueue for his word:
+                           same thing / new completes old /
+                           new replaces old (old kept in history,
+                           never hard-deleted).
+     Similarity = Jaccard of significant words (keywordsOf) after
+     a light declared Arabic stem (clitic/verb-prefix/pronoun-
+     suffix stripping, reconcile only). Near-duplicate when
+     shared>=2 and (Jaccard>=0.34, or containment>=0.65 with
+     shared>=3 for a short incoming inside a longer existing).
+     Conservative on purpose: a miss behaves like v25 (added),
+     a false alarm costs him one tap. */
+  var RECONCILE_JACCARD_MIN=0.34;
+  var RECONCILE_CONTAINMENT_MIN=0.65;
+  var RECONCILE_MIN_SHARED=2;
+  var RECONCILE_EXTRA_STOP={};
+  'عندما حينما لان لأن لذلك هكذا ايضا أيضا'.split(' ').forEach(function(w){
+    RECONCILE_EXTRA_STOP[normalizeText(w)]=1;});
+  function reconcileStem(w){
+    w=String(w||'').replace(/[؟?،,.!؛:«»"']+$/,'');
+    if(w.length>4&&w.charAt(0)==='و')w=w.slice(1);
+    /* verb prefixes ي/ت/أ only: ن would eat نوم/ناس */
+    if(w.length>=4&&'يتا'.indexOf(w.charAt(0))>=0)w=w.slice(1);
+    var suffixes=['هما','ها','هم','هن','نا','كم','ك','ي','ا'];
+    for(var i=0;i<suffixes.length;i++){
+      var s=suffixes[i];
+      if(w.length-s.length>=3&&w.slice(-s.length)===s){
+        w=w.slice(0,-s.length);break;}
+    }
+    return w;
+  }
+  function reconcileKeywords(text){
+    var out=[],seen={};
+    keywordsOf(text).forEach(function(k){
+      if(RECONCILE_EXTRA_STOP[k])return;
+      var st=reconcileStem(k);
+      if(st.length<3||seen[st])return;
+      seen[st]=k;out.push({stem:st,display:k});});
+    return out;
+  }
+  function textSimilarity(aText,bText){
+    var a=reconcileKeywords(aText),b=reconcileKeywords(bText);
+    var bStems={};b.forEach(function(x){bStems[x.stem]=x.display;});
+    var shared=a.filter(function(x){return bStems[x.stem];});
+    var union={};
+    a.concat(b).forEach(function(x){union[x.stem]=1;});
+    var unionCount=Object.keys(union).length;
+    var jaccard=unionCount?shared.length/unionCount:0;
+    var containment=(a.length&&b.length)
+      ?shared.length/Math.min(a.length,b.length):0;
+    var near=shared.length>=RECONCILE_MIN_SHARED
+      &&(jaccard>=RECONCILE_JACCARD_MIN
+        ||(shared.length>=3&&containment>=RECONCILE_CONTAINMENT_MIN));
+    return {jaccard:round(jaccard),containment:round(containment),
+      sharedCount:shared.length,
+      sharedWords:shared.map(function(x){return x.display;}),
+      near:near};
+  }
+  function incomingTextOf(kind,inc){
+    if(kind==='discovery')return (inc.title||'')+' '+(inc.idea||'');
+    if(kind==='decision')return inc.title||'';
+    return inc.text||'';
+  }
+  function incomingDisplayOf(kind,inc){
+    if(kind==='discovery')
+      return String((inc.title||'')+' — '+(inc.idea||'')).slice(0,240);
+    return String(incomingTextOf(kind,inc)).slice(0,240);
+  }
+  /* Existing items of the same kind that are still current.
+     Replaced/invalidated/decided/answered items never trigger
+     a queue entry: he already settled those. */
+  function reconcilePool(state,kind){
+    if(kind==='discovery')
+      return (state.imported||[]).filter(function(d){
+        return d.kind==='discovery'&&!d.supersededBy
+          &&d.status!=='INVALIDATED';})
+        .map(function(d){return {id:d.id,
+          text:(d.title||'')+' '+(d.idea||''),
+          display:String((d.title||'')+' — '+(d.idea||'')).slice(0,240)};});
+    if(kind==='hypothesis')
+      return Object.keys(state.hypotheses||{})
+        .map(function(id){return state.hypotheses[id];})
+        .filter(function(h){return h.text&&!h.supersededBy;})
+        .map(function(h){return {id:h.id,text:h.text,
+          display:String(h.text).slice(0,240)};});
+    if(kind==='question')
+      return (state.evidence||[]).filter(function(e){
+        return e.tags&&e.tags.indexOf('imported-question')>=0
+          &&e.status==='unverified';})
+        .map(function(e){return {id:e.id,text:e.body||'',
+          display:String(e.body||'').slice(0,240)};});
+    if(kind==='decision')
+      return (state.decisions||[]).filter(function(d){
+        return d.status==='open';})
+        .map(function(d){return {id:d.id,text:d.title||'',
+          display:String(d.title||'').slice(0,240)};});
+    return [];
+  }
+  function pendingReconcile(state){
+    return (state.reconcileQueue||[]).filter(function(r){
+      return r.status==='pending';});
+  }
+  /* Returns the queue item when queued, else null. A pending twin
+     or one he already called "the same thing" is a duplicate,
+     never queued twice to nag him again. */
+  function queueIfNearDuplicate(state,kind,inc,now){
+    var text=incomingTextOf(kind,inc);
+    var norm=normalizeText(text);
+    var already=(state.reconcileQueue||[]).some(function(r){
+      return r.kind===kind
+        &&normalizeText(incomingTextOf(kind,r.incoming||{}))===norm
+        &&(r.status==='pending'||r.choice==='same');});
+    if(already)return 'duplicate';
+    var best=null;
+    reconcilePool(state,kind).forEach(function(ex){
+      var sim=textSimilarity(text,ex.text);
+      if(sim.near&&(!best||sim.jaccard>best.sim.jaccard))
+        best={existing:ex,sim:sim};});
+    if(!best)return null;
+    state.reconcileQueue=Array.isArray(state.reconcileQueue)
+      ?state.reconcileQueue:[];
+    var item={id:uid('rec'),kind:kind,
+      incoming:JSON.parse(JSON.stringify(inc)),
+      incomingText:incomingDisplayOf(kind,inc),
+      existingId:best.existing.id,existingText:best.existing.display,
+      sharedWords:best.sim.sharedWords,
+      createdAt:now||new Date().toISOString(),status:'pending',
+      choice:null,resolvedAt:null,addedId:null};
+    state.reconcileQueue.push(item);
+    return item;
+  }
+  /* The four adders, exactly as v25 added them. resolveReconcile
+     reuses them after his word, bypassing the queue on purpose. */
+  function addImportedDiscovery(state,d,now){
+    var dup=(state.imported||[]).filter(function(x){
+      return x.kind==='discovery'&&x.title===d.title&&x.idea===d.idea;})[0];
+    if(dup)return dup.id;
+    var imp={id:uid('imp'),kind:'discovery',epistemic:'INFERENCE',title:d.title,idea:d.idea,experiment:d.experiment||'',
+      alternatives:d.alternatives||[],unknowns:d.unknowns||[],evidenceIds:d.evidenceIds||[],
+      evidence:(d.evidenceIds||[]).map(function(eid){return {evidenceId:eid,relation:'supports'};}),
+      source:'imported',date:now,createdAt:now,status:'NEEDS_REVIEW',history:[]};
+    state.imported.push(imp);reevaluateInference(state,imp,null);
+    if(imp.status==='ACTIVE')imp.status='NEEDS_REVIEW';
+    imp.supportLabel=supportLabel(imp.supportCount,imp.opposeCount,imp.status);
+    return imp.id;
+  }
+  function addImportedQuestion(state,q,now){
+    var dup=(state.evidence||[]).filter(function(e){
+      return e.tags&&e.tags.indexOf('imported-question')>=0
+        &&e.body===q.text;})[0];
+    if(dup)return dup.id;
+    var opts=(q.options||[]).map(function(o){
+      return typeof o==='string'?o:(o&&o.label)||'';})
+      .filter(function(o){return !!o;});
+    var ev={id:uid('ev'),type:'knowledge',title:'سؤال مقترح من جلسة عميقة',body:q.text,
+      options:opts,source:'imported',date:now,recordedAt:now,occurredAt:null,validUntil:null,
+      epistemic:'UNKNOWN',history:[],confidence:0.5,status:'unverified',
+      domain:q.domain||'thinking',tags:['imported-question']};
+    state.evidence.push(ev);
+    return ev.id;
+  }
+  function addImportedHypothesis(state,h,now){
+    var id='h-imp-'+hash(h.text||'');
+    /* re-import must never reset a hypothesis he already tested */
+    if(state.hypotheses[id])return null;
+    state.hypotheses[id]={id:id,text:h.text,confidence:clamp(h.confidence||0.5,0.02,0.98),
+      evidence:[],status:'unverified',source:'imported',date:now,createdAt:now,
+      epistemic:'HYPOTHESIS',inferenceStatus:'NEEDS_REVIEW',supportLabel:'يحتاج إلى تحقق',history:[]};
+    return id;
+  }
+  function addImportedDecision(state,dd){
+    var title=String((dd&&dd.title)||'').trim();
+    if(!title)return null;
+    var exists=(state.decisions||[]).filter(function(x){
+      return normalizeText(x.title)===normalizeText(title);})[0];
+    if(exists)return exists.id;
+    var opts=(dd.options||[]).map(function(o){
+      return typeof o==='string'?o:(o&&o.text)||'';})
+      .filter(function(o){return !!String(o).trim();});
+    var crit=(dd.criteria||[]).map(function(o){
+      return typeof o==='string'?o:(o&&o.text)||'';})
+      .filter(function(o){return !!String(o).trim();});
+    var dec=createDecision(state,{title:title,options:opts,
+      criteria:crit.length?crit:null});
+    if(dec)dec.source='imported';
+    return dec?dec.id:null;
+  }
+  function addIncoming(state,kind,inc,now){
+    if(kind==='discovery')return addImportedDiscovery(state,inc,now);
+    if(kind==='question')return addImportedQuestion(state,inc,now);
+    if(kind==='hypothesis')return addImportedHypothesis(state,inc,now);
+    if(kind==='decision')return addImportedDecision(state,inc);
+    return null;
+  }
+  /* Supersede, never delete: the old item stays in data/history
+     with who replaced it and when; current lists skip it. */
+  function supersedeExisting(state,kind,existingId,newId,now){
+    if(!existingId||existingId===newId)return false;
+    if(kind==='discovery'){
+      var d=(state.imported||[]).filter(function(x){
+        return x.id===existingId;})[0];
+      if(!d)return false;
+      d.supersededBy=newId;d.supersededAt=now;
+      d.history=(d.history||[]).concat([{at:now,kind:'superseded',by:newId}]);
+      return true;
+    }
+    if(kind==='hypothesis'){
+      var h=(state.hypotheses||{})[existingId];
+      if(!h)return false;
+      h.supersededBy=newId;h.supersededAt=now;
+      h.inferenceStatus='NEEDS_REVIEW';
+      h.supportLabel='يحتاج إلى تحقق';
+      h.history=(h.history||[]).concat([{at:now,kind:'superseded',by:newId}]);
+      return true;
+    }
+    if(kind==='question'){
+      var e=evidenceById(state,existingId);
+      if(!e||e.status!=='unverified')return false;
+      e.status='superseded';e.supersededBy=newId;e.supersededAt=now;
+      e.history=(e.history||[]).concat([{body:e.body,
+        date:e.recordedAt||e.date,editedAt:now,kind:'superseded'}]);
+      return true;
+    }
+    if(kind==='decision'){
+      var dec=decisionById(state,existingId);
+      if(!dec||dec.status!=='open')return false;
+      dec.status='superseded';dec.supersededBy=newId;dec.supersededAt=now;
+      dec.history=(dec.history||[]).concat([{at:now,kind:'superseded',by:newId}]);
+      return true;
+    }
+    return false;
+  }
+  /* His word on one queued item:
+     'same'     -> incoming discarded, old untouched
+     'adds'     -> incoming added beside the old
+     'replaces' -> incoming added, old superseded (kept in history)
+     The queue item itself is kept with choice + date. */
+  function resolveReconcile(state,id,choice,nowIso){
+    if(['same','adds','replaces'].indexOf(choice)<0)return null;
+    var item=(state.reconcileQueue||[]).filter(function(r){
+      return r.id===id&&r.status==='pending';})[0];
+    if(!item)return null;
+    var now=nowIso||new Date().toISOString();
+    if(choice!=='same'){
+      item.addedId=addIncoming(state,item.kind,item.incoming,now);
+      if(choice==='replaces')
+        supersedeExisting(state,item.kind,item.existingId,item.addedId,now);
+    }
+    item.status='resolved';item.choice=choice;item.resolvedAt=now;
+    return item;
+  }
+  /* Small summary for the next Muse session: what still waits
+     for his word, and what he already decided (last 20). */
+  function reconcileSummary(state){
+    var q=state.reconcileQueue||[];
+    return {pending:q.filter(function(r){return r.status==='pending';}).length,
+      resolved:q.filter(function(r){return r.status==='resolved';})
+        .slice(-20).map(function(r){
+          return {kind:r.kind,choice:r.choice,
+            existingText:r.existingText,incomingText:r.incomingText,
+            resolvedAt:r.resolvedAt};})};
+  }
   function applyImport(state,obj){
-    var now=new Date().toISOString(),added={discoveries:0,questions:0,hypotheses:0,decisions:0,duplicates:0};
+    var now=new Date().toISOString(),
+      added={discoveries:0,questions:0,hypotheses:0,decisions:0,
+        duplicates:0,reconcile:0};
     (obj.discoveries||[]).forEach(function(d){
       var dup=state.imported.some(function(x){return x.kind==='discovery'&&x.title===d.title&&x.idea===d.idea;});
       if(dup){added.duplicates++;return;}
-      var imp={id:uid('imp'),kind:'discovery',epistemic:'INFERENCE',title:d.title,idea:d.idea,experiment:d.experiment||'',
-        alternatives:d.alternatives||[],unknowns:d.unknowns||[],evidenceIds:d.evidenceIds||[],
-        evidence:(d.evidenceIds||[]).map(function(eid){return {evidenceId:eid,relation:'supports'};}),
-        source:'imported',date:now,createdAt:now,status:'NEEDS_REVIEW',history:[]};
-      state.imported.push(imp);reevaluateInference(state,imp,null);
-      if(imp.status==='ACTIVE')imp.status='NEEDS_REVIEW';
-      imp.supportLabel=supportLabel(imp.supportCount,imp.opposeCount,imp.status);
-      added.discoveries++;
+      var queued=queueIfNearDuplicate(state,'discovery',
+        {title:d.title,idea:d.idea,experiment:d.experiment||'',
+         alternatives:d.alternatives||[],unknowns:d.unknowns||[],
+         evidenceIds:d.evidenceIds||[]},now);
+      if(queued==='duplicate'){added.duplicates++;return;}
+      if(queued){added.reconcile++;return;}
+      addImportedDiscovery(state,d,now);added.discoveries++;
     });
     (obj.questions||[]).forEach(function(q){
       var dup=state.evidence.some(function(e){return e.tags&&e.tags.indexOf('imported-question')>=0&&e.body===q.text;});
       if(dup){added.duplicates++;return;}
-      var opts=(q.options||[]).map(function(o){return typeof o==='string'?o:(o&&o.label)||'';})
-        .filter(function(o){return !!o;});
-      state.evidence.push({id:uid('ev'),type:'knowledge',title:'سؤال مقترح من جلسة عميقة',body:q.text,
-        options:opts,source:'imported',date:now,recordedAt:now,occurredAt:null,validUntil:null,
-        epistemic:'UNKNOWN',history:[],confidence:0.5,status:'unverified',
-        domain:q.domain||'thinking',tags:['imported-question']});
-      added.questions++;
+      var queued=queueIfNearDuplicate(state,'question',
+        {text:q.text,domain:q.domain||'thinking',
+         options:q.options||[]},now);
+      if(queued==='duplicate'){added.duplicates++;return;}
+      if(queued){added.reconcile++;return;}
+      addImportedQuestion(state,q,now);added.questions++;
     });
     (obj.hypotheses||[]).forEach(function(h){
       var id='h-imp-'+hash(h.text||'');
       /* re-import must never reset a hypothesis he already tested */
       if(state.hypotheses[id]){added.duplicates++;return;}
-      state.hypotheses[id]={id:id,text:h.text,confidence:clamp(h.confidence||0.5,0.02,0.98),
-        evidence:[],status:'unverified',source:'imported',date:now,createdAt:now,
-        epistemic:'HYPOTHESIS',inferenceStatus:'NEEDS_REVIEW',supportLabel:'يحتاج إلى تحقق'};added.hypotheses++;
+      var queued=queueIfNearDuplicate(state,'hypothesis',
+        {text:h.text,confidence:h.confidence},now);
+      if(queued==='duplicate'){added.duplicates++;return;}
+      if(queued){added.reconcile++;return;}
+      if(addImportedHypothesis(state,h,now))added.hypotheses++;
+      else added.duplicates++;
     });
     /* Decisions from Muse arrive OPEN with their options; he alone
        chooses. Same open title again = duplicate, never a second copy,
@@ -895,15 +1301,11 @@
       var exists=(state.decisions||[]).some(function(x){
         return normalizeText(x.title)===normalizeText(title);});
       if(exists){added.duplicates++;return;}
-      var opts=(dd.options||[]).map(function(o){
-        return typeof o==='string'?o:(o&&o.text)||'';})
-        .filter(function(o){return !!String(o).trim();});
-      var crit=(dd.criteria||[]).map(function(o){
-        return typeof o==='string'?o:(o&&o.text)||'';})
-        .filter(function(o){return !!String(o).trim();});
-      var dec=createDecision(state,{title:title,options:opts,
-        criteria:crit.length?crit:null});
-      if(dec){dec.source='imported';added.decisions++;}
+      var queued=queueIfNearDuplicate(state,'decision',
+        {title:title,options:dd.options||[],criteria:dd.criteria||[]},now);
+      if(queued==='duplicate'){added.duplicates++;return;}
+      if(queued){added.reconcile++;return;}
+      if(addImportedDecision(state,dd))added.decisions++;
     });
     return added;
   }
@@ -1504,6 +1906,209 @@
     return state.linkRejections;
   }
 
+  /* ---- v27: silent links — «روابط قد لا تراها» ----
+     Idea from Obsidian's unlinked mentions: connections made in
+     prose that the graph does not know yet; ranking idea from
+     Reciprocal Rank Fusion (Cormack et al. 2009). Ideas only,
+     reimplemented here, no code copied. Two live items sharing
+     at least two RARE meaningful words, with no relation the
+     graph already knows (no stored link, no shared unified
+     entity, never cited together by one inference/hypothesis),
+     are proposed with the shared words as the visible reason.
+     Nothing is linked until he confirms; a rejection is
+     remembered forever. Near-duplicates are skipped: telling
+     "same thing" apart is reconciliation's job, not this one.
+     Rarity rule (declared): a word is rare when it appears in
+     at most min(5, max(2, ceil(20% of live items))) items —
+     common words never create a suggestion on their own.
+     Ranking: RRF (k=60) fusing (a) shared-rare-word strength
+     (sum of 1/df over shared rare words) and (b) cross-domain
+     pairs first, since a link across two sides of his life is
+     the one he is least likely to have seen. The fused score
+     is internal ordering only, never shown. At most 3. */
+  var SILENT_LINK_MIN_SHARED=2;
+  var SILENT_LINK_MAX=3;
+  /* function words keywordsOf keeps but that prove nothing here */
+  var SILENT_EXTRA_STOP={};
+  'دون بين غير نحو لدى ذات'.split(' ').forEach(function(w){
+    SILENT_EXTRA_STOP[normalizeText(w)]=1;});
+  function silentLinkActive(e,now){
+    if(!e||e.status==='deleted'||e.status==='superseded'
+      ||e.status==='invalidated'||e.supersededBy)return false;
+    if(e.tags&&e.tags.indexOf('imported-question')>=0
+      &&e.status!=='answered')return false;
+    if(e.validUntil&&new Date(e.validUntil).getTime()<now)return false;
+    return !!String(e.body||e.title||'').trim();
+  }
+  function silentLinkRelated(state){
+    var related={};
+    function mark(a,b){if(a&&b&&a!==b)related[pairKey(a,b)]=1;}
+    var nodeEv={};
+    (state.nodes||[]).forEach(function(n){
+      if(n.evidenceId)nodeEv[n.id]=n.evidenceId;});
+    function evOf(endpoint){
+      if(!endpoint)return null;
+      if(endpoint.indexOf('ev:')===0)return endpoint.slice(3);
+      if(endpoint.indexOf('node:')===0)
+        return nodeEv[endpoint.slice(5)]||null;
+      return nodeEv[endpoint]||null;
+    }
+    (state.links||[]).forEach(function(l){
+      if(l.status==='invalidated')return;
+      mark(evOf(l.from),evOf(l.to));});
+    /* cited together by one inference/hypothesis: already joined */
+    allInferences(state).forEach(function(inf){
+      var ids=inferenceRefs(inf).map(function(r){return r.evidenceId;});
+      for(var i=0;i<ids.length;i++)for(var j=i+1;j<ids.length;j++)
+        mark(ids[i],ids[j]);});
+    Object.keys(state.hypotheses||{}).forEach(function(id){
+      var ids=state.hypotheses[id].evidence||[];
+      for(var i=0;i<ids.length;i++)for(var j=i+1;j<ids.length;j++)
+        mark(ids[i],ids[j]);});
+    return related;
+  }
+  function silentLinks(state,nowIso){
+    var now=nowIso?new Date(nowIso).getTime():Date.now();
+    var decided=state.silentLinkStates||{};
+    var rejectedLinks=state.linkRejections||{};
+    var items=(state.evidence||[])
+      .filter(function(e){return silentLinkActive(e,now);})
+      .map(function(e){
+        /* body only: an answer's title is the question itself,
+           and shared question words would invent links */
+        return {e:e,kw:reconcileKeywords(e.body||e.title||'')};})
+      .filter(function(it){return it.kw.length>=SILENT_LINK_MIN_SHARED;});
+    if(items.length<2)return [];
+    var df={};
+    items.forEach(function(it){
+      it.kw.forEach(function(k){df[k.stem]=(df[k.stem]||0)+1;});});
+    var rareLimit=Math.min(5,Math.max(2,Math.ceil(items.length*0.2)));
+    var related=silentLinkRelated(state);
+    var cands=[];
+    for(var i=0;i<items.length;i++)for(var j=i+1;j<items.length;j++){
+      var a=items[i],b=items[j];
+      var key=pairKey(a.e.id,b.e.id);
+      if(decided[key])continue; /* his word already given */
+      if(related[key])continue;
+      if(rejectedLinks[pairKey('ev:'+a.e.id,'ev:'+b.e.id)])continue;
+      var sameEntity=(a.e.entityIds||[]).some(function(id){
+        return (b.e.entityIds||[]).indexOf(id)>=0;});
+      if(sameEntity)continue; /* already joined via the entity */
+      var bStems={};
+      b.kw.forEach(function(k){bStems[k.stem]=k.display;});
+      var shared=a.kw.filter(function(k){
+        return bStems[k.stem]&&df[k.stem]<=rareLimit
+          &&!SILENT_EXTRA_STOP[k.stem];});
+      if(shared.length<SILENT_LINK_MIN_SHARED)continue;
+      /* near-duplicate: reconciliation's job, not a silent link */
+      if(textSimilarity(a.e.body||'',b.e.body||'').near)continue;
+      var strength=0;
+      shared.forEach(function(k){strength+=1/df[k.stem];});
+      var cross=!!(a.e.domain&&b.e.domain&&a.e.domain!==b.e.domain);
+      var words=shared.map(function(k){
+        return SYNONYM_DISPLAY[k.stem]||k.display;});
+      cands.push({key:key,aId:a.e.id,bId:b.e.id,
+        a:{id:a.e.id,quote:String(a.e.body||a.e.title||'').slice(0,120),
+          domain:a.e.domain||null,
+          domainLabel:DOMAIN_AR[a.e.domain]||''},
+        b:{id:b.e.id,quote:String(b.e.body||b.e.title||'').slice(0,120),
+          domain:b.e.domain||null,
+          domainLabel:DOMAIN_AR[b.e.domain]||''},
+        sharedWords:words,crossDomain:cross,
+        reason:'يتشابهان في: '+words.join('، '),
+        _strength:strength});
+    }
+    function byStrength(x,y){
+      return y._strength-x._strength
+        ||(x.key<y.key?-1:x.key>y.key?1:0);}
+    var listA=cands.slice().sort(byStrength);
+    var listB=cands.slice().sort(function(x,y){
+      return (y.crossDomain?1:0)-(x.crossDomain?1:0)||byStrength(x,y);});
+    var rankA={},rankB={};
+    listA.forEach(function(c,idx){rankA[c.key]=idx+1;});
+    listB.forEach(function(c,idx){rankB[c.key]=idx+1;});
+    return cands.map(function(c){
+        c._rrf=1/(60+rankA[c.key])+1/(60+rankB[c.key]);return c;})
+      .sort(function(x,y){
+        return y._rrf-x._rrf
+          ||(y.crossDomain?1:0)-(x.crossDomain?1:0)
+          ||byStrength(x,y);})
+      .slice(0,SILENT_LINK_MAX)
+      .map(function(c){
+        return {key:c.key,aId:c.aId,bId:c.bId,a:c.a,b:c.b,
+          sharedWords:c.sharedWords,crossDomain:c.crossDomain,
+          reason:c.reason};});
+  }
+  function silentLinkPair(key){
+    var parts=String(key||'').split('|');
+    return parts.length===2&&parts[0]&&parts[1]&&parts[0]!==parts[1]
+      ?parts:null;
+  }
+  /* His confirmation creates a real stored relation through the
+     same state.links mechanism as confirmLinkProposal, so the
+     graph, context and export pick it up with no special case.
+     Confirming twice is a no-op returning the existing link. */
+  function confirmSilentLink(state,key,nowIso){
+    var parts=silentLinkPair(key);
+    if(!parts)return null;
+    var a=evidenceById(state,parts[0]),b=evidenceById(state,parts[1]);
+    if(!a||!b||a.status==='deleted'||b.status==='deleted')return null;
+    state.silentLinkStates=state.silentLinkStates||{};
+    state.links=state.links||[];
+    var pk=pairKey(a.id,b.id);
+    var ex=state.links.filter(function(l){
+      return l.status!=='invalidated'
+        &&pairKey(l.from,l.to)===pairKey('ev:'+a.id,'ev:'+b.id);})[0];
+    if(ex){
+      if(!state.silentLinkStates[pk])
+        state.silentLinkStates[pk]={status:'confirmed',
+          at:ex.createdAt||nowIso||new Date().toISOString(),
+          linkId:ex.id,sharedWords:[]};
+      return ex;
+    }
+    var sug=silentLinks(state).filter(function(s){
+      return s.key===pk;})[0];
+    var words=sug?sug.sharedWords:[];
+    var link={id:'lnk-'+hash('ev:'+a.id+'|ev:'+b.id+'|يرتبط بـ'),
+      from:'ev:'+a.id,to:'ev:'+b.id,kind:'يرتبط بـ',weight:1,
+      evidenceIds:[a.id,b.id],
+      createdAt:nowIso||new Date().toISOString(),status:'active',
+      source:'user-confirmed-silent-link',
+      reason:words.length?'يتشابهان في: '+words.join('، ')
+        :'رابط أكّدته أنت'};
+    state.links.push(link);
+    state.silentLinkStates[pk]={status:'confirmed',
+      at:link.createdAt,linkId:link.id,sharedWords:words};
+    return link;
+  }
+  function rejectSilentLink(state,key,nowIso){
+    var parts=silentLinkPair(key);
+    if(!parts)return null;
+    state.silentLinkStates=state.silentLinkStates||{};
+    var pk=pairKey(parts[0],parts[1]);
+    var prev=state.silentLinkStates[pk];
+    if(prev&&prev.status==='confirmed')return prev; /* never undo his yes */
+    state.silentLinkStates[pk]={status:'rejected',
+      at:nowIso||new Date().toISOString()};
+    return state.silentLinkStates[pk];
+  }
+  /* Confirmed links already travel in exportPackage via
+     state.links; this small summary lets Muse see which ones
+     he himself confirmed and why, plus how many he refused. */
+  function silentLinkSummary(state){
+    var decided=state.silentLinkStates||{};
+    var confirmed=[],rejected=0;
+    Object.keys(decided).sort().forEach(function(k){
+      var v=decided[k],parts=silentLinkPair(k);
+      if(!parts)return;
+      if(v.status==='confirmed')
+        confirmed.push({aId:parts[0],bId:parts[1],
+          sharedWords:v.sharedWords||[],at:v.at||null});
+      else if(v.status==='rejected')rejected++;
+    });
+    return {confirmed:confirmed,rejectedCount:rejected};
+  }
+
   /* ---- Context Engine v12: the right memory for one decision ----
      Deterministic, explainable retrieval only. Given a decision
      (free text and/or a declared topic) it gathers what is related
@@ -1736,7 +2341,7 @@
     /* hypotheses + inferences: status respected, conflict shown */
     Object.keys(state.hypotheses||{}).forEach(function(id){
       var h=state.hypotheses[id];
-      if(!h.text)return;
+      if(!h.text||h.supersededBy)return;
       var hkw=keywordsOf(h.text);
       var shared=qkw.filter(function(k){return hkw.indexOf(k)>=0;});
       var evHit=(h.evidence||[]).some(function(eid){
@@ -1886,6 +2491,126 @@
   }
 
 
+
+  /* ---- v32: بوابة صدق الأنماط (pattern honesty gate) ----
+     One declared gate for every pattern/recurrence claim in the
+     app. Learned from n-of-1 tracking guidance (ideas only, no
+     code copied): short runs mislead, a pattern needs enough
+     days on both sides, one seen in the first half AND the
+     second half passed a small test, association is not
+     causation, and many comparisons breed false patterns.
+     Sources: achequill.app/blog/how-long-to-track-symptoms-
+     before-patterns-show · longnote.io/guides/how-long-to-
+     track-before-a-pattern-means-anything · periclue.com/
+     about/methodology. Below the gate the app says it is still
+     collecting days and never names a pattern. */
+  var PATTERN_GATE={minSpanDays:21,minDistinctDays:5,
+    strongSpanDays:28};
+  var PATTERN_GATE_AR={collecting:'بيانات تجمع بعد',
+    early:'إشارة أولى',
+    established:'نمط ظهر في أول المدة وآخرها'};
+  function patternGate(dates,opts){
+    opts=opts||{};
+    var minDistinct=(typeof opts.minDistinctDays==='number')
+      ?opts.minDistinctDays:PATTERN_GATE.minDistinctDays;
+    var times=[],days={};
+    (dates||[]).forEach(function(d){
+      var v=(d&&typeof d==='object'&&!(d instanceof Date))
+        ?(d.occurredAt||d.completedAt||d.recordedAt||d.date):d;
+      var t=(v instanceof Date)?v.getTime()
+        :(typeof v==='number'?v:Date.parse(v));
+      if(!t||isNaN(t))return;
+      times.push(t);
+      days[new Date(t).toISOString().slice(0,10)]=1;});
+    times.sort(function(a,b){return a-b;});
+    var distinctDays=Object.keys(days).length;
+    var spanDays=times.length>1
+      ?Math.floor((times[times.length-1]-times[0])/86400000):0;
+    var bothHalves=false;
+    if(times.length>1){
+      var mid=(times[0]+times[times.length-1])/2;
+      var first={},second={};
+      times.forEach(function(t){
+        var d=new Date(t).toISOString().slice(0,10);
+        if(t<=mid)first[d]=1;else second[d]=1;});
+      /* a real split-half test: with enough distinct days
+         required, each half needs two of them, so one lone
+         late day cannot carry a pattern alone */
+      var perHalf=minDistinct>=5?2:1;
+      bothHalves=Object.keys(first).length>=perHalf
+        &&Object.keys(second).length>=perHalf;}
+    var status='collecting';
+    if(spanDays>=PATTERN_GATE.strongSpanDays
+        &&distinctDays>=minDistinct&&bothHalves)
+      status='established';
+    else if(spanDays>=PATTERN_GATE.minSpanDays
+        &&distinctDays>=minDistinct)
+      status='early';
+    var note=status==='collecting'
+      ?'ما زلت أجمع أياماً كافية قبل أن أسمي هذا نمطاً.'
+      :(status==='early'
+        ?'إشارة أولى: ظهرت عبر أيام كافية لتسميتها بحذر، '
+          +'لا قاعدة ولا سبب مؤكد.'
+        :'ظهر في أول المدة وآخرها معاً، فهو أقوى من صدفة '
+          +'أسبوع واحد، ويبقى لا قاعدة ولا سبباً مؤكداً.');
+    return {status:status,label:PATTERN_GATE_AR[status],
+      note:note,distinctDays:distinctDays,spanDays:spanDays,
+      bothHalves:bothHalves,
+      minSpanDays:PATTERN_GATE.minSpanDays,
+      minDistinctDays:minDistinct,
+      strongSpanDays:PATTERN_GATE.strongSpanDays,
+      firstAt:times.length?new Date(times[0]).toISOString():null,
+      lastAt:times.length
+        ?new Date(times[times.length-1]).toISOString():null};}
+  /* His real recording days + how many lesson patterns passed
+     the gate. Same honesty state for the UI card and for Muse
+     in the export. Pure read, no new state. */
+  function patternGateSummary(state){
+    var live=(state.evidence||[]).filter(function(e){
+      return e&&e.status!=='deleted'
+        &&!(e.tags&&e.tags.indexOf('imported-question')>=0
+          &&e.status!=='answered');});
+    var gate=patternGate(live.map(function(e){
+      return e.recordedAt||e.date;}));
+    var pats=[];
+    try{pats=outcomePatterns(state);}catch(e){pats=[];}
+    var early=pats.filter(function(x){
+      return x.gateStatus==='early';}).length;
+    var established=pats.filter(function(x){
+      return x.gateStatus==='established';}).length;
+    var collecting=pats.filter(function(x){
+      return x.gateStatus==='collecting';}).length;
+    var base='سجلت في '+gate.distinctDays+' يوماً مختلفاً عبر '
+      +gate.spanDays+' يوماً.';
+    var line;
+    if(gate.status==='collecting'){
+      var need=gate.spanDays<PATTERN_GATE.minSpanDays
+        ?'ما زلت أجمع ('+gate.spanDays+' من '
+          +PATTERN_GATE.minSpanDays+' يوماً على الأقل)'
+        :'ما زلت أجمع أيام تسجيل مختلفة ('
+          +gate.distinctDays+' من '+PATTERN_GATE.minDistinctDays
+          +' على الأقل)';
+      line=base+' '+need+' — لا نمط مدّعى بعد.';
+    }else if(early||established){
+      line=base+' عندك '+early+' إشارة أولى و'+established
+        +' نمطاً ظهر في أول المدة وآخرها.';
+    }else{
+      line=base+' الأيام كافية لتسمية نمط لو ظهر، '
+        +'ولا نمط ظاهراً بعد — وهذا طبيعي.';
+    }
+    return {kind:'plis-pattern-gate',version:1,
+      status:gate.status,label:gate.label,note:gate.note,
+      distinctDays:gate.distinctDays,spanDays:gate.spanDays,
+      bothHalves:gate.bothHalves,
+      minSpanDays:PATTERN_GATE.minSpanDays,
+      minDistinctDays:PATTERN_GATE.minDistinctDays,
+      strongSpanDays:PATTERN_GATE.strongSpanDays,
+      patterns:{early:early,established:established,
+        collecting:collecting},
+      line:line,
+      associationNote:'النمط يعني أنهما يحدثان معاً، '
+        +'لا أن أحدهما يسبب الآخر.'};}
+
   /* ---- Signal Detection v14: declared rules, honest limits ----
      Watches for unusual change, a repeated problem, a goal
      changing direction, conflicting information, and a recorded
@@ -1924,9 +2649,11 @@
       var id='sig-'+hash(type+'|'+key);
       if(seenId[id])return;seenId[id]=1;
       var st=states[id]||{};
-      var sig={id:id,type:type,typeLabel:SIGNAL_TYPE_AR[type],
+      var sig={id:id,type:type,
+        typeLabel:(extra&&extra.typeLabel)||SIGNAL_TYPE_AR[type],
         title:title,reason:reason,evidence:refs,
         status:st.status||'new',statusLabel:null,
+        patternGate:(extra&&extra.patternGate)||null,
         domain:(extra&&extra.domain)||null,
         entityId:(extra&&extra.entityId)||null,
         experimentId:(extra&&extra.experimentId)||null,
@@ -2012,16 +2739,22 @@
         if(d)days[d]=1;});
       if(items.length>=3&&Object.keys(days).length>=2){
         items.forEach(function(e){coveredEv[e.id]=1;});
+        var rpGate=patternGate(items.map(function(e){
+          return e.occurredAt||e.recordedAt||e.date;}));
+        var rpClaim=rpGate.status!=='collecting';
         push('repeated-problem','ent:'+ent.id,
-          'مشكلة تتكرر حول «'+ent.name+'»',
+          (rpClaim?'مشكلة تتكرر حول «'
+            :'مشكلة ظهرت أكثر من مرة حول «')+ent.name+'»',
           'القاعدة: ظهرت مشكلة مرتبطة بهذا الشيء الذي وحّدته بنفسك '
           +'في '+items.length+' معلومات مختلفة عبر '
           +Object.keys(days).length+' أيام مختلفة. التكرار هنا '
           +'من كلامك في أوقات مختلفة، لا من تكرار معلومة واحدة، '
-          +'ولا يعني وحده سبباً واحداً.',
+          +'ولا يعني وحده سبباً واحداً. '+rpGate.note,
           items.slice(0,6).map(function(e){return signalEvRef(e);}),
           {entityId:ent.id,prio:3,
            domain:items[0].domain||null,
+           typeLabel:rpClaim?null:'مشكلة ظهرت أكثر من مرة',
+           patternGate:rpGate,
            supportLabel:'مدعوم بالأدلة'});
       }
     });
@@ -2031,14 +2764,21 @@
       var days={};items.forEach(function(e){
         var d=dayOf(e.occurredAt||e.recordedAt||e.date);
         if(d)days[d]=1;});
-      if(items.length>=4&&Object.keys(days).length>=2)
+      if(items.length>=4&&Object.keys(days).length>=2){
+        var rdGate=patternGate(items.map(function(e){
+          return e.occurredAt||e.recordedAt||e.date;}));
+        var rdClaim=rdGate.status!=='collecting';
         push('repeated-problem','dom:'+dom,
-          'مشاكل تتكرر في '+(DOMAIN_AR[dom]||dom),
+          (rdClaim?'مشاكل تتكرر في '
+            :'مشاكل ظهرت أكثر من مرة في ')+(DOMAIN_AR[dom]||dom),
           'القاعدة: '+items.length+' معلومات مختلفة موسومة كمشكلة '
           +'أو قيد في هذا المجال عبر '+Object.keys(days).length
-          +' أيام مختلفة. أريك إياها معاً لتنظر، ولا أدّعي سبباً واحداً.',
+          +' أيام مختلفة. أريك إياها معاً لتنظر، ولا أدّعي سبباً واحداً. '
+          +rdGate.note,
           items.slice(0,6).map(function(e){return signalEvRef(e);}),
-          {domain:dom,prio:4,supportLabel:'دعم جزئي'});
+          {domain:dom,prio:4,supportLabel:'دعم جزئي',
+           typeLabel:rdClaim?null:'مشكلة ظهرت أكثر من مرة',
+           patternGate:rdGate});}
     });
     /* 4) goal changing direction: edited as a real change, in
        tension with a recorded behaviour gap, or silent for a
@@ -2096,7 +2836,10 @@
     var spanDays=dated.length
       ?(now-Math.min.apply(null,dated.map(function(x){return x.t;})))
         /86400000:0;
-    var enoughForPattern=dated.length>=12&&spanDays>=28;
+    var overallGate=patternGate(dated.map(function(x){
+      return x.t;}));
+    var enoughForPattern=dated.length>=12&&spanDays>=28
+      &&overallGate.status!=='collecting';
     if(enoughForPattern){
       var recentAll=dated.filter(function(x){
         return now-x.t<14*86400000;});
@@ -2113,19 +2856,23 @@
               'القاعدة: سجلتَ في هذا المجال '+prior.length
               +' مرات في الأسابيع السابقة، ولا شيء في الأسبوعين '
               +'الأخيرين، بينما واصلت التسجيل في مجالات أخرى. '
-              +'الصمت ملاحظة لا تفسير.',
+              +'الصمت ملاحظة لا تفسير. '+overallGate.note,
               prior.slice(-4).map(function(x){
                 return signalEvRef(x.e);}),
-              {domain:dom,prio:5,supportLabel:'دعم جزئي'});
+              {domain:dom,prio:5,supportLabel:'دعم جزئي',
+               typeLabel:'نمط مسجل تغيّر · '+overallGate.label,
+               patternGate:overallGate});
           else if(prior.length===0&&recent.length>=3)
             push('pattern-change','active:'+dom,
               'مجال صار نشطاً فجأة: '+(DOMAIN_AR[dom]||dom),
               'القاعدة: لا تسجيل في هذا المجال في الأسابيع السابقة، '
               +'و'+recent.length+' تسجيلات في الأسبوعين الأخيرين. '
-              +'النشاط الجديد ملاحظة لا تفسير.',
+              +'النشاط الجديد ملاحظة لا تفسير. '+overallGate.note,
               recent.slice(-4).map(function(x){
                 return signalEvRef(x.e);}),
-              {domain:dom,prio:5,supportLabel:'دعم جزئي'});
+              {domain:dom,prio:5,supportLabel:'دعم جزئي',
+               typeLabel:'نمط مسجل تغيّر · '+overallGate.label,
+               patternGate:overallGate});
         });
       }
     }
@@ -2140,14 +2887,19 @@
           var e=l.resultEvidenceId
             ?liveEvidence(state,l.resultEvidenceId):null;
           return e?signalEvRef(e,'opposes'):null;}).filter(Boolean);
+        var lpClaim=pat.gateStatus&&pat.gateStatus!=='collecting';
         push('lesson-pattern',pat.key,
-          'درس يتكرر: '+pat.label,
+          (lpClaim?'درس يتكرر: ':'درسان قريبان: ')+pat.label,
           'القاعدة: '+pat.note+' الدروس: '
           +pat.lessons.map(function(l){
             return '«'+String(l.lesson||l.actual).slice(0,60)+'»';
           }).join('؛ '),
           refs,{domain:pat.domain||null,
             entityId:pat.entityId||null,prio:3,
+            typeLabel:lpClaim
+              ?'درس يتكرر من نتائجك · '+(pat.gate?pat.gate.label:'')
+              :'درسان قريبان من نتائجك',
+            patternGate:pat.gate||null,
             supportLabel:'دعم جزئي'});
       });
     }catch(e){}
@@ -2165,6 +2917,7 @@
       signals:capped,all:out,
       hiddenCount:out.length-visible.length,
       enoughForPattern:enoughForPattern,
+      patternGate:patternGateSummary(state),
       insufficient:live.length<8,
       note:live.length<8
         ?'بياناتك المسجلة قليلة بعد، فلا أدّعي نمطاً. '
@@ -2362,10 +3115,22 @@
       add('goal-conflict','تعارض هدفين أو قيمتين',goals,
         'أي هدف يتقدم عند التعارض الحقيقي؟',
         'إن تقدمت في الهدفين معاً بلا كلفة، فلا تعارض حقيقياً.');
-    if(!out.length)
-      add('recorded-pattern','نمط في ما سجلته، سببه غير محسوم',sup.slice(0,3),
-        'ما الذي يتغير قبل أن يحدث هذا عادة؟',
-        'إن حدث عكسه في الظروف نفسها، فالنمط أضعف مما يبدو.');
+    if(!out.length){
+      var rpAltGate=patternGate(sup.map(function(r){
+        return r.recordedAt||r.date;}));
+      if(rpAltGate.status==='collecting')
+        add('recorded-pattern',
+          'شيء ظهر في ما سجلته، وما زلت أجمع أياماً كافية '
+            +'قبل أن أسميه نمطاً',sup.slice(0,3),
+          'ما الذي يتغير قبل أن يحدث هذا؟',
+          'إن حدث عكسه في الظروف نفسها، فهو أضعف مما يبدو.');
+      else
+        add('recorded-pattern',
+          'نمط في ما سجلته ('+rpAltGate.label+')، سببه غير محسوم',
+          sup.slice(0,3),
+          'ما الذي يتغير قبل أن يحدث هذا عادة؟',
+          'إن حدث عكسه في الظروف نفسها، فالنمط أضعف مما يبدو.');
+    }
     return out.slice(0,4);
   }
   function reasoningFromParts(state,subject,refs,unknowns,experimentText){
@@ -2719,7 +3484,7 @@
     var hypItems=[];
     Object.keys(state.hypotheses||{}).forEach(function(id){
       var h=state.hypotheses[id];
-      if(!h.text||h.inferenceStatus==='INVALIDATED'
+      if(!h.text||h.supersededBy||h.inferenceStatus==='INVALIDATED'
         ||h.inferenceStatus==='CONTRADICTED')return;
       var sup=distinctRefs(refsFromIds(state,h.evidence,'supports'));
       var opp=distinctRefs(
@@ -2875,7 +3640,8 @@
      linked hypothesis. Deleted / expired evidence never counts,
      repetition is not evidence. Additive state: decisions[]. */
   var DECISION_STATUS_AR={open:'مفتوح، لم يُحسم بعد',
-    decided:'قررته، وننتظر نتيجته',reviewed:'راجعته وسجلت نتيجته'};
+    decided:'قررته، وننتظر نتيجته',reviewed:'راجعته وسجلت نتيجته',
+    superseded:'غيّرته بجديد، والقديم محفوظ'};
   function decisionById(state,id){
     return (state.decisions||[]).filter(function(d){
       return d.id===id;})[0]||null;}
@@ -3416,7 +4182,8 @@
           lessonEvidenceId:x.lessonEvidenceId||null});
     });
     (state.decisions||[]).forEach(function(d){
-      if(d.status==='open')return;
+      /* v26: a decision he replaced is history, not an outcome */
+      if(d.status==='open'||d.status==='superseded')return;
       var entry=outcomeEntry(state,'decision',d.id)
         ||newOutcomeEntry(state,'decision',d);
       var exp=String(d.expected||'').trim();
@@ -3627,10 +4394,24 @@
             .sort().join(',')===ids;});});
     pats.forEach(function(g){
       g.count=g.lessons.length;
-      g.note='من '+g.count+' نتائج مختلفة '
+      /* v32 gate: two outcomes are two days at most, so the
+         lesson gate asks for span and both halves, with two
+         distinct outcome days — never one outcome, never a
+         verbatim repeat (already filtered above). */
+      g.gate=patternGate(g.lessons.map(function(l){
+        return l.completedAt;}),{minDistinctDays:2});
+      g.gateStatus=g.gate.status;
+      var head='من '+g.count+' نتائج مختلفة '
         +(g.direction==='success'?'نجحت':'تعثّرت أو نجحت جزئياً')
-        +' '+g.label+'، بدروس مسجلة منك. هذا نمط يستحق '
-        +'الانتباه، لا قاعدة عامة ولا توقع لما سيحدث.';
+        +' '+g.label+'، بدروس مسجلة منك. ';
+      g.note=head+(g.gateStatus==='collecting'
+        ?'درسان قريبان، أنتظر أياماً أكثر قبل تسميته نمطاً، '
+          +'لا قاعدة عامة ولا توقع لما سيحدث.'
+        :(g.gateStatus==='early'
+          ?'هذه إشارة أولى تستحق الانتباه، لا قاعدة عامة '
+            +'ولا توقع لما سيحدث.'
+          :'ظهر الدرس نفسه في أول المدة وآخرها، فهو نمط '
+            +'يستحق الانتباه، لا قاعدة عامة ولا توقع لما سيحدث.'));
       g.supportLabel='دعم جزئي';});
     pats.sort(function(a,b){
       if(b.count!==a.count)return b.count-a.count;
@@ -3745,7 +4526,7 @@
     followup:'سؤال أعمق عن كلامك',bank:'سؤال مدروس من بنك الأسئلة',
     'blind-spot':'شيء قد لا تراه',
     'decision-review':'مراجعة قرار سابق',
-    lesson:'درس تكرر من نتائجك'};
+    lesson:'درس تكرر من نتائجك',template:'شيء ناقص في ما كتبته'};
   var QUESTION_DAILY_CAP=3;
   var DOMAIN_QUESTION={
     money:'ما وضعك المالي الحقيقي الآن: دخل، التزامات، وهامش أمان؟',
@@ -3760,12 +4541,41 @@
     opportunities:'ما فرصة تراها قريبة منك ولم تختبرها بعد؟'};
   function questionDay(nowIso){
     return (nowIso?new Date(nowIso):new Date()).toISOString().slice(0,10);}
+  /* v28 burden budget (EMA lesson, research-roadmap.md): a fixed
+     daily cap ignores how the questions land. If he keeps saying
+     «ليس الآن» the app itself goes quieter — one truly important
+     question a day — instead of nagging at the same rate. His
+     answers raise the pace back. Declared rule, no percentages. */
+  function recordQuestionPace(state,kind,nowIso){
+    state.questionPace=Array.isArray(state.questionPace)
+      ?state.questionPace:[];
+    state.questionPace.push({at:(nowIso?new Date(nowIso):new Date())
+      .toISOString(),kind:kind});
+    if(state.questionPace.length>40)
+      state.questionPace=state.questionPace.slice(-40);
+    return state.questionPace;}
+  function burdenBudget(state,nowIso){
+    var now=nowIso?new Date(nowIso).getTime():Date.now();
+    var week=now-7*86400000,answered=0,skipped=0;
+    (state.questionPace||[]).forEach(function(p){
+      var t=new Date(p.at).getTime();
+      if(isNaN(t)||t<week||t>now)return;
+      if(p.kind==='answered')answered++;
+      else if(p.kind==='skipped'||p.kind==='silenced')skipped++;});
+    var quiet=skipped>=3&&skipped>answered;
+    return {quiet:quiet,cap:quiet?1:QUESTION_DAILY_CAP,
+      answeredLastWeek:answered,skippedLastWeek:skipped,
+      note:quiet?'لاحظت أن الأسئلة كثرت عليك، فخففتها بنفسي: '
+        +'سؤال واحد مهم في اليوم فقط، حتى تعود تجيب براحتك.'
+        :'إيقاع الأسئلة عادي: حتى '+QUESTION_DAILY_CAP
+        +' أسئلة مهمة في اليوم.'};}
   function questionSession(state,nowIso){
     var day=questionDay(nowIso);
     var s=state.questionSession||{};
     if(s.day!==day)s={day:day,answered:0};
-    return {day:day,answered:s.answered||0,cap:QUESTION_DAILY_CAP,
-      remaining:Math.max(0,QUESTION_DAILY_CAP-(s.answered||0))};
+    var cap=burdenBudget(state,nowIso).cap;
+    return {day:day,answered:s.answered||0,cap:cap,
+      remaining:Math.max(0,cap-(s.answered||0))};
   }
   function voiScore(impact,uncertainty,relevance,burden){
     var score=impact*uncertainty*relevance-burden*0.3;
@@ -3773,6 +4583,85 @@
       relevance:round(relevance),burden:round(burden),
       score:round(score),
       formula:'أثر الجواب × عدم اليقين × الصلة بهدف أو قرار − عبء السؤال'};
+  }
+  /* v30 template fields (Tana supertags idea, reimplemented):
+     a thing he wrote with a known type has a small template of
+     fields; an empty field becomes one simple question instead
+     of staying silently incomplete. Declared rule only, no
+     language guessing: a field is filled when an active other
+     evidence carries its template tag, or shares an entity with
+     the original AND carries one of the field's declared tags,
+     or the same question was already answered. */
+  var TEMPLATE_FIELDS={
+    goal:{noun:'هذا الهدف',fields:[
+      {key:'why',label:'لماذا يهمك',tags:['goal-why'],
+        question:function(ev){return 'كتبتَ هدفاً '+quote(ev)
+          +' — لماذا يهمك هذا الهدف؟';}},
+      {key:'when',label:'متى تريده',tags:['goal-when','deadline'],
+        question:function(ev){return 'هدفك '+quote(ev)
+          +' — متى تريده أن يتحقق؟';}},
+      {key:'first-step',label:'ما أول خطوة',tags:['goal-step'],
+        question:function(ev){return 'هدفك '+quote(ev)
+          +' — ما أول خطوة صغيرة تبدأ بها؟';}}]},
+    person:{noun:'هذا الشخص',fields:[
+      {key:'relation',label:'من هو بالنسبة لك',tags:['person-relation'],
+        question:function(ev){return 'ذكرتَ '+quote(ev)
+          +' — من هو بالنسبة لك؟';}},
+      {key:'effect',label:'كيف يساعدك أو يعيقك',tags:['person-effect'],
+        question:function(ev){return 'عن '+quote(ev)
+          +' — كيف يساعدك أو يعيقك؟';}}]},
+    decision:{noun:'هذا القرار',fields:[
+      {key:'options',label:'ما الذي ستختار بينه',tags:['decision-options'],
+        question:function(ev){return 'كتبتَ قراراً '+quote(ev)
+          +' — ما الذي ستختار بينه؟';}}]},
+    knowledge:{noun:'هذه المعرفة',fields:[
+      {key:'use',label:'أين ستستعملها',tags:['knowledge-use'],
+        question:function(ev){return 'كتبتَ معرفة '+quote(ev)
+          +' — أين ستستعملها؟';}}]}};
+  function templateTag(evidenceId,fieldKey){
+    return 'template:'+evidenceId+':'+fieldKey;}
+  function templateFieldFilled(state,ev,field,now){
+    var tag=templateTag(ev.id,field.key);
+    var st=(state.questionStates||{})['aq-template-'+ev.id+'-'+field.key];
+    if(st&&st.status==='answered')return true;
+    var myEntities=ev.entityIds||[];
+    return (state.evidence||[]).some(function(other){
+      if(!other||other.id===ev.id)return false;
+      if(other.status==='deleted'||other.status==='superseded'
+        ||other.supersededBy)return false;
+      if(other.validUntil
+        &&new Date(other.validUntil).getTime()<now)return false;
+      var tags=other.tags||[];
+      if(tags.indexOf(tag)>=0)return true;
+      /* related by a shared entity he unified himself, and the
+         other evidence declares this field by its tag */
+      var shared=myEntities.length&&(other.entityIds||[]).some(
+        function(eid){return myEntities.indexOf(eid)>=0;});
+      return !!shared&&(field.tags||[]).some(function(t){
+        return tags.indexOf(t)>=0;});
+    });
+  }
+  function templateStatus(state,evidence,nowIso){
+    if(!evidence)return null;
+    var tpl=TEMPLATE_FIELDS[evidence.type];
+    if(!tpl)return null;
+    var now=nowIso?new Date(nowIso).getTime():Date.now();
+    return {type:evidence.type,noun:tpl.noun,
+      fields:tpl.fields.map(function(f){
+        return {key:f.key,label:f.label,
+          filled:templateFieldFilled(state,evidence,f,now),
+          question:f.question(evidence)};})};
+  }
+  /* a decision evidence whose options already live in a saved
+     decision record needs no template question */
+  function decisionAlreadySaved(state,ev){
+    var mine=normalizeText((ev.title||'')+' '+(ev.body||''));
+    return (state.decisions||[]).some(function(d){
+      if(!d||d.status==='superseded')return false;
+      var t=normalizeText(d.title||'');
+      return t.length>=4&&(mine.indexOf(t)>=0
+        ||t.indexOf(normalizeText(ev.body||''))>=0
+          &&normalizeText(ev.body||'').length>=4);});
   }
   function adaptiveQuestions(state,questions,opts){
     opts=opts||{};questions=questions||[];
@@ -3813,7 +4702,7 @@
     /* 1) hypotheses needing verification: the answer tests them */
     Object.keys(state.hypotheses||{}).forEach(function(id){
       var h=state.hypotheses[id];
-      if(!h.text||h.inferenceStatus==='INVALIDATED')return;
+      if(!h.text||h.supersededBy||h.inferenceStatus==='INVALIDATED')return;
       if(h.inferenceStatus==='ACTIVE'&&(h.supportCount||0)>=2)return;
       push({source:'hypothesis',subject:{kind:'hypothesis',id:id},
         text:'فكرة عندي تحتاج كلمتك: «'+String(h.text).slice(0,90)
@@ -3943,7 +4832,9 @@
       if(patTop)push({id:'aq-lesson-'+hash(patTop.key),
         source:'lesson',
         subject:{kind:'lesson-pattern',id:patTop.key},
-        text:'تكرر درس في نتائجك: '+patTop.label
+        text:(patTop.gateStatus==='collecting'
+            ?'عندك درسان قريبان في نتائجك: '
+            :'تكرر درس في نتائجك: ')+patTop.label
           +' — ما الذي ستغيّره هذه المرة؟',
         why:'أسألك هذا لأن '+patTop.note,
         effect:'يُحفظ تعديلك دليلاً منك ويرتبط بالدروس '
@@ -4005,6 +4896,46 @@
       effect:'يُحفظ جوابك مرتبطاً بكلامك الأصلي ويعمّق فهمي لقيمك.',
       impact:0.7,uncertainty:0.75,relevance:0.75,burden:0.25,
       options:[opt('known','أكتب جوابي أسفل',['followup-answer'])]});
+    /* 7b) template fields (v30): a thing he wrote with a known
+       type, one empty field at a time — at most one candidate
+       per evidence and two in total, newest first while the
+       context is still fresh in his mind. Declared VOI sits
+       below a hypothesis/due decision and above the bank. */
+    var tplPushed=0;
+    (state.evidence||[]).filter(function(ev){
+        return ev&&TEMPLATE_FIELDS[ev.type]&&ev.source==='user'
+          &&ev.status!=='deleted'&&ev.status!=='superseded'
+          &&!ev.supersededBy
+          &&!(ev.validUntil
+            &&new Date(ev.validUntil).getTime()<now)
+          &&!(ev.tags&&(ev.tags.indexOf('template')>=0
+            ||ev.tags.indexOf('imported-question')>=0))
+          &&String(ev.body||'').trim()
+          &&!(ev.type==='decision'&&decisionAlreadySaved(state,ev));
+      }).sort(function(a,b){
+        return String(b.recordedAt||b.date||'')
+          <String(a.recordedAt||a.date||'')?-1:1;})
+      .forEach(function(ev){
+        if(tplPushed>=2)return;
+        var status=templateStatus(state,ev,new Date(now).toISOString());
+        var empty=status.fields.filter(function(f){
+          return !f.filled;})[0];
+        if(!empty)return;
+        var before=out.length;
+        push({id:'aq-template-'+ev.id+'-'+empty.key,source:'template',
+          subject:{kind:'template',id:ev.id,fieldKey:empty.key,
+            evidenceType:ev.type},
+          text:empty.question,domain:ev.domain||'thinking',
+          entityIds:(ev.entityIds||[]).slice(),
+          why:'أسألك هذا لأنك كتبت هذا بنفسك وبقي شيء ناقص فيه، '
+            +'وجوابك يكمل صورته عندي.',
+          effect:'يُحفظ جوابك مرتبطاً بما كتبته، فلا يبقى '
+            +'ناقصاً بصمت.',
+          impact:0.7,uncertainty:0.8,relevance:0.75,burden:0.2,
+          options:[opt('known','أكتب جوابي أسفل',
+            [templateTag(ev.id,empty.key)])]});
+        if(out.length>before)tplPushed++;
+      });
     /* 8) studied bank, ranked by the existing VOI rule */
     rankedQuestions(state,questions,5).forEach(function(r){
       var q=r.question;
@@ -4041,18 +4972,26 @@
       if(b.voi.score!==a.voi.score)return b.voi.score-a.voi.score;
       return a.id<b.id?-1:1;});
     var capReached=!onboarding&&session.remaining<=0;
-    var top=(!capReached&&out.length&&out[0].voi.score>0.05)
+    var pace=burdenBudget(state,opts.nowIso);
+    /* quiet pace: only a truly important question may interrupt */
+    var top=(!capReached&&out.length&&out[0].voi.score>0.05
+      &&(!pace.quiet||onboarding
+        ||(out[0].impact!=null?out[0].impact:0.6)>=0.9))
       ?out[0]:null;
     return {kind:'plis-adaptive-questions',version:1,
       generatedAt:new Date(now).toISOString(),
-      candidates:out,top:top,session:session,
+      candidates:out,top:top,session:session,pace:pace,
       capReached:capReached,
       note:capReached
         ?'أجبت عن أسئلة اليوم المهمة ('+session.cap
           +'). أتركك تعيش يومك، وأسأل غداً إن بقي ما يستحق.'
-        :(top?'سؤال واحد الآن، وهو الأعلى قيمة لما سيتغير بجوابه.'
-          :'لا أسئلة مهمة الآن. ما أعرفه يكفي لهذه اللحظة، '
-            +'ولن أسأل لمجرد السؤال.')};
+        :(pace.quiet&&!onboarding
+          ?(top?'خففت الأسئلة عنك، وهذا واحد مهم فقط يستحق كلمتك.'
+            :'خففت الأسئلة عنك لأنها كثرت. لا سؤال مهماً بما يكفي '
+              +'الآن، وأتركك ليومك.')
+          :(top?'سؤال واحد الآن، وهو الأعلى قيمة لما سيتغير بجوابه.'
+            :'لا أسئلة مهمة الآن. ما أعرفه يكفي لهذه اللحظة، '
+              +'ولن أسأل لمجرد السؤال.'))};
   }
   function topAdaptiveQuestion(state,questions,opts){
     return adaptiveQuestions(state,questions,opts).top;}
@@ -4061,6 +5000,8 @@
     state.questionStates=state.questionStates||{};
     var prev=state.questionStates[candidateId]||{};
     var now=opts.nowIso?new Date(opts.nowIso):new Date();
+    recordQuestionPace(state,opts.silence?'silenced':'skipped',
+      opts.nowIso);
     if(opts.silence){
       state.questionStates[candidateId]={status:'silenced',
         at:now.toISOString(),skipCount:prev.skipCount||0};
@@ -4128,6 +5069,31 @@
           ?evidenceById(state,decDone.outcome.evidenceId):null;
         closed='decision-reviewed';
       }
+    }else if(candidate.source==='template'){
+      var orig=evidenceById(state,subject.id);
+      var tplTag=templateTag(subject.id,subject.fieldKey);
+      ev=addEvidence(state,{type:'personal',title:candidate.text,
+        body:label,source:'user',epistemic:'FACT',
+        domain:candidate.domain||(orig&&orig.domain)||'thinking',
+        tags:['adaptive-answer','template',tplTag]});
+      if(!ev)return null;
+      /* addEvidence may return an exact duplicate: the template
+         tag must still land so the field reads as filled */
+      ev.tags=ev.tags||[];
+      ['adaptive-answer','template',tplTag].forEach(function(t){
+        if(ev.tags.indexOf(t)<0)ev.tags.push(t);});
+      var tplEntities=(candidate.entityIds&&candidate.entityIds.length)
+        ?candidate.entityIds:((orig&&orig.entityIds)||[]);
+      ev.entityIds=ev.entityIds||[];
+      tplEntities.forEach(function(eid){
+        if(ev.entityIds.indexOf(eid)<0)ev.entityIds.push(eid);
+        var ent=entityById(state,eid);
+        if(ent){ent.evidenceIds=ent.evidenceIds||[];
+          if(ent.evidenceIds.indexOf(ev.id)<0)
+            ent.evidenceIds.push(ev.id);
+          ent.updatedAt=new Date().toISOString();}
+      });
+      closed='template-filled';
     }else{
       var facetSpec=candidate.source==='context-gap'
         ?(FACET_EVIDENCE[subject.facet]||{}):{};
@@ -4200,6 +5166,7 @@
     state.questionStates[candidate.id]={status:'answered',
       at:new Date().toISOString(),evidenceId:ev?ev.id:null,
       closed:closed};
+    recordQuestionPace(state,'answered',opts.nowIso);
     var day=questionDay(opts.nowIso);
     var sess=state.questionSession||{};
     state.questionSession={day:day,
@@ -4279,6 +5246,104 @@
   }
 
 
+  /* ---- v31: readable long-life archive (Long Now lesson,
+     research-roadmap.md). The JSON backup restores the app but
+     only the app can read it. This plain-text copy explains
+     itself, needs no app, and stays readable for decades:
+     common format + metadata (dates, kind) + self-description.
+     It is a reading copy, not a restore file — the header says
+     so, and tells him to keep the JSON backup too. Pure: no
+     state change, deleted/superseded items excluded and counted
+     honestly. Ideas reimplemented, no code copied. */
+  function readableArchive(state,nowIso){
+    var now=nowIso||new Date().toISOString();
+    var day=String(now).slice(0,10);
+    var ev=(state.evidence||[]).filter(function(e){
+      return e.status!=='deleted'&&!e.supersededBy;});
+    var excluded=(state.evidence||[]).length-ev.length;
+    var disc=(state.imported||[]).filter(function(d){
+      return d.kind==='discovery'&&!d.supersededBy;});
+    var hyps=Object.keys(state.hypotheses||{})
+      .map(function(id){return state.hypotheses[id];})
+      .filter(function(h){return h&&h.text&&!h.supersededBy;});
+    var decs=state.decisions||[];
+    var exps=state.experiments||[];
+    var outs=state.outcomes||[];
+    function d10(iso){return iso?String(iso).slice(0,10):'بلا تاريخ';}
+    var L=[];
+    L.push('ذاكرتي — نسخة مقروءة تعيش طويلاً');
+    L.push('================================');
+    L.push('هذا ملف نصي عادي من تطبيق «العين التي ترى وتربط كل شيء».');
+    L.push('يُقرأ بأي جهاز، بلا التطبيق، اليوم وبعد سنوات.');
+    L.push('تاريخ هذه النسخة: '+day);
+    L.push('فيها: '+ev.length+' معلومة، '+disc.length+' اكتشافات، '
+      +decs.length+' قرارات، '+exps.length+' تجارب، '
+      +outs.length+' نتائج مسجلة.');
+    if(excluded)L.push('لم تدخل هنا '+excluded
+      +' معلومة محذوفة أو تغيّرت وحلّت محلها معلومة أحدث.');
+    L.push('تنبيه: هذه نسخة للقراءة والحفظ الطويل، لا ترجع وحدها إلى '
+      +'التطبيق. احتفظ أيضاً بالنسخة الاحتياطية العادية (JSON) '
+      +'لأجل الاسترجاع.');
+    L.push('كيف تقرأها: كل معلومة معها تاريخها ونوعها — «حقيقة '
+      +'صرّحت بها» من كلامك أنت، و«استنتاج من النظام» أو «فكرة لم '
+      +'تثبت بعد» ليست حقائق عنك.');
+    L.push('');
+    L.push('معلوماتي');
+    L.push('--------');
+    if(!ev.length)L.push('(لا معلومات بعد)');
+    DOMAINS.forEach(function(dom){
+      var items=ev.filter(function(e){return e.domain===dom;});
+      if(!items.length)return;
+      L.push('');
+      L.push('['+(DOMAIN_AR[dom]||dom)+']');
+      items.slice().sort(function(a,b){
+        return String(a.recordedAt||a.date||'')
+          .localeCompare(String(b.recordedAt||b.date||''));})
+      .forEach(function(e){
+        L.push('- ('+d10(e.recordedAt||e.date)+'، '
+          +(EPISTEMIC_AR[e.epistemic]||'حقيقة صرّحت بها')+') '+e.body
+          +(e.validUntil?' (تصح حتى '+d10(e.validUntil)+')':''));});
+    });
+    var other=ev.filter(function(e){return DOMAINS.indexOf(e.domain)<0;});
+    if(other.length){L.push('');L.push('[أخرى]');
+      other.forEach(function(e){
+        L.push('- ('+d10(e.recordedAt||e.date)+') '+e.body);});}
+    if(disc.length){
+      L.push('');L.push('اكتشافات وصلتني');L.push('----------------');
+      disc.forEach(function(d){
+        L.push('- '+d.title+(d.idea?' — '+d.idea:''));});}
+    if(hyps.length){
+      L.push('');L.push('أفكار لم تثبت بعد');L.push('-------------------');
+      hyps.forEach(function(h){L.push('- '+h.text);});}
+    if(decs.length){
+      L.push('');L.push('قراراتي');L.push('--------');
+      decs.forEach(function(d){
+        var opts=(d.options||[]).map(function(o){
+          return typeof o==='string'?o:(o.text||o.title||'');})
+          .filter(Boolean).join(' / ');
+        var chosen=(d.options||[]).filter(function(o){
+          return o&&typeof o==='object'&&o.id===d.chosenOptionId;})[0];
+        L.push('- ('+d10(d.createdAt)+') '+d.title
+          +(opts?' — الخيارات: '+opts:'')
+          +(chosen?' — اخترت: '+chosen.text
+            :d.status==='open'?' — ما زال مفتوحاً، لم أختر بعد':''));});}
+    if(exps.length){
+      L.push('');L.push('تجاربي');L.push('-------');
+      exps.forEach(function(x){
+        L.push('- '+x.title
+          +(x.expected?' — توقعت: '+x.expected:'')
+          +(x.actual?' — حدث: '+x.actual:'')
+          +(x.lesson?' — الدرس: '+x.lesson:''));});}
+    if(outs.length){
+      L.push('');L.push('نتائج ودروس');L.push('------------');
+      outs.forEach(function(o){
+        L.push('- '+(o.title||o.what||'نتيجة')
+          +(o.lesson?' — الدرس: '+o.lesson:''));});}
+    L.push('');
+    L.push('نهاية النسخة — '+day);
+    return L.join('\n')+'\n';
+  }
+
   var api={APP_VERSION:APP_VERSION,DOMAINS:DOMAINS,DOMAIN_AR:DOMAIN_AR,emptyState:emptyState,coverage:coverage,
     parseImportText:parseImportText,experimentDays:experimentDays,experimentDue:experimentDue,
     scoreQuestion:scoreQuestion,selectNextQuestion:selectNextQuestion,rankedQuestions:rankedQuestions,
@@ -4288,7 +5353,7 @@
     answerImportedQuestion:answerImportedQuestion,quote:quote,
     markBackup:markBackup,backupStatus:backupStatus,
     bridgeStatus:bridgeStatus,normalizeBackupInfo:normalizeBackupInfo,
-    weeklySummary:weeklySummary,
+    weeklySummary:weeklySummary,readableArchive:readableArchive,
     pendingFollowup:pendingFollowup,answerFollowup:answerFollowup,skipFollowup:skipFollowup,
     upsertNode:upsertNode,addLink:addLink,graphLayout:graphLayout,uid:uid,hash:hash,clamp:clamp,
     EPISTEMIC_AR:EPISTEMIC_AR,classifyEvidence:classifyEvidence,supportLabel:supportLabel,
@@ -4311,6 +5376,8 @@
     rejectLinkProposal:rejectLinkProposal,
     SIGNAL_TYPE_AR:SIGNAL_TYPE_AR,SIGNAL_STATUS_AR:SIGNAL_STATUS_AR,
     detectSignals:detectSignals,setSignalStatus:setSignalStatus,
+    PATTERN_GATE:PATTERN_GATE,PATTERN_GATE_AR:PATTERN_GATE_AR,
+    patternGate:patternGate,patternGateSummary:patternGateSummary,
     reasoningFile:reasoningFile,reasoningFromContext:reasoningFromContext,
     alternativeExplanations:alternativeExplanations,
     testHypothesis:testHypothesis,reevaluateHypothesis:reevaluateHypothesis,
@@ -4318,11 +5385,12 @@
     addDialogueTurn:addDialogueTurn,dialogueTurn:dialogueTurn,
     dialogueExport:dialogueExport,
     QUESTION_SOURCE_AR:QUESTION_SOURCE_AR,
+    TEMPLATE_FIELDS:TEMPLATE_FIELDS,templateStatus:templateStatus,
     adaptiveQuestions:adaptiveQuestions,
     topAdaptiveQuestion:topAdaptiveQuestion,
     answerAdaptiveQuestion:answerAdaptiveQuestion,
     skipAdaptiveQuestion:skipAdaptiveQuestion,
-    questionSession:questionSession,
+    questionSession:questionSession,burdenBudget:burdenBudget,
     OPPORTUNITY_TYPE_AR:OPPORTUNITY_TYPE_AR,
     OPPORTUNITY_STATUS_AR:OPPORTUNITY_STATUS_AR,
     opportunitiesAndBlindSpots:opportunitiesAndBlindSpots,
@@ -4348,7 +5416,16 @@
     learningSummary:learningSummary,
     similarOutcomeWarning:similarOutcomeWarning,
     staleFacts:staleFacts,confirmFact:confirmFact,
-    supersedeFact:supersedeFact,snoozeRevalidation:snoozeRevalidation};
+    supersedeFact:supersedeFact,snoozeRevalidation:snoozeRevalidation,
+    RECONCILE_JACCARD_MIN:RECONCILE_JACCARD_MIN,
+    RECONCILE_CONTAINMENT_MIN:RECONCILE_CONTAINMENT_MIN,
+    RECONCILE_MIN_SHARED:RECONCILE_MIN_SHARED,
+    textSimilarity:textSimilarity,pendingReconcile:pendingReconcile,
+    resolveReconcile:resolveReconcile,reconcileSummary:reconcileSummary,
+    silentLinks:silentLinks,confirmSilentLink:confirmSilentLink,
+    rejectSilentLink:rejectSilentLink,
+    silentLinkSummary:silentLinkSummary,
+    sessionLayers:sessionLayers};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.PLISCore=api;
 })(typeof window!=='undefined'?window:globalThis);

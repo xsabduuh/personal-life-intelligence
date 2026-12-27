@@ -390,3 +390,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-vi
   #toast{transition:none}
   .fold>summary::after{transition:none}
 }
+
+/* ---------- أشياء تحتاج كلمتك (v26) ---------- */
+.rec-card .rec-line{margin:10px 0;line-height:1.75}
+.rec-card .btn{margin-top:8px}
