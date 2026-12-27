@@ -2749,6 +2749,94 @@ ok(!/%|احتمال \d/.test(JSON.stringify(o6.insights)),
   'ORCH-CONF insight registry shows no numeric probability');
 
 
+// ---- CAP34: capture first, sort later (v34 inbox) ----
+{
+  const st=C.emptyState();
+  const a=C.quickCapture(st,'خطر ببالي شيء عن النوم والعمل');
+  ok(a&&a.type==='personal'&&a.epistemic==='FACT'&&a.source==='user'
+    &&a.domain==='thinking'&&a.tags.includes('manual')
+    &&a.tags.includes('inbox')&&C.inboxItems(st).length===1
+    &&C.inboxItems(st)[0].id===a.id,
+    'CAP34-1 unsorted capture lands in inbox as FACT/personal');
+  const b=C.quickCapture(st,'زرت صديقي اليوم',{type:'event'});
+  ok(b&&b.type==='event'&&b.tags.join()=== 'manual'
+    &&C.inboxItems(st).length===1,
+    'CAP34-2 typed capture sorted immediately, not in inbox');
+  ok(C.quickCapture(st,'')===null&&C.quickCapture(st,'   ')===null
+    &&C.quickCapture(st,null)===null&&st.evidence.length===2,
+    'CAP34-3 empty capture returns null, saves nothing');
+  const dup=C.quickCapture(st,'خطر ببالي شيء عن النوم والعمل');
+  ok(dup&&dup.id===a.id&&st.evidence.length===2
+    &&C.inboxItems(st).length===1,
+    'CAP34-4 duplicate capture does not duplicate');
+  const c=C.quickCapture(st,'فكرة بتاريخ قديم',
+    {occurredAt:'2026-12-01'});
+  const bodyBefore=c.body,recBefore=c.recordedAt;
+  const sorted=C.sortCapture(st,c.id,'knowledge');
+  ok(sorted&&sorted.type==='knowledge'
+    &&!sorted.tags.includes('inbox')&&!!sorted.sortedAt
+    &&sorted.body===bodyBefore&&sorted.recordedAt===recBefore
+    &&sorted.occurredAt==='2026-12-01'&&sorted.epistemic==='FACT'
+    &&sorted.history.length===0&&C.inboxItems(st).length===1,
+    'CAP34-5 sortCapture sets type, drops tag, keeps body+dates');
+  ok(C.sortCapture(st,a.id,'bogus')===null
+    &&C.sortCapture(st,b.id,'goal')===null
+    &&C.sortCapture(st,'ev-missing','goal')===null
+    &&a.type==='personal'&&a.tags.includes('inbox')&&b.type==='event',
+    'CAP34-6 sortCapture rejects bad type, non-inbox, bad id');
+  const st2=C.emptyState();
+  ok(C.inboxStatus(st2).count===0
+    &&C.inboxStatus(st2).oldestDays===null
+    &&C.inboxStatus(st2).needsTriage===false,
+    'CAP34-7a empty inbox status honest');
+  C.quickCapture(st2,'واحدة');C.quickCapture(st2,'ثانية');
+  const fresh=C.inboxStatus(st2);
+  C.quickCapture(st2,'ثالثة');
+  ok(fresh.count===2&&fresh.needsTriage===false
+    &&C.inboxStatus(st2).count===3
+    &&C.inboxStatus(st2).needsTriage===true,
+    'CAP34-7b triage at 3 waiting, not at 2 fresh');
+  const st3=C.emptyState();
+  const old=C.quickCapture(st3,'فكرة قديمة لم ترتب');
+  old.recordedAt='2026-12-19T08:00:00.000Z';old.date=old.recordedAt;
+  const aged=C.inboxStatus(st3,'2026-12-27T08:00:00.000Z');
+  ok(aged.count===1&&aged.oldestDays===8&&aged.needsTriage===true,
+    'CAP34-7c one item 8 days old needs triage');
+  // v33-shaped state: 60 answers, no inbox tags, zero loss
+  const st4=C.emptyState();
+  QUESTIONS.slice(0,60).forEach(q=>C.applyAnswer(st4,q,q.options[0],null));
+  const restored4=C.normalizeState(
+    Object.assign(C.emptyState(),JSON.parse(JSON.stringify(st4))));
+  ok(restored4.evidence.length===60
+    &&C.inboxItems(restored4).length===0
+    &&C.inboxStatus(restored4).count===0,
+    'CAP34-8 v33-shaped 60-answer state loads, inbox empty, no loss');
+  const pkg=C.exportPackage(st,QUESTIONS);
+  ok(pkg.inbox&&pkg.inbox.count===1&&pkg.inbox.items.length===1
+    &&pkg.inbox.items[0].id===a.id
+    &&pkg.inbox.items[0].body===a.body
+    &&pkg.inbox.items[0].recordedAt===a.recordedAt
+    &&pkg.instructions.includes('لم أرتّبها بعد')
+    &&!/confidence|%/.test(JSON.stringify(pkg.inbox)),
+    'CAP34-9 exportPackage carries inbox, no numeric confidence');
+  const arch=C.readableArchive(st,'2026-12-27T08:00:00.000Z');
+  ok(arch.includes('خطر ببالي شيء عن النوم والعمل (لم أرتبها بعد)')
+    &&arch.includes('فكرة بتاريخ قديم')
+    &&!arch.includes('فكرة بتاريخ قديم (لم أرتبها بعد)'),
+    'CAP34-10 readableArchive marks only the unsorted');
+  const appSrc34=require('fs').readFileSync(__dirname+'/app.js','utf8');
+  const idxSrc34=require('fs').readFileSync(__dirname+'/index.html','utf8');
+  ok(appSrc34.includes('احفظه الآن')&&appSrc34.includes('تفاصيل اختيارية')
+    &&appSrc34.includes('لا أعرف بعد — أرتّبها لاحقاً')
+    &&appSrc34.includes('أفكار لم ترتّبها بعد')
+    &&appSrc34.includes('data-sort-cap')
+    &&appSrc34.includes('حفظته كما هو. رتّبه متى شئت، أو اتركه.')
+    &&appSrc34.includes('لم ترتّب بعد')
+    &&appSrc34.includes("composerType=''")
+    &&idxSrc34.includes('data-ctype=""')&&idxSrc34.includes('كما هي'),
+    'CAP34-11 UI capture-first: text first, triage card, كما هي chip');
+}
+
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
 (async () => {
   const subtle = globalThis.crypto.subtle;

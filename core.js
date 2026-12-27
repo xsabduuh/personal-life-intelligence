@@ -3,7 +3,7 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v34'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v35'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
@@ -168,6 +168,61 @@
     state.evidence.push(ev);
     syncEntities(state);
     return ev;
+  }
+  /* ---- v34: capture first, sort later (GTD inbox lesson) ----
+     Capture and classification are separate phases: forcing a
+     type decision at capture loses thoughts, so the default
+     capture is unsorted — his words saved as-is with an 'inbox'
+     tag, no new state field (v33 states load unchanged). He
+     sorts one at a time, whenever he wants, or never: unsorted
+     is a valid resting state, not an error. Ideas
+     reimplemented, no code copied. */
+  var CAPTURE_TYPES=['event','knowledge','decision','goal','personal'];
+  function quickCapture(state,text,opts){
+    opts=opts||{};
+    var body=String(text||'').trim();
+    if(!body)return null;
+    if(CAPTURE_TYPES.indexOf(opts.type)>=0)
+      return addEvidence(state,{type:opts.type,body:body,source:'user',
+        epistemic:'FACT',occurredAt:opts.occurredAt||null,
+        domain:'thinking',tags:['manual']});
+    return addEvidence(state,{type:'personal',body:body,source:'user',
+      epistemic:'FACT',occurredAt:opts.occurredAt||null,
+      domain:'thinking',tags:['manual','inbox']});
+  }
+  function inboxItems(state){
+    return (state.evidence||[]).filter(function(e){
+      return e.status!=='deleted'&&!e.supersededBy
+        &&e.tags&&e.tags.indexOf('inbox')>=0;})
+      .slice().sort(function(a,b){
+        return String(a.recordedAt||a.date||'')
+          .localeCompare(String(b.recordedAt||b.date||''));});
+  }
+  /* His word sorts it: type set, inbox tag removed, sortedAt
+     stamped. No history entry — sorting is not a correction,
+     and history would show as an older copy of his words.
+     Body, epistemic class and dates stay untouched. */
+  function sortCapture(state,id,type){
+    if(CAPTURE_TYPES.indexOf(type)<0)return null;
+    var ev=evidenceById(state,id);
+    if(!ev||ev.status==='deleted'||ev.supersededBy
+      ||!ev.tags||ev.tags.indexOf('inbox')<0)return null;
+    ev.type=type;
+    ev.tags=ev.tags.filter(function(t){return t!=='inbox';});
+    ev.sortedAt=new Date().toISOString();
+    return ev;
+  }
+  /* An inbox never triaged becomes maintenance debt, so the
+     status says when a gentle triage is due: 3+ waiting, or
+     the oldest waiting a week. Words and counts only. */
+  function inboxStatus(state,nowIso){
+    var items=inboxItems(state);
+    if(!items.length)return {count:0,oldestDays:null,needsTriage:false};
+    var now=nowIso?new Date(nowIso).getTime():Date.now();
+    var oldest=new Date(items[0].recordedAt||items[0].date||now).getTime();
+    var oldestDays=Math.max(0,Math.floor((now-oldest)/86400000));
+    return {count:items.length,oldestDays:oldestDays,
+      needsTriage:items.length>=3||oldestDays>=7};
   }
   /* Edit keeps the previous value + edit date, and says whether it was
      a correction of wrong information or a real change in his life. */
@@ -1055,10 +1110,14 @@
   }
   function exportPackage(state,questions){
     var cov=coverage(state,questions);
+    var inbox=inboxItems(state);
     return stripExportNumbers({kind:'plis-deep-session',version:1,exportedAt:new Date().toISOString(),
       layers:sessionLayers(state),
-      instructions:'اقرأ الحزمة بثلاث طبقات: الأساس أولاً (قيمي وقراراتي المفتوحة وتجاربي الجارية ودروسي)، ثم آخر أسبوعين، ثم الأرشيف عند الحاجة للربط العميق. كل المعلومات موجودة كاملة كما هي، الطبقات ترتيب قراءة لا حذف. حلّل هذه الحزمة واكتشف روابط غير بديهية. أعد JSON فقط (يمكن داخل كتلة كود) بالشكل: {"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"","alternatives":[],"unknowns":[]}],"questions":[{"text":"","domain":"goals","options":["",""]}],"hypotheses":[{"text":"","supportLabel":"يحتاج إلى تحقق"}],"decisions":[{"title":"","options":["",""],"criteria":[""]}]}. القرارات المستوردة تبقى مفتوحة وأنا أختار، لا تحسمها عني. سألصق ردك كما هو في التطبيق. لا تخترع حقائق عني؛ كل اكتشاف مربوط بأدلة موجودة. حقل patternGate يقول حالة صدق الأنماط من أيام تسجيلي الحقيقية: إن كانت الحالة collecting فلا تسمِّ شيئاً نمطاً، وإن كانت early فهي إشارة أولى بحذر، والنمط يعني الحدوث معاً لا أن أحدهما يسبب الآخر.',
+      instructions:'اقرأ الحزمة بثلاث طبقات: الأساس أولاً (قيمي وقراراتي المفتوحة وتجاربي الجارية ودروسي)، ثم آخر أسبوعين، ثم الأرشيف عند الحاجة للربط العميق. كل المعلومات موجودة كاملة كما هي، الطبقات ترتيب قراءة لا حذف. حلّل هذه الحزمة واكتشف روابط غير بديهية. أعد JSON فقط (يمكن داخل كتلة كود) بالشكل: {"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"","alternatives":[],"unknowns":[]}],"questions":[{"text":"","domain":"goals","options":["",""]}],"hypotheses":[{"text":"","supportLabel":"يحتاج إلى تحقق"}],"decisions":[{"title":"","options":["",""],"criteria":[""]}]}. القرارات المستوردة تبقى مفتوحة وأنا أختار، لا تحسمها عني. سألصق ردك كما هو في التطبيق. لا تخترع حقائق عني؛ كل اكتشاف مربوط بأدلة موجودة. حقل patternGate يقول حالة صدق الأنماط من أيام تسجيلي الحقيقية: إن كانت الحالة collecting فلا تسمِّ شيئاً نمطاً، وإن كانت early فهي إشارة أولى بحذر، والنمط يعني الحدوث معاً لا أن أحدهما يسبب الآخر. عناصر inbox أفكار التقطتها ولم أرتّبها بعد؛ عاملها ككلامي كما هو، لا كتصنيف نهائي لنوعها.',
       coverage:cov,values:state.values,
+      inbox:{count:inbox.length,items:inbox.map(function(e){
+        return {id:e.id,body:e.body,
+          recordedAt:e.recordedAt||e.date||null};})},
       evidence:state.evidence.filter(function(e){return e.status!=='deleted';}),
       nodes:state.nodes,links:state.links,hypotheses:state.hypotheses,
       experiments:state.experiments,decisions:state.decisions||[],
@@ -6070,12 +6129,14 @@
       .forEach(function(e){
         L.push('- ('+d10(e.recordedAt||e.date)+'، '
           +(EPISTEMIC_AR[e.epistemic]||'حقيقة صرّحت بها')+') '+e.body
-          +(e.validUntil?' (تصح حتى '+d10(e.validUntil)+')':''));});
+          +(e.validUntil?' (تصح حتى '+d10(e.validUntil)+')':'')
+          +(e.tags&&e.tags.indexOf('inbox')>=0?' (لم أرتبها بعد)':''));});
     });
     var other=ev.filter(function(e){return DOMAINS.indexOf(e.domain)<0;});
     if(other.length){L.push('');L.push('[أخرى]');
       other.forEach(function(e){
-        L.push('- ('+d10(e.recordedAt||e.date)+') '+e.body);});}
+        L.push('- ('+d10(e.recordedAt||e.date)+') '+e.body
+          +(e.tags&&e.tags.indexOf('inbox')>=0?' (لم أرتبها بعد)':''));});}
     if(disc.length){
       L.push('');L.push('اكتشافات وصلتني');L.push('----------------');
       disc.forEach(function(d){
@@ -6126,6 +6187,8 @@
     upsertNode:upsertNode,addLink:addLink,graphLayout:graphLayout,uid:uid,hash:hash,clamp:clamp,
     EPISTEMIC_AR:EPISTEMIC_AR,classifyEvidence:classifyEvidence,supportLabel:supportLabel,
     addEvidence:addEvidence,updateEvidence:updateEvidence,deleteEvidence:deleteEvidence,
+    CAPTURE_TYPES:CAPTURE_TYPES,quickCapture:quickCapture,
+    inboxItems:inboxItems,sortCapture:sortCapture,inboxStatus:inboxStatus,
     createInference:createInference,addCounterEvidence:addCounterEvidence,
     inferenceEvidence:inferenceEvidence,reevaluateInference:reevaluateInference,
     reevaluateDependents:reevaluateDependents,normalizeState:normalizeState,

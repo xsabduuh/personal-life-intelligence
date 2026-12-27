@@ -8,7 +8,7 @@ var state=C.emptyState();
 var _vb=document.getElementById('app-version'); if(_vb&&C.APP_VERSION)_vb.textContent=C.APP_VERSION;
 var currentSec='now', memSearch='', selectedNode=null;
 var selectedGraphId='', graphFrom='', graphTo='', graphPathResult=null;
-var discFilter='all', memFilter='all', discDetail=null, memDetail=null, composerType='event';
+var discFilter='all', memFilter='all', discDetail=null, memDetail=null, composerType=''; /* v34: الالتقاط كما هو أولاً، الترتيب لاحقاً أو أبداً */
 var homeMode=null; /* null | 'question' | 'capture' | 'impq' | 'followup' */
 var impqDismissed=false; /* «ليس الآن» لهذه الجلسة فقط، يعود عند الفتح القادم */
 var followupDismissed=false; /* نفس الشيء لسؤال «لماذا؟» الأعمق */
@@ -296,27 +296,41 @@ function screenHead(kicker,title,desc,withSettings){
     +(withSettings?'<button class="icon-btn" id="go-settings" aria-label="الأدواتي">'+ICON.settings+'</button>':'')
     +'</div>';
 }
+/* v34: التقط الآن، رتّب لاحقاً — النص أولاً وزر الحفظ،
+   والنوع والتاريخ تفاصيل اختيارية مطوية لا تعترض الفكرة. */
 function captureHTML(){
   return '<p class="step-title">ماذا حدث؟</p>'
-    +'<p class="muted">حدث، فكرة، أو قرار. اكتبه بكلماتك، وأنا أربطه بما أعرفه.</p>'
-    +'<label>نوعه؟ اختياري — اتركه كما هو إن أردت</label>'
-    +'<select id="cap-type"><option value="event">حدث</option>'
+    +'<p class="muted">اكتبه بكلماتك كما هو، وأنا أربطه بما أعرفه. '
+    +'الترتيب لاحقاً، أو أبداً.</p>'
+    +'<textarea id="cap-text" placeholder="ماذا حدث أو خطر ببالك؟"></textarea>'
+    +'<button class="btn" id="cap-add">احفظه الآن</button>'
+    +'<details class="fold"><summary>تفاصيل اختيارية</summary>'
+    +'<div class="fold-body">'
+    +'<label>نوعه؟</label>'
+    +'<select id="cap-type"><option value="">لا أعرف بعد — أرتّبها لاحقاً</option>'
+    +'<option value="event">حدث</option>'
     +'<option value="knowledge">فكرة</option><option value="decision">قرار</option>'
     +'<option value="goal">هدف</option></select>'
-    +'<textarea id="cap-text" placeholder="ماذا حدث أو خطر ببالك؟"></textarea>'
-    +'<label>متى حدث؟ (اختياري، إن كان في يوم آخر)</label>'
+    +'<label>متى حدث؟ (إن كان في يوم آخر)</label>'
     +'<input type="date" id="cap-date">'
-    +'<button class="btn" id="cap-add">احفظه</button>'
+    +'</div></details>'
     +'<button class="btn ghost" id="cap-back">رجوع</button>';
 }
 function saveCapture(type,txt,occurredAt){
   var before=state.evidence.length;
-  orchestrate(type==='goal'?'goal.changed':'info.added',
-    {fields:{type:type,body:txt,source:'user',epistemic:'FACT',
-    occurredAt:occurredAt||null,domain:'thinking',tags:['manual']}});
-  save();
-  toast(state.evidence.length>before?'تم الحفظ في ذاكرتك. سأربطه بما أعرفه.'
-    :'هذا مسجل عندي أصلاً؛ التكرار لا يضيف دليلاً جديداً.');
+  var ev=C.quickCapture(state,txt,{type:type||'',
+    occurredAt:occurredAt||null});
+  if(state.evidence.length>before){
+    /* v34 pipeline: re-evaluate relations/signals/insights */
+    orchestrate('reanalyze',{});
+    save();
+    toast(ev&&ev.tags&&ev.tags.indexOf('inbox')>=0
+      ?'حفظته كما هو. رتّبه متى شئت، أو اتركه.'
+      :'تم الحفظ في ذاكرتك. سأربطه بما أعرفه.');
+  }else{
+    save();
+    toast('هذا مسجل عندي أصلاً؛ التكرار لا يضيف دليلاً جديداً.');
+  }
 }
 function heroDiscoveryHTML(item){
   var d=item.d;
@@ -1238,6 +1252,22 @@ function renderNow(){
         +attn.slice(3).map(attnItem).join('')+'</div></details>';
   }
 
+  /* v34: أفكار التقطها ولم يرتّبها — واحدة بلمسة، أو تترك */
+  var inboxNow=C.inboxItems(state);
+  if(inboxNow.length){
+    h+='<div class="card"><div class="step-label">أفكار لم ترتّبها بعد ('
+      +inboxNow.length+')</div>'
+      +'<p class="b">«'+esc(inboxNow[0].body)+'»</p>'
+      +'<p class="muted">رتّب واحدة بلمسة، أو اتركها — هي محفوظة كما هي.</p>'
+      +'<div class="link-row">'
+      +'<button class="link-btn" data-sort-cap="event">حدث</button>'
+      +'<button class="link-btn" data-sort-cap="knowledge">فكرة</button>'
+      +'<button class="link-btn" data-sort-cap="decision">قرار</button>'
+      +'<button class="link-btn" data-sort-cap="goal">هدف</button>'
+      +'<button class="link-btn" data-sort-cap="personal">اتركها كما هي</button>'
+      +'</div></div>';
+  }
+
   /* كل شيء آخر: مطوي بمستوى واحد، لا محذوف */
   var recent=state.evidence.filter(function(e){return e.status!=='deleted';})
     .slice().reverse().slice(0,5);
@@ -1255,7 +1285,9 @@ function renderNow(){
     recent.forEach(function(e){
       h+='<button class="list-item" data-recent="'+esc(e.id)+'"><span class="grow">'
         +'<span class="t">'+esc(e.title)+'</span><br>'
-        +'<span class="b">'+esc(typeLabel(e.type))+' · '+fmtDate(e.date)+'</span></span>'
+        +'<span class="b">'+esc(e.tags&&e.tags.indexOf('inbox')>=0
+            ?'لم ترتّب بعد':typeLabel(e.type))
+        +' · '+fmtDate(e.date)+'</span></span>'
         +'<span class="chev">'+ICON.chev+'</span></button>';});
   }
   h+='</div></details>';
@@ -1317,6 +1349,16 @@ function renderNow(){
   el.querySelectorAll('[data-recent]').forEach(function(b){
     b.addEventListener('click',function(){
       memDetail=b.dataset.recent;show('memory');});});
+  el.querySelectorAll('[data-sort-cap]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var oldest=C.inboxItems(state)[0];
+      if(!oldest)return;
+      if(!C.sortCapture(state,oldest.id,b.dataset.sortCap))return;
+      orchestrate('reanalyze',{});
+      save();
+      var left=C.inboxItems(state).length;
+      toast(left?'تم. بقي '+left+' لم ترتّبها.':'رتّبتها كلها.');
+      render();});});
 }
 
 /* ---------- الاكتشافات + تجاربي ---------- */
@@ -2694,6 +2736,10 @@ document.querySelectorAll('.ctype').forEach(function(b){
     var txt=ta.value.trim();
     if(!txt){toast('اكتب شيئاً أولاً');ta.focus();return;}
     saveCapture(composerType,txt);
+    /* v34: كل التقاط يبدأ من «كما هي» من جديد */
+    composerType='';
+    document.querySelectorAll('.ctype').forEach(function(x){
+      x.classList.toggle('active',x.dataset.ctype==='');});
     ta.value='';ta.style.height='auto';
     if(types)types.hidden=true;
     if(plus)plus.setAttribute('aria-expanded','false');
