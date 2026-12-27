@@ -1469,6 +1469,13 @@ function renderNow(){
     else if(stratNow.conflicts.length)attn.push({dot:'warn',
       t:'تعارض بين أهدافك',b:stratNow.conflicts[0].title,
       act:'strategic'});
+    if(!blockedGoal){
+      var resBlocked=C.resourceAnalysis(state).feasibility
+        .filter(function(f){return f.status==='BLOCKED';})[0];
+      if(resBlocked)attn.push({dot:'warn',
+        t:'هدف متعطّل بموارده المسجلة',
+        b:resBlocked.text+' — '+resBlocked.reason,
+        act:'resources'});}
   }catch(e){}
   var obNow=currentOpportunities();
   var obItem=obNow.blindSpots[0]||obNow.opportunities[0];
@@ -1608,7 +1615,7 @@ function renderNow(){
       else if(a==='impq'){impqDismissed=false;homeMode='impq';render();window.scrollTo(0,0);}
       else if(a==='fu'){followupDismissed=false;homeMode='followup';render();window.scrollTo(0,0);}
       else if(a==='decision-review'&&dueDec){openDecision(dueDec.id);}
-      else if(a==='lesson'||a==='strategic'){show('decisions');}
+      else if(a==='lesson'||a==='strategic'||a==='resources'){show('decisions');}
       else if(a==='signal'||a==='opportunity'||a==='stale'||a==='silent'){discFilter='analysis';show('discoveries');}
       else if(a==='merge'){show('memory');
         var mp=document.getElementById('merge-proposals');
@@ -2153,6 +2160,7 @@ function analysisHTML(){
     h+='<p class="muted">و'+ob.hiddenCount
       +' عنصراً أخفيته أو حللته، لا أعرضه عليك.</p>';
   h+=strategicConflictsHTML();
+  h+=resourceConflictsHTML();
   h+=silentLinksHTML();
   /* contradictions with opposing evidence */
   var contradicted=(state.inferences||[]).concat(
@@ -2826,6 +2834,133 @@ function bindStrategic(root){
         ?{goalId:b.dataset.stratGoal,result:w}:null;
       render();});});
 }
+/* ---- v42 مواردك وجدوى أهدافك: داخل «قراراتي وتجاربي» قرب
+   الاستراتيجية لأنه قسم القرار والتنفيذ، وتعارضات الموارد في
+   «اكتشافات/نظرة أعمق»، وتنبيه عائق واحد في «يومي» عند اللزوم.
+   لا قسم سادس، تفاصيل متدرجة خلف «أرني الدليل»، والمجهول
+   يظهر مجهولاً بلا أرقام مخترعة ولا قرار نيابة عنه. ---- */
+function resourceCardHTML(r){
+  var h='<div class="disc-card"><div class="disc-type '
+    +(r.availability==='unavailable'?'warn'
+      :r.availability==='available'?'green':'violet')+'">'
+    +esc(r.kindLabel)+' · '+esc(r.availabilityLabel)+'</div>'
+    +'<div class="disc-title">'+esc(r.text)+'</div>'
+    +'<p class="muted">'+esc(r.certaintyLabel)+' · '
+    +esc(r.freshnessLabel)+' · '+esc(r.completenessLabel)
+    +'<br>'+esc(r.valueText)+' · '+esc(r.sourceLabel)
+    +(r.updatedAt?' · آخر تحديث '+fmtDate(r.updatedAt):'')
+    +'</p>';
+  if(r.dependentGoals.length)
+    h+='<p class="muted">تعتمد عليه أهداف مسجلة: '
+      +esc(r.dependentGoals.map(function(g){
+        return g.text;}).join('؛ '))+'</p>';
+  h+='<details><summary>أرني الدليل والناقص</summary>';
+  if(r.constraints.length)
+    h+='<p class="muted">قيود حوله: '
+      +esc(r.constraints.join('؛ '))+'</p>';
+  if(r.unknowns.length)
+    h+='<p class="muted">ما لا أعرفه عنه: '
+      +esc(r.unknowns.join('؛ '))+'</p>';
+  h+='<p class="muted">مجال استعماله المسجل: '
+    +esc(r.domainLabel||'غير محدد')+'</p></details></div>';
+  return h;
+}
+function feasibilityCardHTML(f,exec){
+  var h='<div class="disc-card"><div class="disc-type '
+    +(f.status==='BLOCKED'?'warn'
+      :f.status==='FEASIBLE'?'green':'violet')+'">جدوى هدف · '
+    +esc(f.statusLabel)+'</div>'
+    +'<div class="disc-title">'+esc(f.text)+'</div>'
+    +'<p class="disc-desc">'+esc(f.reason)+'</p>'
+    +'<p class="muted"><b>إجراءك التالي واحد:</b> '
+    +esc(f.nextAction)+'</p>';
+  if(f.requirements.length){
+    h+='<div class="sec-label">المتوفر مقابل المطلوب</div>';
+    f.requirements.forEach(function(r){
+      h+='<p class="muted"><b>'+esc(r.kindLabel)+':</b> '
+        +esc(r.statusLabel)+'<br>المطلوب: '
+        +esc(r.requiredText)+'<br>المتوفر: '
+        +esc(r.availableText)+'</p>';});
+  }
+  h+='<details><summary>تنفيذه مرحلة مرحلة والدليل</summary>';
+  if(exec)exec.stages.forEach(function(st,idx){
+    h+='<p class="muted"><b>'+(idx+1)+'.</b> '
+      +esc(st.stageTitle)
+      +(st.needed.length?'<br>يلزم: '
+        +esc(st.needed.join('، ')):'')
+      +(st.available.length?'<br>متوفر مسجل: '
+        +esc(st.available.join('؛ ')):'')
+      +(st.gaps.length?'<br>ناقص: '
+        +esc(st.gaps.join('؛ ')):'')
+      +(st.constraints.length?'<br>قيود: '
+        +esc(st.constraints.join('؛ ')):'')
+      +'<br>إجراء تالٍ واحد: '+esc(st.nextAction)
+      +(st.completionCriterion?'<br>معيار اكتمالها: '
+        +esc(st.completionCriterion):'')+'</p>';});
+  if(f.unknowns.length)
+    h+='<p class="muted">ما لا أعرفه: '
+      +esc(f.unknowns.join('؛ '))+'</p>';
+  h+='<p class="muted">الحكم من كلامك المسجل فقط؛ '
+    +'لا نسبة نجاح ولا قرار نيابة عنك.</p></details></div>';
+  return h;
+}
+function resourcesHTML(){
+  var a;
+  try{a=C.resourceAnalysis(state);}catch(e){return '';}
+  var h='<div class="sec-label">مواردك وجدوى أهدافك</div>';
+  if(!a.resources.length&&!a.feasibility.length)
+    return h+'<p class="empty-line">لا موارد ولا أهداف مسجلة '
+      +'بعد. كلما سجلت وقتك ومالك ومهاراتك وأدواتك بكلماتك، '
+      +'ربطتها بأهدافك هنا بلا تخمين.</p>';
+  h+='<p class="muted">'+esc(a.note)+'</p>';
+  a.feasibility.slice(0,6).forEach(function(f){
+    var exec=a.execution.filter(function(x){
+      return x.goalId===f.goalId;})[0];
+    h+=feasibilityCardHTML(f,exec);});
+  if(a.resources.length){
+    h+='<div class="sec-label">مواردك المسجلة</div>';
+    a.resources.slice(0,6).forEach(function(r){
+      h+=resourceCardHTML(r);});
+    if(a.resources.length>6)
+      h+='<p class="muted">وعندك موارد مسجلة أخرى؛ أظهر '
+        +'الأقرب لأهدافك أولاً حتى لا تزدحم الشاشة.</p>';
+  }
+  if(a.suggestions.length){
+    h+='<div class="sec-label">ملاحظات على استعمال مواردك</div>';
+    a.suggestions.slice(0,4).forEach(function(s){
+      h+='<div class="disc-card"><div class="disc-type violet">'
+        +'ملاحظة موارد</div><div class="disc-title">'
+        +esc(s.title)+'</div><p class="disc-desc">'
+        +esc(s.reason)+'</p><p class="muted">التكلفة: '
+        +esc(s.cost)+' · المقايضة: '+esc(s.tradeoff)
+        +'<br>'+esc(s.note)+'</p></div>';});
+  }
+  return h;
+}
+function resourceConflictsHTML(){
+  var a;
+  try{a=C.resourceAnalysis(state);}catch(e){return '';}
+  var list=a.conflicts.filter(function(c){
+    return !c.alsoStrategic;});
+  if(!list.length)return '';
+  var h='<div class="sec-label">تعارضات مواردك</div>';
+  list.slice(0,4).forEach(function(c){
+    h+='<div class="disc-card"><div class="disc-type warn">'
+      +'خطر · تعارض موارد · الشدة '+esc(c.severity)+'</div>'
+      +'<div class="disc-title">'+esc(c.title)+'</div>'
+      +'<p class="disc-desc">'+esc(c.reason)+'</p>'
+      +'<details><summary>أرني الدليل وخيارات المعالجة</summary>'
+      +c.evidenceRefs.map(function(r){
+        return '<p class="muted">«'+esc(r.text)+'»</p>';}).join('')
+      +'<p class="muted">'+esc(c.severityRule)+'</p>'
+      +(c.missing.length?'<p class="muted">ما لا نعرفه: '
+        +esc(c.missing.join('؛ '))+'</p>':'')
+      +'<p class="muted">خيارات معالجة، والقرار لك: '
+      +esc(c.options.join('؛ '))+'</p>'
+      +'<p class="muted">'+esc(c.note)+'</p></details></div>';
+  });
+  return h;
+}
 function renderDecisions(){
   var el=$('#sec-decisions');
   var h=screenHead('','قراراتي وتجاربي',
@@ -2833,6 +2968,7 @@ function renderDecisions(){
   h+='<button class="btn" id="dec-new">عندي قرار جديد — ساعدني أفكر</button>';
   h+=waitingHTML();
   h+=strategicHTML();
+  h+=resourcesHTML();
   h+=decisionsListHTML();
   h+=experimentsHTML();
   h+=learningHTML();

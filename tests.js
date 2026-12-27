@@ -4014,6 +4014,283 @@ ok(!/%|احتمال \d/.test(JSON.stringify(o6.insights)),
 }
 
 
+// ---- v42 Resource & Execution acceptance (RES42-1..14) ----
+{
+  const mk=()=>C.normalizeState(C.emptyState());
+  const ev=(s,body,type,domain,tags)=>C.addEvidence(s,
+    {body,type:type||'personal',domain:domain||'thinking',
+     tags:tags||['manual'],source:'user',epistemic:'FACT'});
+  const goal=(s,body,domain)=>ev(s,body,'goal',domain||'goals',['goal']);
+  const analysis=s=>C.resourceAnalysis(s);
+  const feas=(a,t)=>a.feasibility.filter(f=>f.text.includes(t))[0];
+
+  // 1 time conflict: two goals, one recorded unavailable time
+  const s1=mk();
+  goal(s1,'هدف دراسة الفرنسية كل يوم ساعة','learning');
+  goal(s1,'هدف ممارسة الرياضة كل يوم ساعة','health');
+  ev(s1,'وقتي ضيق لا وقت عندي ساعة كل يوم للدراسة والرياضة',
+    'personal','time',['constraint']);
+  const a1=analysis(s1);
+  ok(a1.conflicts.some(c=>c.type==='time'
+      &&c.severity==='عالية'&&c.goalIds.length===2
+      &&c.evidenceRefs.length>=3&&c.options.length>=2)
+    &&feas(a1,'الفرنسية').status==='BLOCKED',
+    'RES42-1 time conflict, verbal severity, feasibility blocked');
+
+  // 2 money conflict: limited recorded budget on a money goal
+  const s2=mk();
+  goal(s2,'هدف شراء أدوات العمل بالمال','money');
+  ev(s2,'ميزانيتي محدودة مال قليل لأدوات العمل',
+    'personal','money',['resource']);
+  const a2=analysis(s2);
+  const f2=feas(a2,'أدوات العمل');
+  ok(f2.status==='FEASIBLE_WITH_CONDITIONS'
+    &&f2.requirements.some(r=>r.kind==='money'
+      &&r.status==='limited')
+    &&a2.resources[0].kind==='money'
+    &&a2.resources[0].availability==='limited',
+    'RES42-2 limited money: feasible with conditions, not blocked');
+
+  // 3 one recorded resource serving several goals
+  const s3=mk();
+  goal(s3,'هدف بيع العصير في السوق صباحاً','work');
+  goal(s3,'هدف توصيل العصير للزبائن صباحاً','work');
+  ev(s3,'خلاط العصير الكبير عندي متاح للبيع والتوصيل صباحاً',
+    'resource','work',['resource']);
+  const a3=analysis(s3);
+  ok(a3.resources.some(r=>r.dependentGoalIds.length===2)
+    &&a3.conflicts.some(c=>c.type==='shared-resource'
+      &&c.goalIds.length===2)
+    &&a3.suggestions.some(x=>x.kind==='repeated-use'
+      &&x.recommendation===null),
+    'RES42-3 shared resource across goals, no reallocation advice');
+
+  // 4 unconfirmed (imported) resource never counts as confirmed
+  const s4=mk();
+  goal(s4,'هدف بيع العصير في السوق','work');
+  s4.evidence.push({id:C.uid('ev'),type:'resource',title:'خلاط',
+    body:'خلاط العصير متاح للبيع في السوق',source:'imported',
+    epistemic:'INFERENCE',status:'active',domain:'work',
+    tags:['resource'],recordedAt:new Date().toISOString(),
+    date:new Date().toISOString(),history:[],entityIds:[]});
+  const a4=analysis(s4);
+  ok(a4.resources[0].certainty==='estimated'
+    &&feas(a4,'بيع العصير').status==='FEASIBLE_WITH_CONDITIONS'
+    &&feas(a4,'بيع العصير').reason.includes('غير مؤكد'),
+    'RES42-4 unconfirmed resource: conditions, never feasible');
+
+  // 5 missing skill blocks with its evidence
+  const s5=mk();
+  goal(s5,'هدف بيع التصوير الاحترافي في السوق','work');
+  ev(s5,'ينقصني مهارة التصوير الاحترافي لا أجيد البيع في السوق',
+    'personal','work',['constraint']);
+  const a5=analysis(s5);
+  ok(feas(a5,'التصوير الاحترافي').status==='BLOCKED'
+    &&a5.conflicts.some(c=>c.type==='skill-gap'
+      &&c.severity==='عالية'),
+    'RES42-5 missing skill blocks feasibility');
+
+  // 6 budget insufficient only from both explicit amounts
+  const s6=mk();
+  goal(s6,'هدف شراء كاميرا التصوير يحتاج 2000 درهم','work');
+  ev(s6,'ميزانيتي 500 درهم لشراء كاميرا التصوير',
+    'personal','money',['resource']);
+  const a6=analysis(s6),f6=feas(a6,'كاميرا التصوير');
+  ok(f6.status==='BLOCKED'&&f6.budgetShort
+    &&f6.requiredAmount===2000&&f6.availableAmount===500
+    &&a6.conflicts.some(c=>c.type==='budget-insufficient'),
+    'RES42-6 budget short: both amounts from his own words');
+
+  // 7 stale resource information forces reassessment
+  const s7=mk();
+  goal(s7,'هدف بيع العصير في السوق','work');
+  const r7=ev(s7,'خلاط العصير عندي متاح للبيع في السوق',
+    'resource','work',['resource']);
+  r7.recordedAt=new Date(Date.now()-90*864e5).toISOString();
+  r7.date=r7.recordedAt;
+  const a7=analysis(s7);
+  ok(a7.resources[0].stale
+    &&feas(a7,'بيع العصير').status==='NEEDS_REASSESSMENT'
+    &&a7.conflicts.some(c=>c.type==='stale-resource'),
+    'RES42-7 stale resource: needs reassessment, not trusted');
+
+  // 8 availability change re-evaluates feasibility + history
+  const s8=mk();
+  goal(s8,'هدف بيع العصير في السوق صباحاً','work');
+  const r8=ev(s8,'خلاط العصير عندي متاح للبيع في السوق صباحاً',
+    'resource','work',['resource']);
+  ev(s8,'أول خطوة بيع العصير في السوق صباحاً غداً',
+    'personal','work',['goal-step']);
+  C.syncResourceReviews(s8);
+  const before8=s8.resourceReviews[0].status;
+  C.updateEvidence(s8,r8.id,
+    'خلاط العصير معطّل غير متاح للبيع في السوق صباحاً',
+    {kind:'change'});
+  C.syncResourceReviews(s8);
+  ok(before8==='FEASIBLE'
+    &&s8.resourceReviews[0].status==='BLOCKED'
+    &&s8.resourceReviews[0].history.length>=2
+    &&s8.resourceReviews[0].history.some(h=>
+      h.reason.includes('أعيد تقييم الجدوى')),
+    'RES42-8 availability change: feasible to blocked, history kept');
+
+  // 9 goal depending on exactly one recorded resource
+  const s9=mk();
+  goal(s9,'هدف بيع التصوير في السوق','work');
+  ev(s9,'كاميرا التصوير هي موردي الوحيد عندي للبيع في السوق',
+    'resource','work',['resource']);
+  ev(s9,'السوق مزدحم والمنافسة قوية في بيع التصوير',
+    'personal','work',['constraint']);
+  ok(analysis(s9).conflicts.some(c=>c.type==='single-point'
+      &&c.goalIds.length===1),
+    'RES42-9 single-resource dependency is a bottleneck');
+
+  // 10 two plans competing for one limited recorded tool
+  const s10=mk();
+  goal(s10,'هدف بيع العصير في السوق صباحاً','work');
+  goal(s10,'هدف توصيل العصير للزبائن صباحاً','work');
+  ev(s10,'خلاط العصير واحد محدود عندي للبيع والتوصيل صباحاً',
+    'resource','work',['resource']);
+  const a10=analysis(s10);
+  ok(a10.conflicts.some(c=>c.type==='shared-resource'
+      &&c.goalIds.length===2&&c.severity==='متوسطة'),
+    'RES42-10 plans compete for one limited resource');
+
+  // 11 absent value is never invented
+  const s11=mk();
+  goal(s11,'هدف شراء كاميرا التصوير بالمال','work');
+  const a11=analysis(s11),f11=feas(a11,'كاميرا التصوير');
+  const sum11=C.resourceSummary(s11);
+  const hasNumber=v=>typeof v==='number'
+    ||(v&&typeof v==='object'
+      &&Object.keys(v).some(k=>hasNumber(v[k])));
+  ok(f11.requiredAmount===null&&f11.availableAmount===null
+    &&f11.status==='INSUFFICIENT_DATA'
+    &&f11.requirements.every(r=>
+      r.requiredText.includes('غير مسجل'))
+    &&!hasNumber(sum11)&&!/%/.test(JSON.stringify(sum11)),
+    'RES42-11 absent amount stays unknown, summary words only');
+
+  // 12 reassessment after a new recorded resource arrives
+  const s12=mk();
+  goal(s12,'هدف بيع العصير في السوق صباحاً','work');
+  C.syncResourceReviews(s12);
+  const st12=s12.resourceReviews[0].status;
+  ev(s12,'خلاط العصير عندي متاح للبيع في السوق صباحاً',
+    'resource','work',['resource']);
+  ev(s12,'أول خطوة بيع العصير في السوق صباحاً غداً',
+    'personal','work',['goal-step']);
+  C.syncResourceReviews(s12);
+  ok(st12==='INSUFFICIENT_DATA'
+    &&s12.resourceReviews[0].status==='FEASIBLE'
+    &&s12.resourceReviews[0].history.length>=2,
+    'RES42-12 new resource re-evaluates feasibility');
+
+  // 13 no duplicates on re-analysis / re-sync / insight sync
+  C.syncResourceReviews(s3);C.syncResourceReviews(s3);
+  C.syncInsights(s3);C.syncInsights(s3);
+  const confIds13=analysis(s3).conflicts.map(c=>c.id);
+  const resIns13=s3.insights.filter(i=>i.sourceKind==='resource');
+  const stratIns13=s3.insights.filter(i=>
+    i.sourceKind==='strategic');
+  ok(new Set(confIds13).size===confIds13.length
+    &&s3.resourceReviews.length===2
+    &&new Set(resIns13.map(i=>i.sourceId)).size
+      ===resIns13.length
+    &&new Set(stratIns13.map(i=>i.sourceId)).size
+      ===stratIns13.length,
+    'RES42-13 re-sync duplicates no conflict, review or insight');
+
+  // 14 pipeline failure leaves resource state untouched
+  const s14=mk();
+  goal(s14,'هدف بيع العصير في السوق','work');
+  C.syncResourceReviews(s14);
+  const snap14=JSON.stringify(s14);
+  const r14=C.processEvent(s14,{type:'info.added',
+    payload:{body:'معلومة جديدة عن بيع العصير',type:'personal',
+      domain:'work',tags:['manual']},questions:QUESTIONS},
+    {failAtStage:'InsightManagement'});
+  ok(!r14.ok&&r14.rolledBack&&JSON.stringify(s14)===snap14,
+    'RES42-14 pipeline failure rolls back resource state too');
+
+  // extras: gap question, export, archive, UI, 60, empty, old
+  const sX=mk();
+  goal(sX,'هدف تعلم الرسم بالألوان','learning');
+  const gapsX=C.detectKnowledgeGaps(sX)
+    .filter(g=>g.type==='resource-feasibility');
+  ok(gapsX.length===1
+    &&gapsX[0].questionText.includes('المورد المتاح'),
+    'RES42-X one resource gap question when it changes feasibility');
+  const candX=C.adaptiveQuestions(sX,QUESTIONS).candidates
+    .filter(c=>c.gapType==='resource-feasibility')[0];
+  const ansX=candX&&C.answerAdaptiveQuestion(sX,candX,
+    {optionId:'known',
+     freeText:'عندي ساعة كل يوم للرسم بالألوان ووقتي متاح'},
+    QUESTIONS);
+  ok(!!ansX&&C.detectKnowledgeGaps(sX)
+      .filter(g=>g.type==='resource-feasibility').length===0,
+    'RES42-X his answer closes the resource gap');
+  const pkg42=C.exportPackage(s3,QUESTIONS);
+  ok(!!pkg42.resources
+    &&pkg42.resources.resources.length>=1
+    &&!/confidence|%/.test(JSON.stringify(pkg42.resources)),
+    'RES42-X export carries resources in words only');
+  ok(C.readableArchive(s3).includes('مواردي وجدوى أهدافي'),
+    'RES42-X readable archive carries resources and feasibility');
+  const appSrc42=require('fs')
+    .readFileSync(__dirname+'/app.js','utf8');
+  ok(appSrc42.includes('مواردك وجدوى أهدافك')
+    &&appSrc42.includes('تعارضات مواردك')
+    &&appSrc42.includes('المتوفر مقابل المطلوب')
+    &&appSrc42.includes('إجراءك التالي واحد')
+    &&appSrc42.includes("act:'resources'"),
+    'RES42-X UI: resources, conflicts, available-vs-required, daily alert');
+  const exec8=analysis(s8).execution[0];
+  ok(exec8&&exec8.stages.length>=3
+    &&exec8.stages.every(st=>st.nextAction
+      &&st.completionCriterion!==undefined),
+    'RES42-X execution stages carry one next action and a criterion');
+  const sU=mk();
+  ev(sU,'مهارة التصوير عندي غير مستغلة','knowledge','work',
+    ['skill','resource-unused']);
+  const aU=analysis(sU);
+  ok(aU.suggestions.some(x=>x.kind==='unused'
+      &&x.recommendation===null
+      &&x.cost.includes('غير مسجلة')),
+    'RES42-X unused resource noted, no reallocation recommendation');
+  const sC=mk();
+  goal(sC,'هدف ادخار مال لشراء أدوات العمل','money');
+  ev(sC,'عندي دين والتزام شهري يستهلك مال ادخار أدوات العمل',
+    'personal','money',['commitment']);
+  ok(analysis(sC).conflicts.some(c=>
+      c.type==='commitment-drain'),
+    'RES42-X recorded commitment drains a goal');
+  const gs42=mk();
+  QUESTIONS.forEach(q=>C.applyAnswer(gs42,q,q.options[0],null));
+  const t42=Date.now();
+  const a42=analysis(gs42);
+  C.syncResourceReviews(gs42);
+  ok(Object.keys(gs42.answers).length===60
+    &&a42.resources.length<=40&&a42.feasibility.length<=15
+    &&Date.now()-t42<3000,
+    'RES42-X 60 answers: bounded resources, fast, no flood');
+  const empty42=analysis(mk());
+  ok(empty42.resources.length===0
+    &&empty42.feasibility.length===0
+    &&empty42.conflicts.length===0
+    &&empty42.suggestions.length===0,
+    'RES42-X empty memory invents no resources');
+  const old42=mk();
+  QUESTIONS.forEach(q=>C.applyAnswer(old42,q,q.options[0],null));
+  const raw42=JSON.parse(JSON.stringify(old42));
+  delete raw42.resourceReviews;
+  const restored42=C.normalizeState(raw42);
+  ok(Object.keys(restored42.answers).length===60
+    &&Array.isArray(restored42.resourceReviews),
+    'RES42-X old backup restores, registry added empty');
+}
+
+
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
 (async () => {
   const subtle = globalThis.crypto.subtle;

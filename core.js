@@ -3,11 +3,11 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v41'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v42'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null},revalidationStates:{},reconcileQueue:[],silentLinkStates:{},questionPace:[],insights:[],pipelineLog:[],knowledgeGaps:[],questionRecords:[],learningRecords:[],personalModelHistory:[],strategicReviews:[]};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null},revalidationStates:{},reconcileQueue:[],silentLinkStates:{},questionPace:[],insights:[],pipelineLog:[],knowledgeGaps:[],questionRecords:[],learningRecords:[],personalModelHistory:[],strategicReviews:[],resourceReviews:[]};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
@@ -91,40 +91,6 @@
       var depends=inferenceRefs(inf).some(function(r){return r.evidenceId===evidenceId;});
       if(depends){reevaluateInference(state,inf,reason);touched.push(inf);}
     });
-    try{var stratA=strategicAnalysis(state,nowIso);
-      stratA.conflicts.slice(0,6).forEach(function(c){
-        add('strategic',c.id,'strategic-conflict',
-          'تعارض استراتيجي',c.title,c.nature,
-          c.evidenceRefs,c.nature,c.unknowns,
-          c.goalIds.map(function(gid){
-            return {kind:'goal',id:gid};}),
-          'NEEDS_REVIEW','توجد أدلة متعارضة',null,
-          {category:'contradiction'});});
-      stratA.bottlenecks.slice(0,6).forEach(function(bn){
-        add('strategic',bn.id,'strategic-bottleneck',
-          'اختناق في مسار أهدافك',bn.title,bn.reason,
-          bn.evidenceRefs,bn.reason,bn.unknowns,
-          bn.goalIds.map(function(gid){
-            return {kind:'goal',id:gid};}),
-          'NEEDS_REVIEW','يحتاج إلى تحقق',null,
-          {category:'risk'});});
-      stratA.relations.filter(function(r){
-          return r.type==='serves'||r.type==='together';})
-        .slice(0,6).forEach(function(r){
-          add('strategic',r.id,'strategic-opportunity',
-            'فرصة استراتيجية',
-            r.label+': «'+((stratA.goals.filter(function(g){
-              return g.goalId===r.fromGoalId;})[0]||{}).text||'')
-              +'» و«'+((stratA.goals.filter(function(g){
-              return g.goalId===r.toGoalId;})[0]||{}).text||'')
-              +'»',
-            r.reason,r.evidenceRefs,r.reason,
-            ['ما أول خطوة تجمعهما فعلاً؟'],
-            [{kind:'goal',id:r.fromGoalId},
-             {kind:'goal',id:r.toGoalId}],
-            'ACTIVE','دعم جزئي',null,
-            {category:'opportunity'});});
-    }catch(e){}
     Object.keys(state.hypotheses||{}).forEach(function(id){
       var h=state.hypotheses[id];
       if((h.evidence||[]).indexOf(evidenceId)>=0){
@@ -442,6 +408,12 @@
        themselves stay recorded evidence, never duplicated. */
     state.strategicReviews=Array.isArray(state.strategicReviews)
       ?state.strategicReviews.filter(function(r){
+        return r&&typeof r==='object'&&r.id&&r.goalId;}) :[];
+    /* v42 additive: feasibility review records per goal.
+       Old states/backups gain an empty registry; resources
+       themselves stay recorded evidence, never duplicated. */
+    state.resourceReviews=Array.isArray(state.resourceReviews)
+      ?state.resourceReviews.filter(function(r){
         return r&&typeof r==='object'&&r.id&&r.goalId;}) :[];
     /* v36 audit: do NOT sync insights here. normalizeState has
        no question bank, so syncing here generated discoveries
@@ -1205,6 +1177,7 @@
       experiments:state.experiments,decisions:state.decisions||[],
       outcomes:state.outcomes||[],learning:learningSummaryV40(state),
       strategic:strategicSummary(state),
+      resources:resourceSummary(state),
       weekly:weeklySummary(state),staleFacts:staleFacts(state),
       patternGate:patternGateSummary(state),
       reconcile:reconcileSummary(state),
@@ -7253,6 +7226,768 @@
   }
 
 
+  /* ---- v42: Resource & Execution Intelligence ----
+     Audit first: resources already live as recorded evidence
+     (type/tag resource, skill, resource-unused, constraint,
+     commitment, person+support, opportunity), goals/paths/
+     conflicts/bottlenecks are v41 strategicAnalysis, gaps are
+     v37, insights v34/v36, outcomes/lessons v40. What was
+     missing: one resource model over his recorded words only,
+     available-vs-required per goal, resource conflicts with
+     declared verbal severity, feasibility in words (never a
+     success chance), execution needs per v41 path stage, and
+     resource-use observations that never recommend moving a
+     resource without recorded cost and trade-off.
+     Hard rules: a resource exists only if he recorded it —
+     needing one never creates ownership; an absent amount
+     stays unknown, never calculated; amounts are compared
+     only when both sides are explicit in his own words with
+     the same unit; lexical rules are declared below, no
+     language understanding is claimed; no decision is taken
+     for him. */
+  var RESOURCE_KIND_AR={time:'وقت',money:'مال أو ميزانية',
+    skill:'مهارة',knowledge:'معرفة',tool:'أداة أو وسيلة',
+    'person-support':'شخص داعم مسجل',energy:'طاقة أو صحة',
+    opportunity:'فرصة مسجلة',commitment:'التزام يستهلك',
+    resource:'مورد مسجل'};
+  var RESOURCE_AVAIL_AR={available:'متاح بحسب كلامك',
+    limited:'محدود بحسب كلامك',
+    unavailable:'غير متاح بحسب كلامك',
+    unused:'عندك ولا تستعمله بحسب كلامك',
+    unknown:'توفره غير واضح من كلامك'};
+  var RESOURCE_CERTAINTY_AR={confirmed:'مؤكد من كلامك',
+    estimated:'غير مؤكد — من مصدر مستورد أو استنتاج',
+    unknown:'غير معروف المصدر'};
+  var FEASIBILITY_AR={FEASIBLE:'ممكن بمواردك المسجلة',
+    FEASIBLE_WITH_CONDITIONS:'ممكن بشروط مسجلة',
+    BLOCKED:'متعطّل بعائق مسجل',
+    INSUFFICIENT_DATA:'لا معلومات كافية للحكم',
+    NEEDS_REASSESSMENT:'يحتاج إعادة تقييم — تغيّرت موارده أو قَدُمت'};
+  var RES_TIME_WORDS=['وقت','وقتي','ساعة','ساعات','ساعتين','دقيقة',
+    'دقائق','يومياً','أسبوعياً','كل يوم','كل أسبوع','فراغ'];
+  var RES_MONEY_WORDS=['مال','مالي','راتب','راتبي','دخل','دخلي',
+    'ميزانية','ميزانيتي','ادخار','توفير','مبلغ','فلوس','مصروف',
+    'مصاريف','هامش','ثمن','تكلفة','درهم','دراهم'];
+  var RES_SKILL_WORDS=['مهارة','مهارات','أجيد','اجيد','أتقن','اتقن',
+    'خبرة','احتراف','مستواي'];
+  var RES_KNOWLEDGE_WORDS=['أعرف','اعرف','معرفة','شهادة','دبلوم',
+    'دراسة سابقة','معلومات'];
+  var RES_TOOL_WORDS=['هاتف','هاتفي','حاسوب','كمبيوتر','كاميرا',
+    'خلاط','أداة','أدوات','جهاز','سيارة','دراجة','إنترنت','انترنت',
+    'تطبيق','برنامج','معدات','معداتي'];
+  var RES_PERSON_WORDS=['يساعدني','يدعمني','يساندني','دعم','مساعدة'];
+  var RES_ENERGY_WORDS=['طاقة','طاقتي','نشاط','نوم','نومي','تعب',
+    'إرهاق','ارهاق','صحة','صحتي'];
+  var RES_COMMIT_WORDS=['التزام','التزامات','دين','قرض','كراء',
+    'مصاريف ثابتة','أقساط','اقساط'];
+  var RES_OPP_WORDS=['فرصة','فرص'];
+  var RES_UNAVAILABLE_WORDS=['غير متاح','لا أملك','لا املك',
+    'ليس عندي','ما عندي','نفد','انتهى','لا وقت','لا مال',
+    'لا أجيد','لا اجيد','لا أعرف','لا اعرف','ينقصني','مكسور',
+    'معطّل','معطل','توقف','لا أستطيع','لا استطيع'];
+  var RES_LIMITED_WORDS=['ضيق','محدود','محدودة','قليل','قليلة',
+    'أحياناً','احيانا','فقط','بالكاد'];
+  var RES_UNUSED_WORDS=['غير مستغل','لا أستعمل','لا استعمل',
+    'لا أستخدم','لا استخدم','نائم','مهمل'];
+  var RES_AVAILABLE_WORDS=['عندي','لدي','أملك','املك','متاح',
+    'ميزانيتي','راتبي','دخلي','هاتفي',
+    'أستطيع','استطيع','أجيد','اجيد','أتقن','اتقن','عندها','عنده'];
+  var RES_STALE_DAYS=45; /* same horizon as staleFacts v24 */
+  function resAmounts(text){
+    var t=String(text||'').replace(/[٠-٩]/g,function(d){
+      return '٠١٢٣٤٥٦٧٨٩'.indexOf(d);});
+    var out=[],m,re=/(\d[\d\s]*\d|\d)\s*(درهم|دراهم|dh|د\.م)/gi;
+    while((m=re.exec(t))!==null){
+      var n=parseInt(m[1].replace(/\s+/g,''),10);
+      if(!isNaN(n))out.push(n);}
+    return out;
+  }
+  function resKindsOf(e){
+    var tags=e.tags||[],kinds=[];
+    function has(words){return stratHasWords(e,words);}
+    if(tags.indexOf('commitment')>=0||tags.indexOf('debt')>=0
+        ||has(RES_COMMIT_WORDS))kinds.push('commitment');
+    if(tags.indexOf('skill')>=0||has(RES_SKILL_WORDS))
+      kinds.push('skill');
+    if((tags.indexOf('person')>=0&&tags.indexOf('support')>=0)
+        ||has(RES_PERSON_WORDS))kinds.push('person-support');
+    if(has(RES_MONEY_WORDS)||(e.domain==='money'
+        &&(tags.indexOf('resource')>=0
+          ||tags.indexOf('constraint')>=0)))kinds.push('money');
+    if(has(RES_TOOL_WORDS))kinds.push('tool');
+    if(has(RES_TIME_WORDS)||tags.indexOf('time')>=0
+        ||tags.indexOf('project-time')>=0
+        ||(e.domain==='time'&&tags.indexOf('constraint')>=0))
+      kinds.push('time');
+    if(has(RES_ENERGY_WORDS))kinds.push('energy');
+    if(e.type==='knowledge'||has(RES_KNOWLEDGE_WORDS))
+      kinds.push('knowledge');
+    if(tags.indexOf('opportunity')>=0||has(RES_OPP_WORDS))
+      kinds.push('opportunity');
+    if(!kinds.length&&(e.type==='resource'
+        ||tags.indexOf('resource')>=0
+        ||tags.indexOf('resource-unused')>=0))kinds.push('resource');
+    return kinds;
+  }
+  function resIsResourceEvidence(e,goalIds){
+    if(!e||goalIds[e.id])return false;
+    if(['hypothesis','decision','experiment'].indexOf(e.type)>=0)
+      return false;
+    var tags=e.tags||[];
+    if(tags.indexOf('outcome')>=0||tags.indexOf('lesson')>=0
+        ||tags.indexOf('imported-question')>=0)return false;
+    if(e.type==='resource'||tags.indexOf('resource')>=0
+        ||tags.indexOf('resource-unused')>=0
+        ||tags.indexOf('skill')>=0
+        ||tags.indexOf('opportunity')>=0
+        ||tags.indexOf('commitment')>=0
+        ||tags.indexOf('debt')>=0
+        ||(tags.indexOf('person')>=0
+          &&tags.indexOf('support')>=0))return true;
+    if(tags.some(function(t){
+        return t.indexOf('template:')===0
+          &&/:resources$/.test(t);}))return true;
+    var kinds=resKindsOf(e);
+    if(!kinds.length)return false;
+    /* a bare mention is not a resource: his words must also say
+       something about having, lacking, limits or support, or it
+       is a recorded constraint/commitment about that kind */
+    if(tags.indexOf('constraint')>=0
+        ||tags.indexOf('problem')>=0)return true;
+    return stratHasWords(e,RES_UNAVAILABLE_WORDS
+      .concat(RES_LIMITED_WORDS).concat(RES_UNUSED_WORDS)
+      .concat(RES_AVAILABLE_WORDS).concat(RES_PERSON_WORDS)
+      .concat(['ميزانيتي','راتبي','وقتي','طاقتي','هاتفي','دخلي']));
+  }
+  function resAvailability(e){
+    var tags=e.tags||[];
+    if(stratHasWords(e,RES_UNAVAILABLE_WORDS))return 'unavailable';
+    if(tags.indexOf('resource-unused')>=0
+        ||stratHasWords(e,RES_UNUSED_WORDS))return 'unused';
+    if(stratHasWords(e,RES_LIMITED_WORDS))return 'limited';
+    if(stratHasWords(e,RES_AVAILABLE_WORDS))return 'available';
+    return 'unknown';
+  }
+  function resCertainty(e){
+    var epi=classifyEvidence(e);
+    if(epi==='FACT'&&e.source==='user')return 'confirmed';
+    if(epi==='UNKNOWN')return 'unknown';
+    return 'estimated';
+  }
+  function resourceAnalysis(state,nowIso,stratOpt){
+    var now=nowIso?new Date(nowIso).getTime():Date.now();
+    var nowStr=nowIso||new Date(now).toISOString();
+    var strat=stratOpt||strategicAnalysis(state,nowStr);
+    var live=stratLive(state,now);
+    var goalIds={};strat.goals.forEach(function(g){
+      goalIds[g.goalId]=1;});
+    var goalEv={};strat.goals.forEach(function(g){
+      goalEv[g.goalId]=evidenceById(state,g.goalId);});
+    /* ---- unified resource model, recorded words only ---- */
+    var resources=live.filter(function(e){
+      return resIsResourceEvidence(e,goalIds);})
+      .slice(0,40).map(function(e){
+        var kinds=resKindsOf(e);
+        if(!kinds.length)kinds=['resource'];
+        var avail=resAvailability(e);
+        var certainty=resCertainty(e);
+        var updatedAt=e.updatedAt||e.confirmedAt
+          ||e.recordedAt||e.date||null;
+        var ageDays=updatedAt?Math.max(0,Math.floor(
+          (now-new Date(updatedAt).getTime())/86400000)):null;
+        var stale=ageDays!==null&&ageDays>RES_STALE_DAYS;
+        var dependentGoals=strat.goals.filter(function(g){
+          return g.resourceIds.indexOf(e.id)>=0
+            ||g.constraintIds.indexOf(e.id)>=0
+            ||(goalEv[g.goalId]
+              &&stratRelated(goalEv[g.goalId],e));})
+          .map(function(g){
+            return {goalId:g.goalId,text:g.text};});
+        var constraints=live.filter(function(o){
+          return o.id!==e.id
+            &&((o.tags||[]).indexOf('constraint')>=0
+              ||(o.tags||[]).indexOf('problem')>=0)
+            &&stratSharedKw(e.body,o.body).length>=2;})
+          .slice(0,3).map(function(o){return quote(o);});
+        if(avail==='limited'||avail==='unavailable')
+          constraints.unshift('قيد من كلامك نفسه: '+quote(e));
+        var amounts=resAmounts(e.body);
+        var unknowns=[];
+        if(avail==='unknown')
+          unknowns.push('هل هو متاح فعلاً الآن؟ كلامك لا يقول.');
+        if(certainty!=='confirmed')
+          unknowns.push('لم تؤكده بنفسك بعد؛ لا أعده مؤكداً.');
+        if(stale)unknowns.push('معلومته قديمة؛ هل ما زالت صحيحة؟');
+        if(kinds.indexOf('money')>=0&&!amounts.length)
+          unknowns.push('لا مقدار مسجل له؛ لا أخترع رقماً.');
+        if(kinds.indexOf('skill')>=0
+            &&!stratHasWords(e,['مستواي','مبتدئ','متوسط','متقدم',
+              'أجيد','اجيد','أتقن','اتقن']))
+          unknowns.push('مستوى المهارة غير مسجل.');
+        if(!dependentGoals.length)
+          unknowns.push('لا هدف مسجل يرتبط به بكلماتك بعد.');
+        return {id:'res-'+hash(e.id),evidenceId:e.id,
+          kind:kinds[0],kinds:kinds,
+          kindLabel:RESOURCE_KIND_AR[kinds[0]],
+          kindLabels:kinds.map(function(k){
+            return RESOURCE_KIND_AR[k];}),
+          text:quote(e),body:e.body,
+          valueText:amounts.length
+            ?'مقدار من كلامك: '+amounts.join('، ')+' درهم'
+            :'لا مقدار مسجل — الوصف بكلماتك فقط',
+          amounts:amounts,
+          source:e.source||null,
+          sourceLabel:e.source==='user'?'من كلامك أنت'
+            :'من مصدر مستورد، غير مؤكد منك',
+          recordedAt:e.recordedAt||e.date||null,
+          updatedAt:updatedAt,ageDays:ageDays,stale:stale,
+          freshnessLabel:stale
+            ?'معلومة قديمة تحتاج تأكيدك'
+            :'معلومة حديثة بما يكفي',
+          domain:e.domain||null,
+          domainLabel:DOMAIN_AR[e.domain]||e.domain||'',
+          availability:avail,
+          availabilityLabel:RESOURCE_AVAIL_AR[avail],
+          certainty:certainty,
+          certaintyLabel:RESOURCE_CERTAINTY_AR[certainty],
+          constraints:constraints.slice(0,3),
+          dependentGoals:dependentGoals,
+          dependentGoalIds:dependentGoals.map(function(g){
+            return g.goalId;}),
+          unknowns:unknowns,
+          completenessLabel:unknowns.length===0
+            ?'معلوماته مكتملة بما يكفي'
+            :unknowns.length<=2?'معلوماته ناقصة جزئياً'
+            :'معلوماته ناقصة كثيراً',
+          evidenceRefs:[stratRef(e,
+            avail==='unavailable'||avail==='limited'
+              ?'opposes':'supports')]};
+      });
+    var byEvidence={};resources.forEach(function(r){
+      byEvidence[r.evidenceId]=r;});
+    /* ---- required kinds per goal, from recorded words ---- */
+    function requiredKinds(g){
+      var gev=goalEv[g.goalId],kinds=[];
+      function need(k){if(kinds.indexOf(k)<0)kinds.push(k);}
+      if(gev&&stratHasWords(gev,RES_TIME_WORDS
+          .concat(['مشروع','تطبيق','متجر','قناة','موقع'])))
+        need('time');
+      if(gev&&stratHasWords(gev,RES_MONEY_WORDS
+          .concat(['شراء','أشتري','اشتري'])))need('money');
+      if(gev&&stratHasWords(gev,RES_SKILL_WORDS
+          .concat(['احتراف'])))need('skill');
+      /* a tool named as a purchase target is not a required
+         resource; only an explicit need makes it one */
+      if(gev&&stratHasWords(gev,RES_TOOL_WORDS)
+          &&stratHasWords(gev,['يحتاج','يتطلب','باستعمال',
+            'باستخدام','لازم']))need('tool');
+      g.blockers.forEach(function(b){
+        if(b.kind==='skill')need('skill');
+        if(b.kind==='unavailable-resource'){
+          (b.evidenceRefs||[]).forEach(function(ref){
+            var r=byEvidence[ref.evidenceId];
+            if(r)r.kinds.forEach(need);});}});
+      g.constraints.forEach(function(c){
+        var r=byEvidence[c.evidenceId];
+        if(r)r.kinds.forEach(function(k){
+          if(k!=='commitment')need(k);});});
+      return kinds;
+    }
+    /* ---- feasibility + execution per goal ---- */
+    var feasibility=[],execution=[];
+    strat.goals.forEach(function(g){
+      if(g.userStatus==='COMPLETED'
+          ||g.userStatus==='ABANDONED')return;
+      var linked=resources.filter(function(r){
+        return r.dependentGoalIds.indexOf(g.goalId)>=0;});
+      var reqKinds=requiredKinds(g);
+      var gev=goalEv[g.goalId];
+      var requiredAmounts=gev?resAmounts(gev.body):[];
+      var availableAmounts=[];
+      linked.forEach(function(r){
+        if(r.kinds.indexOf('money')>=0
+            &&r.availability!=='unavailable')
+          availableAmounts=availableAmounts.concat(r.amounts);});
+      var budgetShort=requiredAmounts.length
+        &&availableAmounts.length
+        &&Math.max.apply(null,requiredAmounts)
+          >Math.max.apply(null,availableAmounts);
+      var requirements=reqKinds.map(function(k){
+        var ofKind=linked.filter(function(r){
+          return r.kinds.indexOf(k)>=0;});
+        var usable=ofKind.filter(function(r){
+          return r.availability==='available'
+            ||r.availability==='unused';});
+        var limited=ofKind.filter(function(r){
+          return r.availability==='limited';});
+        var unavail=ofKind.filter(function(r){
+          return r.availability==='unavailable';});
+        var elsewhere=resources.filter(function(r){
+          return r.kinds.indexOf(k)>=0
+            &&r.dependentGoalIds.indexOf(g.goalId)<0;});
+        var status=usable.length?'covered'
+          :limited.length?'limited'
+          :unavail.length?'missing'
+          :ofKind.length?'unknown':'unknown';
+        return {kind:k,kindLabel:RESOURCE_KIND_AR[k],
+          status:status,
+          statusLabel:status==='covered'?'متوفر مسجل'
+            :status==='limited'?'متوفر لكنه محدود'
+            :status==='missing'?'مسجل كغير متاح'
+            :'غير معروف — لا مورد مسجل يرتبط بالهدف',
+          requiredText:k==='money'&&requiredAmounts.length
+            ?'المطلوب من كلامك: '
+              +Math.max.apply(null,requiredAmounts)+' درهم'
+            :'المقدار المطلوب غير مسجل — لا أخترعه',
+          availableText:ofKind.length
+            ?ofKind.map(function(r){
+              return r.text+' ('+r.availabilityLabel+')';})
+              .join('؛ ')
+            :(elsewhere.length
+              ?'عندك '+RESOURCE_KIND_AR[k]
+                +' مسجل لكنه لا يرتبط بهذا الهدف بكلماتك'
+              :'لا شيء مسجل'),
+          unknown:status==='unknown'
+            ?'كم يحتاج هذا الهدف فعلاً من '
+              +RESOURCE_KIND_AR[k]+'، وكم المتاح له؟':null};
+      });
+      var hardBlockers=g.blockers.filter(function(b){
+        return ['skill','unavailable-resource','prerequisite',
+          'cycle'].indexOf(b.kind)>=0;});
+      var unknowns=g.unknowns.slice();
+      requirements.forEach(function(r){
+        if(r.unknown)unknowns.push(r.unknown);});
+      if(!linked.length)
+        unknowns.push('لا مورد مسجل يرتبط بهذا الهدف بعد؛ '
+          +'الحاجة وحدها لا تعني أن المورد عندك.');
+      var allStale=linked.length>0
+        &&linked.every(function(r){return r.stale;});
+      var status,reason;
+      if(budgetShort){
+        status='BLOCKED';
+        reason='المطلوب من كلامك أكبر من المتاح المسجل '
+          +'بكلامك أيضاً؛ الميزانية لا تكفي كما هي مسجلة.';
+      }else if(requirements.some(function(r){
+            return r.status==='missing'
+              &&['time','money','skill'].indexOf(r.kind)>=0;})){
+        status='BLOCKED';
+        reason='مورد لازم لهذا الهدف مسجل عندك كغير متاح: '
+          +requirements.filter(function(r){
+            return r.status==='missing';}).map(function(r){
+            return r.kindLabel;}).join('، ')+'.';
+      }else if(hardBlockers.length){
+        status='BLOCKED';
+        reason='عائق مسجل يوقفه: '
+          +hardBlockers.map(function(b){return b.title;})
+            .join('؛ ')+'.';
+      }else if(linked.length&&linked.every(function(r){
+            return r.availability==='unavailable';})){
+        status='BLOCKED';
+        reason='كل موارده المرتبطة مسجلة كغير متاحة الآن: '
+          +linked.map(function(r){return r.text;})
+            .join('؛ ')+'.';
+      }else if(!linked.length){
+        status='INSUFFICIENT_DATA';
+        reason='لا مورد مسجل يرتبط بهذا الهدف، فلا أستطيع '
+          +'الحكم على جدواه بلا تخمين.';
+      }else if(allStale){
+        status='NEEDS_REASSESSMENT';
+        reason='كل موارده المرتبطة معلوماتها قديمة؛ '
+          +'أكّدها أو حدّثها قبل أن أعيد الحكم.';
+      }else if(requirements.some(function(r){
+            return r.status!=='covered';})
+          ||linked.some(function(r){
+            return r.availability==='limited'
+              ||r.availability==='unavailable'
+              ||r.availability==='unknown'
+              ||r.certainty!=='confirmed'||r.stale;})
+          ||g.openDecisions.length||!g.firstSteps.length
+          ||g.conflicts.length){
+        status='FEASIBLE_WITH_CONDITIONS';
+        var conds=[];
+        requirements.filter(function(r){
+          return r.status!=='covered';}).forEach(function(r){
+          conds.push(r.kindLabel+': '+r.statusLabel);});
+        if(linked.some(function(r){
+            return r.certainty!=='confirmed';}))
+          conds.push('مورد مرتبط غير مؤكد منك بعد');
+        if(linked.some(function(r){return r.stale;}))
+          conds.push('معلومة مورد مرتبطة قديمة');
+        if(g.openDecisions.length)
+          conds.push('قرار مرتبط لم تحسمه بعد');
+        if(!g.firstSteps.length)
+          conds.push('لا خطوة أولى مسجلة بعد');
+        if(g.conflicts.length)
+          conds.push('تعارض مسجل يمس هذا الهدف');
+        reason='ممكن بمواردك المسجلة، بشروط: '
+          +(conds.length?conds.join('؛ ')
+            :'شروط مسجلة حوله')+'.';
+      }else{
+        status='FEASIBLE';
+        reason='عندك مورد مسجل متاح ومؤكد يرتبط به، '
+          +'وخطوة أولى مسجلة، ولا عائق مسجل يوقفه.';
+      }
+      var stages=(g.path?g.path.stages:[]).map(function(st){
+        var gaps=[];
+        if(st.kind==='skill')gaps.push('مهارة ناقصة مسجلة');
+        if(st.kind==='unavailable-resource')
+          gaps.push('مورد غير متاح مسجل');
+        if(st.kind==='unknown')
+          gaps.push('خطوة أولى غير مسجلة');
+        if(st.kind==='decision')
+          gaps.push('قرار لم تحسمه بعد');
+        if(st.kind==='prerequisite')
+          gaps.push('هدف قبله لم يكتمل بعد');
+        requirements.filter(function(r){
+          return r.status==='unknown'||r.status==='missing';})
+          .forEach(function(r){
+            if(st.kind==='first-step'||st.kind==='experiment')
+              gaps.push(r.kindLabel+' غير معروف للهدف');});
+        return {stageKind:st.kind,stageTitle:st.title,
+          requirements:st.requirements||[],
+          needed:reqKinds.map(function(k){
+            return RESOURCE_KIND_AR[k];}),
+          available:linked.filter(function(r){
+            return r.availability==='available'
+              ||r.availability==='unused';})
+            .map(function(r){return r.text;}),
+          gaps:gaps,
+          constraints:g.constraints.map(function(c){
+            return c.text;}),
+          nextAction:gaps.length
+            ?'سجّل أو أكّد: '+gaps[0]+' — خطوة واحدة فقط.'
+            :st.title,
+          completionCriterion:(st.progressSignals
+            &&st.progressSignals[0])||st.reviewPoint||''};
+      });
+      var firstGapStage=stages.filter(function(s){
+        return s.gaps.length;})[0];
+      var nextAction=status==='BLOCKED'
+        ?'عالج العائق المسجل أولاً أو غيّر شكل الهدف بكلمتك.'
+        :firstGapStage?firstGapStage.nextAction
+        :(g.firstSteps.length
+          ?'خطوتك الأولى كما سجلتها: '+g.firstSteps[0].text
+          :'سجّل خطوة أولى صغيرة لهذا الهدف.');
+      feasibility.push({goalId:g.goalId,text:g.text,
+        status:status,statusLabel:FEASIBILITY_AR[status],
+        reason:reason,
+        linkedResources:linked.map(function(r){
+          return {evidenceId:r.evidenceId,text:r.text,
+            kindLabel:r.kindLabel,
+            availabilityLabel:r.availabilityLabel,
+            certaintyLabel:r.certaintyLabel,
+            freshnessLabel:r.freshnessLabel};}),
+        requirements:requirements,
+        requiredAmount:requiredAmounts.length
+          ?Math.max.apply(null,requiredAmounts):null,
+        availableAmount:availableAmounts.length
+          ?Math.max.apply(null,availableAmounts):null,
+        budgetShort:!!budgetShort,
+        unknowns:unknowns.slice(0,6),
+        nextAction:nextAction,
+        evidenceRefs:[stratRef(gev)].concat(
+          linked.map(function(r){return r.evidenceRefs[0];}))});
+      execution.push({goalId:g.goalId,text:g.text,
+        feasibilityStatus:status,
+        feasibilityLabel:FEASIBILITY_AR[status],
+        stages:stages,nextAction:nextAction,
+        note:'تنفيذ مربوط بمسار هدفك المسجل؛ إجراء تالٍ واحد '
+          +'لكل مرحلة، بلا مهام مخترعة.'});
+    });
+    /* ---- resource conflicts, deduped, verbal severity ---- */
+    var conflicts=[],confSeen={};
+    function severityOf(r,goalCount,hard){
+      if(hard||(r&&r.availability==='unavailable')
+          ||goalCount>=3)
+        return {level:'عالية',
+          rule:'القاعدة: عائق صلب مسجل، أو مورد غير متاح، '
+            +'أو ثلاثة أهداف فأكثر على المورد نفسه.'};
+      if((r&&r.availability==='limited')||goalCount===2)
+        return {level:'متوسطة',
+          rule:'القاعدة: مورد محدود مسجل، أو هدفان '
+            +'على المورد نفسه.'};
+      return {level:'خفيفة',
+        rule:'القاعدة: لا عائق صلب ولا مورد محدود مسجلاً.'};
+    }
+    function addConflict(type,title,r,goalIdsList,refs,reason,
+        missing,options,hard){
+      var id='rconf-'+hash(type+'|'
+        +(r?r.evidenceId:'')+'|'
+        +goalIdsList.slice().sort().join('|'));
+      if(confSeen[id])return null;confSeen[id]=1;
+      var sev=severityOf(r,goalIdsList.length,hard);
+      var alsoStrategic=strat.conflicts.some(function(c){
+        return (c.type===type
+            ||(type==='shared-resource'
+              &&(c.type==='time'||c.type==='money')))
+          &&c.goalIds.slice().sort().join('|')
+            ===goalIdsList.slice().sort().join('|');});
+      var c={id:id,type:type,title:title,
+        resourceEvidenceId:r?r.evidenceId:null,
+        resourceText:r?r.text:null,
+        kindLabel:r?r.kindLabel:null,
+        goalIds:goalIdsList.slice(),
+        goalTexts:goalIdsList.map(function(gid){
+          var g=strat.goals.filter(function(x){
+            return x.goalId===gid;})[0];
+          return g?g.text:'';}),
+        evidenceRefs:refs,reason:reason,
+        severity:sev.level,severityRule:sev.rule,
+        missing:missing||[],
+        options:options||['قدّم هدفاً وأجّل الآخر بكلمتك',
+          'قسّم المورد بينهما بخطوات صغيرة',
+          'ابحث عن بديل من مواردك المسجلة'],
+        alsoStrategic:alsoStrategic,
+        note:'تعارض من كلامك المسجل؛ المعالجة قرارك، '
+          +'لا أختار نيابة عنك.'};
+      conflicts.push(c);return c;
+    }
+    resources.forEach(function(r){
+      var gids=r.dependentGoalIds;
+      if(gids.length>=2
+          &&(r.availability==='limited'
+            ||r.availability==='unavailable'
+            ||r.kinds.indexOf('time')>=0
+            ||r.kinds.indexOf('money')>=0)){
+        var type=r.kinds.indexOf('time')>=0?'time'
+          :r.kinds.indexOf('money')>=0?'money'
+          :'shared-resource';
+        addConflict(type,
+          (type==='time'?'أهداف تتنافس على وقتك المسجل'
+            :type==='money'?'أهداف تتنافس على مالك المسجل'
+            :'أهداف عدة على مورد واحد مسجل')
+            +': '+r.text,r,gids,
+          r.evidenceRefs.concat(gids.map(function(gid){
+            return stratRef(goalEv[gid]);})),
+          'المورد المسجل نفسه يرتبط بأهداف عدة في كلامك'
+            +(r.availability==='limited'
+              ||r.availability==='unavailable'
+              ?' وهو '+r.availabilityLabel+'.':'.'),
+          ['كم يحتاج كل هدف فعلاً من هذا المورد؟']);
+      }else if(gids.length>=2){
+        addConflict('shared-resource',
+          'مورد واحد تحمل عليه أهداف عدة: '+r.text,r,gids,
+          r.evidenceRefs.concat(gids.map(function(gid){
+            return stratRef(goalEv[gid]);})),
+          'المورد المسجل نفسه يرتبط بأهداف عدة؛ وقته أو '
+            +'طاقته قد تصير عنق الزجاجة بينها.',
+          ['هل يوجد بديل مسجل لم تذكره بعد؟']);
+      }
+      if(r.availability==='unavailable'&&gids.length){
+        addConflict('unavailable-dependency',
+          'هدف يعتمد على مورد غير متاح: '+r.text,r,gids,
+          r.evidenceRefs.concat(gids.map(function(gid){
+            return stratRef(goalEv[gid]);})),
+          'المورد مسجل عندك كغير متاح الآن ويرتبط بهدف قائم.',
+          ['متى يتوفر، أو ما بديله المسجل؟'],
+          ['انتظر توفره وسجل موعده بكلماتك',
+           'ابحث عن بديل من مواردك المسجلة',
+           'غيّر شكل الهدف بكلمتك'],true);
+      }
+      if(r.stale&&gids.length){
+        addConflict('stale-resource',
+          'معلومة مورد قديمة يعتمد عليها هدف: '+r.text,
+          r,gids,r.evidenceRefs,
+          'سجلت هذا المورد قبل زمن ولم تؤكده منذ ذلك الحين؛ '
+            +'قد يكون تغيّر، فلا أبني عليه كأنه مؤكد اليوم.',
+          ['هل ما زال هذا المورد كما سجلته؟'],
+          ['أكّده بكلمة إن بقي كما هو',
+           'حدّثه بكلماتك إن تغيّر',
+           'اتركه وسأبقيه موسوماً كقديم']);
+      }
+      if(r.kinds.indexOf('commitment')>=0&&gids.length){
+        addConflict('commitment-drain',
+          'التزام مسجل يستهلك من هدف قائم: '+r.text,r,gids,
+          r.evidenceRefs,
+          'التزام مسجل يرتبط بهدف قائم؛ ما يستهلكه من وقتك '
+            +'أو مالك ينقص ما يصل الهدف.',
+          ['كم يستهلك هذا الالتزام فعلاً؟'],
+          ['سجّل مقدار استهلاكه بكلماتك',
+           'راجع الهدف على ضوء هذا الالتزام',
+           'اتركهما كما هما وراجع بعد نتيجة']);
+      }
+    });
+    feasibility.forEach(function(f){
+      var g=strat.goals.filter(function(x){
+        return x.goalId===f.goalId;})[0];
+      if(f.budgetShort)
+        addConflict('budget-insufficient',
+          'ميزانية مسجلة لا تكفي هدفاً مسجلاً: '+f.text,
+          null,[f.goalId],f.evidenceRefs,
+          'المطلوب والمتاح كلاهما من كلامك، والمطلوب أكبر؛ '
+            +'لا رقم مخترع في هذا الحكم.',
+          ['هل توجد ميزانية أخرى مسجلة لم تذكرها؟'],
+          ['قسّم الهدف مراحل أصغر بكلمتك',
+           'اجمع الفرق أولاً بخطوة مسجلة',
+           'غيّر شكل الهدف بكلمتك'],true);
+      if(g&&g.blockers.some(function(b){
+          return b.kind==='skill';}))
+        addConflict('skill-gap',
+          'هدف يحتاج مهارة لم تكتسبها بعد: '+f.text,
+          null,[f.goalId],f.evidenceRefs,
+          'المهارة الناقصة مسجلة بكلماتك وترتبط بالهدف.',
+          ['هل توجد مهارة قريبة عندك لم تسجلها؟'],
+          ['ابنِ المهارة أولاً بخطوة صغيرة',
+           'ابحث عن مورد مسجل يعوّضها',
+           'أجّل الهدف بكلمتك حتى تكتسبها'],true);
+      if(f.linkedResources.length===1&&g
+          &&(g.constraints.length||g.blockers.length))
+        addConflict('single-point',
+          'هدف يعتمد على مورد واحد مسجل: '+f.text,
+          byEvidence[f.linkedResources[0].evidenceId]
+            ||null,[f.goalId],f.evidenceRefs,
+          'مورد واحد فقط مسجل لهذا الهدف ومعه قيود مسجلة؛ '
+            +'إن تعطّل المورد تعطّل الطريق كله.',
+          ['هل يوجد بديل مسجل لم تذكره بعد؟']);
+    });
+    /* ---- resource-use observations, no reallocation advice
+       without recorded evidence, cost and trade-off ---- */
+    var suggestions=[],sugSeen={};
+    function addSuggestion(kind,title,r,reason){
+      var id='rsug-'+hash(kind+'|'+(r?r.evidenceId:title));
+      if(sugSeen[id])return;sugSeen[id]=1;
+      suggestions.push({id:id,kind:kind,title:title,
+        resourceEvidenceId:r?r.evidenceId:null,
+        resourceText:r?r.text:null,reason:reason,
+        evidenceRefs:r?r.evidenceRefs:[],
+        cost:'غير مسجلة عندك',tradeoff:'غير مسجلة عندك',
+        recommendation:null,
+        note:'ملاحظة من كلامك المسجل فقط؛ لا أوصي بإعادة '
+          +'توزيع بلا دليل وتكلفة ومقايضة مسجلة، '
+          +'والقرار لك.'});
+    }
+    resources.forEach(function(r){
+      if(r.availability==='unused'
+          ||(!r.dependentGoalIds.length
+            &&(r.kinds.indexOf('skill')>=0
+              ||r.kinds.indexOf('tool')>=0
+              ||r.kinds.indexOf('opportunity')>=0)
+            &&r.availability!=='unavailable'))
+        addSuggestion('unused',
+          'مورد عندك ولا يخدم هدفاً مسجلاً بعد: '+r.text,r,
+          'مسجل عندك ولا هدف قائم يرتبط به بكلماتك؛ '
+            +'قد يخدم هدفاً إن قررت أنت ذلك.');
+      if(r.dependentGoalIds.length>=2
+          &&r.availability!=='unavailable')
+        addSuggestion('repeated-use',
+          'مورد يتكرر استعماله لأهداف عدة: '+r.text,r,
+          'يرتبط بأهداف عدة في كلامك؛ قوته أنه يخدمها، '
+            +'وخطره أن يصير عنق زجاجة بينها.');
+      if((r.kinds.indexOf('money')>=0
+            ||r.kinds.indexOf('commitment')>=0)
+          &&r.dependentGoalIds.length
+          &&r.dependentGoalIds.every(function(gid){
+            var g=strat.goals.filter(function(x){
+              return x.goalId===gid;})[0];
+            return g&&!g.outcomes.length;})
+          &&stratHasWords(evidenceById(state,r.evidenceId),
+            ['إنفاق','انفاق','مصروف','مصاريف','أدفع','ادفع']))
+        addSuggestion('consumption-no-result',
+          'استهلاك مسجل بلا نتيجة واضحة مسجلة: '+r.text,r,
+          'عندك إنفاق أو التزام مسجل يرتبط بهدف، ولا نتيجة '
+            +'مسجلة لذلك الهدف بعد؛ هذا نقص تسجيل أو نقص '
+            +'أثر، ولا أجزم أيهما.');
+      if(r.availability==='available'&&!r.stale
+          &&r.certainty==='confirmed'
+          &&r.dependentGoalIds.length===1)
+        addSuggestion('opportunity-existing',
+          'فرصة بموجود: مورد متاح يخدم هدفاً قائماً: '+r.text,
+          r,'مورد مؤكد ومتاح بحسب كلامك يرتبط بهدف قائم؛ '
+            +'خطوة صغيرة به قد تختبر الطريق قبل التزام أكبر.');
+    });
+    conflicts.filter(function(c){
+      return c.type==='single-point'
+        ||c.type==='shared-resource';}).slice(0,4)
+      .forEach(function(c){
+        addSuggestion('bottleneck',
+          'عنق زجاجة: '+c.title,
+          c.resourceEvidenceId
+            ?byEvidence[c.resourceEvidenceId]:null,
+          c.reason);});
+    return {kind:'plis-resources',version:1,
+      generatedAt:nowStr,resources:resources,
+      feasibility:feasibility,execution:execution,
+      conflicts:conflicts,suggestions:suggestions.slice(0,8),
+      strategic:strat,
+      note:'مواردك من كلامك المسجل فقط؛ الحاجة لا تعني '
+        +'الملكية، والمجهول يظهر مجهولاً، ولا نسبة نجاح '
+        +'ولا قرار نيابة عنك.'};
+  }
+  function resourceSignature(f){
+    return hash(JSON.stringify({s:f.status,
+      r:f.linkedResources.map(function(r){
+        return r.evidenceId+r.availabilityLabel
+          +r.certaintyLabel+r.freshnessLabel;}),
+      q:f.requirements.map(function(r){
+        return r.kind+r.status;}),u:f.unknowns}));
+  }
+  function syncResourceReviews(state,nowIso,stratOpt){
+    state.resourceReviews=Array.isArray(state.resourceReviews)
+      ?state.resourceReviews.filter(function(r){
+        return r&&typeof r==='object'&&r.id&&r.goalId;}):[];
+    var now=nowIso||new Date().toISOString();
+    var analysis=resourceAnalysis(state,now,stratOpt);
+    var byGoal={};state.resourceReviews.forEach(function(r){
+      byGoal[r.goalId]=r;});
+    var created=0,updated=0;
+    analysis.feasibility.forEach(function(f){
+      var sig=resourceSignature(f);
+      var rec=byGoal[f.goalId];
+      if(!rec){
+        rec={id:'resrev-'+hash(f.goalId),goalId:f.goalId,
+          status:f.status,statusLabel:f.statusLabel,
+          reason:f.reason,signature:sig,
+          createdAt:now,updatedAt:now,
+          history:[{at:now,from:null,to:f.status,
+            reason:f.reason}]};
+        state.resourceReviews.push(rec);
+        byGoal[f.goalId]=rec;created++;return;
+      }
+      var prev=rec.status;
+      if(rec.signature!==sig||prev!==f.status){
+        rec.history=(rec.history||[]).concat([{at:now,
+          from:prev,to:f.status,
+          reason:'أعيد تقييم الجدوى بعد تغيّر موارد مسجلة: '
+            +f.reason}]);
+        rec.signature=sig;rec.updatedAt=now;updated++;
+      }
+      rec.status=f.status;rec.statusLabel=f.statusLabel;
+      rec.reason=f.reason;
+    });
+    return {total:state.resourceReviews.length,
+      created:created,updated:updated,analysis:analysis};
+  }
+  function resourceSummary(state,nowIso,stratOpt){
+    var a=resourceAnalysis(state,nowIso,stratOpt);
+    return {kind:'plis-resources-summary',version:'words-only',
+      resources:a.resources.map(function(r){
+        return {kindLabel:r.kindLabel,text:r.text,
+          availabilityLabel:r.availabilityLabel,
+          certaintyLabel:r.certaintyLabel,
+          freshnessLabel:r.freshnessLabel,
+          completenessLabel:r.completenessLabel,
+          dependentGoals:r.dependentGoals.map(function(g){
+            return g.text;}),
+          constraints:r.constraints,unknowns:r.unknowns};}),
+      feasibility:a.feasibility.map(function(f){
+        return {goal:f.text,statusLabel:f.statusLabel,
+          reason:f.reason,nextAction:f.nextAction,
+          requirements:f.requirements.map(function(r){
+            return {kindLabel:r.kindLabel,
+              statusLabel:r.statusLabel,
+              requiredText:r.requiredText,
+              availableText:r.availableText};}),
+          unknowns:f.unknowns};}),
+      conflicts:a.conflicts.map(function(c){
+        return {title:c.title,severity:c.severity,
+          reason:c.reason,missing:c.missing,
+          options:c.options};}),
+      suggestions:a.suggestions.map(function(s){
+        return {title:s.title,reason:s.reason,
+          cost:s.cost,tradeoff:s.tradeoff,note:s.note};}),
+      note:a.note};
+  }
+
   /* ---- Adaptive Questioning v16: the most useful question ----
      Candidates come only from declared sources: reasoning gaps,
      hypotheses needing verification, unresolved signals, decision
@@ -7436,7 +8171,8 @@
     'skill-level':'مهارة بلا مستوى معروف',
     'contradiction':'تعارض يحتاج تأكيدك',
     'clarification':'جواب يحتاج توضيحاً',
-    'strategic-priority':'أولوية أهداف غير محسومة'};
+    'strategic-priority':'أولوية أهداف غير محسومة',
+    'resource-feasibility':'مورد يغيّر جدوى هدف'};
   var QUESTION_STATUS_AR={PENDING:'ينتظر جوابك',ANSWERED:'أجبت عنه',
     SKIPPED:'أجّلته',EXPIRED:'لم يعد لازماً',
     SUPERSEDED:'حلّ محله سؤال أحدث'};
@@ -7759,6 +8495,36 @@
           impact:0.95,uncertainty:0.9,relevance:1,burden:0.15,
           contextChangedAt:sg2.recordedAt||sg1.recordedAt||null});
       }
+    }catch(e){}
+    /* v42: one resource question only, and only when the
+       answer would change a goal's feasibility verdict and no
+       existing gap already asks about that goal's resources. */
+    try{
+      var resA=resourceAnalysis(state,nowIso,
+        typeof strat!=='undefined'?strat:null);
+      var cand=resA.feasibility.filter(function(f){
+        return f.status==='INSUFFICIENT_DATA'
+          &&!gaps.some(function(g){
+            return g.subjectId===f.goalId
+              &&(g.type==='goal-resources'
+                ||g.type==='project-time');});})[0];
+      if(cand)add({type:'resource-feasibility',
+        subjectKind:'goal',subjectId:cand.goalId,
+        evidenceIds:[cand.goalId],entityIds:[],domain:'goals',
+        unknown:'المورد المتاح فعلاً لهذا الهدف',
+        whyNeeded:'لا مورد مسجل يرتبط بهذا الهدف، فجدواه '
+          +'غير محسومة؛ جوابك وحده يغيّر الحكم.',
+        affects:['جدوى الهدف','أول خطوة ممكنة فيه'],
+        questionText:'هدفك «'+cand.text+'» — ما المورد '
+          +'المتاح له فعلاً الآن: وقت، مال، مهارة، أداة، '
+          +'أو شخص يساعدك؟',
+        why:'أسألك هذا لأن معلومة المورد تغيّر جدوى هدفك، '
+          +'ولا أملكها في كلامك المسجل، والحاجة وحدها '
+          +'لا تعني أن المورد عندك.',
+        effect:'يرتبط جوابك بالهدف فتُعاد جدواه بموارد '
+          +'مسجلة بدل التخمين.',
+        impact:0.95,uncertainty:0.9,relevance:1,burden:0.2,
+        contextChangedAt:null});
     }catch(e){}
     return gaps;
   }
@@ -9048,6 +9814,62 @@
         r.status==='SUPPORTED'?'ACTIVE'
           :r.status==='OUTDATED'?'OUTDATED':'NEEDS_REVIEW',
         r.supportLabel,r.createdAt,{category:'pattern'});});
+    /* v41 strategic + v42 resource conflicts enter the one
+       registry, deduped by stable id; a resource conflict
+       already covered by a strategic one is not registered
+       twice. (v42 audit: this block previously sat inside
+       reevaluateDependents where its variables did not exist,
+       so strategic insights silently never registered.) */
+    try{var resFirst=resourceAnalysis(state,nowIso);
+      var stratA=resFirst.strategic;
+      stratA.conflicts.slice(0,6).forEach(function(c){
+        add('strategic',c.id,'strategic-conflict',
+          'تعارض استراتيجي',c.title,c.nature,
+          c.evidenceRefs,c.nature,c.unknowns,
+          c.goalIds.map(function(gid){
+            return {kind:'goal',id:gid};}),
+          'NEEDS_REVIEW','توجد أدلة متعارضة',null,
+          {category:'contradiction'});});
+      stratA.bottlenecks.slice(0,6).forEach(function(bn){
+        add('strategic',bn.id,'strategic-bottleneck',
+          'اختناق في مسار أهدافك',bn.title,bn.reason,
+          bn.evidenceRefs,bn.reason,bn.unknowns,
+          bn.goalIds.map(function(gid){
+            return {kind:'goal',id:gid};}),
+          'NEEDS_REVIEW','يحتاج إلى تحقق',null,
+          {category:'risk'});});
+      stratA.relations.filter(function(r){
+          return r.type==='serves'||r.type==='together';})
+        .slice(0,6).forEach(function(r){
+          add('strategic',r.id,'strategic-opportunity',
+            'فرصة استراتيجية',
+            r.label+': «'+((stratA.goals.filter(function(g){
+              return g.goalId===r.fromGoalId;})[0]||{}).text||'')
+              +'» و«'+((stratA.goals.filter(function(g){
+              return g.goalId===r.toGoalId;})[0]||{}).text||'')
+              +'»',
+            r.reason,r.evidenceRefs,r.reason,
+            ['ما أول خطوة تجمعهما فعلاً؟'],
+            [{kind:'goal',id:r.fromGoalId},
+             {kind:'goal',id:r.toGoalId}],
+            'ACTIVE','دعم جزئي',null,
+            {category:'opportunity'});});
+    }catch(e){}
+    try{var resA2=(typeof resFirst!=='undefined'&&resFirst)
+        ?resFirst:resourceAnalysis(state,nowIso);
+      resA2.conflicts.filter(function(c){
+          return !c.alsoStrategic;}).slice(0,6)
+        .forEach(function(c){
+          add('resource',c.id,'resource-'+c.type,
+            'تعارض موارد',c.title,
+            c.reason+' الشدة: '+c.severity+'. '+c.severityRule,
+            c.evidenceRefs,c.reason,c.missing,
+            c.goalIds.map(function(gid){
+              return {kind:'goal',id:gid};}),
+            'NEEDS_REVIEW','يحتاج إلى تحقق',null,
+            {category:'risk',
+             blockers:c.options});});
+    }catch(e){}
     Object.keys(state.hypotheses||{}).forEach(function(id){
       var h=state.hypotheses[id];
       if(!h||!h.text||h.supersededBy)return;
@@ -9357,6 +10179,8 @@
       InsightManagement:function(){
         ctx.learning=syncLearningRecords(state,now);
         ctx.strategic=syncStrategicReviews(state,now);
+        ctx.resources=syncResourceReviews(state,now,
+          ctx.strategic&&ctx.strategic.analysis);
         ctx.insights=syncInsights(state,now,ctx.questions);
         ctx.knowledgeGaps=syncKnowledgeGaps(state,now);
         syncQuestionRecords(state,[],now);
@@ -9406,6 +10230,7 @@
       context:ctx.context,reasoning:ctx.reasoning,
       insights:ctx.insights,graphIntegrity:ctx.graphIntegrity,
       mergeProposals:ctx.mergeProposals,outcome:ctx.outcome,
+      resources:ctx.resources||null,
       appliedValue:ctx.appliedValue,rolledBack:false};
   }
   function orchestrationSummary(state){
@@ -9527,6 +10352,21 @@
         stratArch.conflicts.forEach(function(c){
           L.push('- تعارض: '+c.title);});
       }}catch(e){}
+    try{var resArch=resourceSummary(state,nowIso);
+      if(resArch.resources.length||resArch.feasibility.length){
+        L.push('');L.push('مواردي وجدوى أهدافي');
+        L.push('--------------------');
+        resArch.resources.forEach(function(r){
+          L.push('- '+r.kindLabel+': '+r.text+' ('
+            +r.availabilityLabel+'، '+r.certaintyLabel+'، '
+            +r.freshnessLabel+')');});
+        resArch.feasibility.forEach(function(f){
+          L.push('- هدف: '+f.goal+' — '+f.statusLabel
+            +'. '+f.reason);
+          L.push('  الإجراء التالي: '+f.nextAction);});
+        resArch.conflicts.forEach(function(c){
+          L.push('- تعارض موارد ('+c.severity+'): '+c.title);});
+      }}catch(e){}
     L.push('نهاية النسخة — '+day);
     return L.join('\n')+'\n';
   }
@@ -9636,6 +10476,13 @@
     setStrategicImportance:setStrategicImportance,
     setStrategicGoalStatus:setStrategicGoalStatus,
     strategicWhatIf:strategicWhatIf,
+    RESOURCE_KIND_AR:RESOURCE_KIND_AR,
+    RESOURCE_AVAIL_AR:RESOURCE_AVAIL_AR,
+    RESOURCE_CERTAINTY_AR:RESOURCE_CERTAINTY_AR,
+    FEASIBILITY_AR:FEASIBILITY_AR,
+    resourceAnalysis:resourceAnalysis,
+    resourceSummary:resourceSummary,
+    syncResourceReviews:syncResourceReviews,
     staleFacts:staleFacts,confirmFact:confirmFact,
     supersedeFact:supersedeFact,snoozeRevalidation:snoozeRevalidation,
     RECONCILE_JACCARD_MIN:RECONCILE_JACCARD_MIN,
