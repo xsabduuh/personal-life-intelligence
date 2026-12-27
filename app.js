@@ -1833,9 +1833,17 @@ function currentOpportunities(){
 function opportunityCardHTML(item){
   var isOpp=item.kind==='opportunity';
   var h='<div class="disc-card"><div class="disc-type '
-    +(isOpp?'green':'warn')+'">'+esc(item.typeLabel)+' · '
+    +(isOpp?'green':'warn')+'">'
+    +esc(item.categoryLabel||item.typeLabel)+' · '
+    +esc(item.typeLabel)+' · '
     +esc(item.statusLabel)+'</div>'
     +threeLines(item.title,item.reason,item.nextStep);
+  if(item.whyNow)
+    h+='<p class="muted">لماذا الآن؟ '+esc(item.whyNow)+'</p>';
+  if(item.crossLife)
+    h+='<p class="muted">ربط بين مجالين: '
+      +esc(item.crossLife.label)+' — '+esc(item.crossLife.note)
+      +'</p>';
   h+='<details><summary>أرني الدليل</summary>';
   item.evidence.forEach(function(r){
     h+='<button class="list-item" data-sig-ev="'+esc(r.evidenceId)+'">'
@@ -1850,17 +1858,54 @@ function opportunityCardHTML(item){
   });
   if(item.lessonWarning)
     h+='<p class="muted">'+esc(item.lessonWarning)+'</p>';
+  if(item.resources&&item.resources.length)
+    h+='<p class="muted">تعتمد على: '
+      +esc(item.resources.join('؛ '))+'</p>';
+  if(item.conditions&&item.conditions.length)
+    h+='<p class="muted">شروطها: '
+      +esc(item.conditions.join('؛ '))+'</p>';
+  if(item.blockers&&item.blockers.length)
+    h+='<p class="muted">ما قد يمنعها: '
+      +esc(item.blockers.map(function(b){return b.text;})
+        .join('؛ '))+'</p>';
+  if(item.opposing&&item.opposing.length)
+    h+='<p class="muted">دليل معارض: «'
+      +esc(String(item.opposing[0].body||'').slice(0,120))
+      +'»</p>';
+  if(item.validation)
+    h+='<p class="muted">تحققها: '+esc(item.validation.relationNote)
+      +(item.validation.hasBlocker
+        ?' وعندها قيد مسجل قد يمنع التنفيذ الآن.':'')
+      +'</p>';
+  if(item.valueReason)
+    h+='<p class="muted">'+esc(item.valueReason)+'</p>';
   h+='<p class="muted">'+esc(item.missing)+'</p>'
     +'<p class="muted">حالتها: '+esc(item.supportLabel)
     +' — ربط مقترح من كلامك المسجل، لا وعد بنتيجة ولا توقع.</p>'
     +'</details>';
   h+='<div class="btn-row">'
+    +(item.status!=='accepted'
+      ?'<button class="btn ghost" data-opp-status="accepted" '
+        +'data-opp-type="'+esc(item.type)+'" data-opp="'
+        +esc(item.id)+'">أقبلها</button>':'')
+    +(item.status!=='tested'
+      ?'<button class="btn ghost" data-opp-status="tested" '
+        +'data-opp-type="'+esc(item.type)+'" data-opp="'
+        +esc(item.id)+'">أختبرها</button>':'')
+    +'<button class="btn ghost" data-opp-decision="'
+    +esc(item.id)+'">حوّلها إلى قرار</button>'
+    +'<button class="btn ghost" data-opp-status="rejected" '
+    +'data-opp-type="'+esc(item.type)+'" data-opp="'
+    +esc(item.id)+'">ليست لي</button>'
     +(item.status!=='seen'
-      ?'<button class="btn ghost" data-opp-status="seen" data-opp="'
+      ?'<button class="btn ghost" data-opp-status="seen" '
+        +'data-opp-type="'+esc(item.type)+'" data-opp="'
         +esc(item.id)+'">شاهدتها</button>':'')
-    +'<button class="btn ghost" data-opp-status="resolved" data-opp="'
+    +'<button class="btn ghost" data-opp-status="resolved" '
+    +'data-opp-type="'+esc(item.type)+'" data-opp="'
     +esc(item.id)+'">حُلّت</button>'
-    +'<button class="btn ghost" data-opp-status="hidden" data-opp="'
+    +'<button class="btn ghost" data-opp-status="hidden" '
+    +'data-opp-type="'+esc(item.type)+'" data-opp="'
     +esc(item.id)+'">أخفها</button></div>';
   return h+'</div>';
 }
@@ -2095,16 +2140,32 @@ function bindSignalActions(root){
   root.querySelectorAll('[data-opp-status]').forEach(function(b){
     b.addEventListener('click',function(){
       var r=orchestrateApply('opportunity-status',function(st){
-        C.setOpportunityStatus(st,b.dataset.opp,b.dataset.oppStatus);
+        C.setOpportunityStatus(st,b.dataset.opp,b.dataset.oppStatus,
+          {type:b.dataset.oppType||null});
         return true;});
       if(!r.ok)return;
       save();
       toast(b.dataset.oppStatus==='hidden'
-        ?'أخفيتها. لن تتكرر عليك.'
+        ||b.dataset.oppStatus==='rejected'
+        ?'حسناً، لن تتكرر عليك. رفضك مسجل ككلمتك لا كحقيقة ضدها.'
         :b.dataset.oppStatus==='resolved'
           ?'سجلتها محلولة. أحسنت.'
-          :'سجلتها مشاهدة.');
+          :b.dataset.oppStatus==='accepted'
+            ?'سجلتها مقبولة عندك. خطوتها الصغيرة في البطاقة.'
+            :b.dataset.oppStatus==='tested'
+              ?'سجلتها قيد الاختبار. سجل ما يحدث بعدها.'
+              :'سجلتها مشاهدة.');
       render();});});
+  root.querySelectorAll('[data-opp-decision]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var r=orchestrateApply('opportunity-to-decision',function(st){
+        return C.opportunityToDecision(st,b.dataset.oppDecision);});
+      if(!r.ok||!r.value)return;
+      save();
+      toast(r.value.created
+        ?'صارت قراراً في قراراتي وتجاربي بأدلتها، والاختيار لك.'
+        :'هذا القرار موجود أصلاً، لم أكرره.');
+      show('decisions');});});
   root.querySelectorAll('[data-sig-ev]').forEach(function(b){
     b.addEventListener('click',function(){
       memDetail=b.dataset.sigEv;show('memory');});});

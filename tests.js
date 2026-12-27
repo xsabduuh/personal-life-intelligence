@@ -3312,6 +3312,221 @@ ok(!/%|احتمال \d/.test(JSON.stringify(o6.insights)),
     'DI38-X 60 answers: analysis intact and fast ('+ms+'ms)');
 }
 
+
+// ---- Opportunity & Blind Spot Intelligence v39 ----
+{
+  const mk=()=>C.normalizeState(C.emptyState());
+  const ev=(st,body,domain,tags,type)=>C.addEvidence(st,
+    {type:type||'personal',body,domain,tags:tags||['manual']});
+  const find=(st,type)=>C.opportunitiesAndBlindSpots(st).all
+    .find(x=>x.type===type);
+  // 1 unused skill linked to goal, validated, fields complete
+  const s1=mk();
+  ev(s1,'أجيد التصوير بالهاتف ولم أوظفه بعد','work',['skill']);
+  ev(s1,'أريد عملاً إضافياً في التصوير','work',['goal'],'goal');
+  const o1=C.opportunitiesAndBlindSpots(s1).opportunities[0];
+  ok(!!o1&&o1.category==='opportunity'&&o1.validated
+    &&o1.validation.evidenceReal&&o1.resources.length
+    &&o1.conditions.length&&o1.whyNow&&o1.valueReason
+    &&!JSON.stringify(o1).includes('%'),
+    'OB39-1 unused skill opportunity with validation and fields');
+  // 2 cross-domain resource
+  const s2=mk();
+  ev(s2,'تعلمت الإنجليزية جيداً في دروسي','learning',['skill']);
+  ev(s2,'أريد عملاً يحتاج الإنجليزية كل يوم','work',['goal'],'goal');
+  const o2=find(s2,'cross-domain-opp');
+  ok(!!o2&&o2.crossLife&&o2.crossLife.label.includes('و')
+    &&o2.evidence.length===2,
+    'OB39-2 resource from learning serves work goal cross-domain');
+  // 3 opportunity with a recorded blocker
+  const s3=mk();
+  ev(s3,'أجيد التصوير بالهاتف جيداً','work',['skill']);
+  ev(s3,'أريد عملاً إضافياً في التصوير','work',['goal'],'goal');
+  ev(s3,'التصوير يحتاج وقتاً طويلاً ووقتي ضيق','time',['constraint']);
+  const o3=C.opportunitiesAndBlindSpots(s3).opportunities[0];
+  ok(!!o3&&o3.blockers.length>=1&&o3.validation.hasBlocker,
+    'OB39-3 opportunity shown with its recorded blocker');
+  // 4 no invention without evidence
+  const s4=mk();ev(s4,'مهارة في النجارة','work',['skill']);
+  ok(C.opportunitiesAndBlindSpots(s4).opportunities.length===0,
+    'OB39-4 no opportunity invented without a goal evidence');
+  // 5 goal vs recorded behaviour gap
+  const s5=mk();
+  ev(s5,'أريد نوماً مبكراً كل ليلة','health',['goal'],'goal');
+  ev(s5,'أسهر كل ليلة حتى الفجر','health',['behaviour-gap']);
+  const b5=find(s5,'goal-behavior');
+  ok(!!b5&&b5.category==='contradiction'&&b5.opposing.length===1,
+    'OB39-5 goal/reality gap as contradiction with opposing evidence');
+  // 6 single-resource dependency
+  const b6=find(s3,'single-resource');
+  ok(!!b6&&b6.category==='risk'&&b6.blockers.length>=1,
+    'OB39-6 goal depending on one recorded resource is a risk');
+  // 7 relation is not causation, word similarity declared
+  ok(!!o2&&o2.validation.directRelation===false
+    &&o2.validation.relationNote.includes('تشابه كلمات')
+    &&o2.crossLife.note.includes('لا يعني'),
+    'OB39-7 association never presented as causation');
+  // 8 unsupported assumption in an open decision
+  const s8=mk();
+  ev(s8,'أريد عملاً في التصوير','work',['goal'],'goal');
+  const d8=C.createDecision(s8,{title:'قبول عمل التصوير الجديد'});
+  C.addDecisionOption(s8,d8.id,'أقبل العمل',
+    {assumptions:['الراتب سيكفي كل مصاريفي الشهرية']});
+  ok(!!find(s8,'unsupported-assumption'),
+    'OB39-8 unsupported decision assumption detected');
+  // 9 stale information under an open decision
+  const s9=mk();
+  backdate(ev(s9,'عمل التصوير في مدينتي ضعيف','work',['manual']),70);
+  C.createDecision(s9,{title:'دخول عمل التصوير'});
+  ok(!!find(s9,'stale-decision-info'),
+    'OB39-9 old information affecting a decision detected');
+  // 10+18 no duplicates on rerun / reload sync
+  const s10=mk();
+  ev(s10,'أجيد التصوير بالهاتف جيداً','work',['skill']);
+  ev(s10,'أريد عملاً إضافياً في التصوير','work',['goal'],'goal');
+  const r1=C.opportunitiesAndBlindSpots(s10);
+  const r2=C.opportunitiesAndBlindSpots(s10);
+  C.syncInsights(s10);const nIns=s10.insights.length;
+  const ids1=s10.insights.map(i=>i.id).sort().join(',');
+  C.syncInsights(s10);
+  ok(new Set(r1.all.map(x=>x.id)).size===r1.all.length
+    &&r1.all.map(x=>x.id).join(',')===r2.all.map(x=>x.id).join(','),
+    'OB39-10 existing discovery never duplicated');
+  ok(s10.insights.length===nIns
+    &&s10.insights.map(i=>i.id).sort().join(',')===ids1
+    &&s10.insights.some(i=>i.category==='opportunity'
+      &&i.validation&&i.valueReason),
+    'OB39-18 rerun does not multiply insight records');
+  // 11 edit evidence -> discovery re-evaluated, history kept
+  const s11=mk();
+  const sk11=ev(s11,'أجيد التصوير بالهاتف جيداً','work',['skill']);
+  ev(s11,'أريد عملاً إضافياً في التصوير','work',['goal'],'goal');
+  C.syncInsights(s11);
+  const ins11=s11.insights.find(i=>i.category==='opportunity');
+  sk11.body='أجيد السباحة في البحر صيفاً';sk11.title=sk11.body;
+  sk11.domain='health';
+  C.syncInsights(s11);
+  ok(!!ins11&&['OUTDATED','INVALIDATED'].includes(ins11.status)
+    &&ins11.history.length>=2,
+    'OB39-11 editing evidence re-evaluates discovery with history');
+  // 12 delete evidence -> invalidated
+  const s12=mk();
+  const sk12=ev(s12,'أجيد التصوير بالهاتف جيداً','work',['skill']);
+  const gl12=ev(s12,'أريد عملاً إضافياً في التصوير','work',['goal'],'goal');
+  C.syncInsights(s12);
+  sk12.status='deleted';gl12.status='deleted';
+  ok(C.opportunitiesAndBlindSpots(s12).all.length===0,
+    'OB39-12 deleting evidence removes the discovery');
+  C.syncInsights(s12);
+  ok(s12.insights.every(i=>['INVALIDATED','OUTDATED','DISMISSED']
+      .includes(i.status)),
+    'OB39-12b registry invalidates/retires after evidence deletion');
+  // 13 clarifying question only when it changes evaluation, one only
+  const q13=C.adaptiveQuestions(s1,QUESTIONS).candidates
+    .filter(c=>c.id.startsWith('aq-opp-'));
+  const q13e=C.adaptiveQuestions(mk(),QUESTIONS).candidates
+    .filter(c=>c.id.startsWith('aq-opp-'));
+  ok(q13.length===1&&q13[0].why.includes('يغيّر تقييم')
+    &&q13e.length===0,
+    'OB39-13 one clarifying question only when needed');
+  // 14 convert to decision without duplication, evidence kept
+  const cv1=C.opportunityToDecision(s1,o1.id);
+  const cv2=C.opportunityToDecision(s1,o1.id);
+  ok(!!cv1&&cv1.created&&cv2&&!cv2.created
+    &&cv1.decision.id===cv2.decision.id
+    &&cv1.decision.opportunityEvidenceIds.length===2
+    &&s1.decisions.length===1,
+    'OB39-14 opportunity converts to one decision with evidence');
+  // 15 accept/reject/test saved with reason and history
+  const s15=mk();
+  ev(s15,'أجيد التصوير بالهاتف جيداً','work',['skill']);
+  ev(s15,'أريد عملاً إضافياً في التصوير','work',['goal'],'goal');
+  const o15=C.opportunitiesAndBlindSpots(s15).opportunities[0];
+  C.setOpportunityStatus(s15,o15.id,'accepted',
+    {type:o15.type,reason:'تناسبني'});
+  const acc=C.opportunitiesAndBlindSpots(s15).opportunities[0];
+  ok(!!acc&&acc.status==='accepted'&&acc.response.reason==='تناسبني'
+    &&s15.opportunityStates[o15.id].history.length===1,
+    'OB39-15 acceptance saved with reason and history');
+  // 16 rejection is his word, never a counter-fact
+  const evCount=s15.evidence.length;
+  C.setOpportunityStatus(s15,o15.id,'rejected',
+    {type:o15.type,reason:'لا تناسبني الآن'});
+  C.syncInsights(s15);
+  const ins15=s15.insights.find(i=>i.sourceId===o15.id);
+  ok(s15.evidence.length===evCount
+    &&C.opportunitiesAndBlindSpots(s15).opportunities.length===0
+    &&!!ins15&&ins15.status==='DISMISSED'
+    &&!s15.evidence.some(e=>e.body.includes('لا تناسبني')),
+    'OB39-16 rejection never becomes a counter-fact');
+  // 17 empty state: nothing
+  ok(C.opportunitiesAndBlindSpots(mk()).all.length===0,
+    'OB39-17 no discoveries from empty data');
+  // extras: timing, two goals, hidden cost, decision follow-up,
+  // repeated problem, pattern gate, experience reuse
+  const sT=mk();
+  ev(sT,'انتهى التزامي المسائي وصار عندي وقت للتصوير','time',['manual']);
+  ev(sT,'أريد عملاً إضافياً في التصوير','work',['goal'],'goal');
+  ok(!!find(sT,'timing-opp'),'OB39-X timing opportunity after constraint ended');
+  const sG=mk();
+  ev(sG,'أريد إتقان الإنجليزية للتواصل اليومي','learning',['goal'],'goal');
+  ev(sG,'أريد عملاً يحتاج الإنجليزية والتواصل اليومي','work',['goal'],'goal');
+  ok(!!find(sG,'two-goals'),'OB39-X two goals may serve each other');
+  ok(!!find(s3,'hidden-cost'),'OB39-X hidden time cost across domains');
+  const sD=mk();
+  const dD=C.createDecision(sD,{title:'تغيير عملي',
+    options:['أبقى','أنتقل']});
+  C.decideOption(sD,dD.id,dD.options[0].id,{reason:'أجرب'});
+  dD.decidedAt=new Date(Date.now()-20*86400000).toISOString();
+  if(!dD.evidenceId)dD.evidenceId=ev(sD,'قررت البقاء في عملي',
+    'work',['manual']).id;
+  ok(!!find(sD,'decision-no-followup'),
+    'OB39-X decided decision without outcome follow-up');
+  const sP=mk();
+  [[30,'صداع شديد يمنعني من التركيز'],
+   [20,'عاد الصداع اليوم بقوة'],
+   [2,'صداع آخر أفسد يومي']].forEach(([d,txt])=>
+    backdate(ev(sP,txt,'health',['problem']),d));
+  const rp=find(sP,'repeated-problem-stuck');
+  ok(!!rp&&rp.reason.includes('لا تفسير'),
+    'OB39-X repeated problem without recorded change');
+  const sE=mk();
+  ev(sE,'درس التصوير الصباحي نجح معي','learning',['lesson']);
+  ev(sE,'أريد عملاً في التصوير صباحاً','work',['goal'],'goal');
+  ok(!!find(sE,'experience-reuse'),
+    'OB39-X past lesson reused for a goal in another domain');
+  const sPat=mk();
+  const pe1=ev(sPat,'نجحت تجربة البيع الأولى','work',['manual']);
+  const pe2=ev(sPat,'نجحت تجربة البيع الثانية','work',['manual']);
+  sPat.outcomes=[
+    {id:'out-1',kind:'experiment',sourceId:'x1',title:'بيع أول',
+     status:'completed',verdict:'success',domains:['work'],
+     resultEvidenceId:pe1.id,
+     completedAt:new Date(Date.now()-40*86400000).toISOString()},
+    {id:'out-2',kind:'experiment',sourceId:'x2',title:'بيع ثانٍ',
+     status:'completed',verdict:'success',domains:['work'],
+     resultEvidenceId:pe2.id,completedAt:new Date().toISOString()}];
+  const pat=find(sPat,'pattern-opp');
+  ok(!!pat&&pat.reason.includes('لا يعني أن الطريقة سبب'),
+    'OB39-X repeated success, pattern wording gated, no causation');
+  const appSrc39=require('fs').readFileSync(__dirname+'/app.js','utf8');
+  ok(appSrc39.includes('data-opp-decision')
+    &&appSrc39.includes('لماذا الآن؟')
+    &&appSrc39.includes('أختبرها')
+    &&appSrc39.includes('categoryLabel'),
+    'OB39-X UI card: category, why now, test, convert to decision');
+  const gs=mk();
+  QUESTIONS.forEach(q=>C.applyAnswer(gs,q,q.options[0],null));
+  const t0=Date.now();
+  const gob=C.opportunitiesAndBlindSpots(gs);
+  const ms=Date.now()-t0;
+  ok(Object.keys(gs.answers).length===60
+    &&gob.opportunities.length<=3&&gob.blindSpots.length<=3
+    &&ms<2000,
+    'OB39-X 60 answers: capped, no flooding, fast ('+ms+'ms, '
+    +gob.opportunities.length+'+'+gob.blindSpots.length+')');
+}
+
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
 (async () => {
   const subtle = globalThis.crypto.subtle;
