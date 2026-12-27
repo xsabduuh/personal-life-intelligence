@@ -2937,6 +2937,235 @@ function resourcesHTML(){
   }
   return h;
 }
+/* ---- v43 سيناريوهاتك: ماذا لو؟ داخل «قراراتي وتجاربي» لأنه
+   قسم القرار والتنفيذ ولا قسم سادس. باني بسيط باختيارات،
+   اقتراحات من سياقه المسجل، بطاقة عواقب مصنفة بقوة الدليل،
+   مخاطر مشروطة، حساسية بكلمات، مقارنة بدائل بلا أوزان،
+   وتاريخ مجمد يقارن بنتيجة فعلية. شرطي لا تنبؤ، ولا سببية
+   مثبتة، وكل كتابة عبر orchestrateApply. ---- */
+var scenarioCompareIds=[];
+var scenarioSuggestionsShown=[];
+function scenarioCardHTML(rec){
+  var cur=rec.current||{};
+  var h='<div class="disc-card"><div class="disc-type '
+    +(rec.status==='NEEDS_REVIEW'?'warn'
+      :rec.status==='COMPARED'?'green':'violet')
+    +'">سيناريو شرطي · '+esc(rec.kindLabel||cur.kindLabel||'')
+    +' · '+esc(rec.statusLabel||'')+'</div>'
+    +'<div class="disc-title">'+esc(rec.title)+'</div>'
+    +'<p class="disc-desc">التغير المفترض: '
+    +esc(cur.changeText||'')+'</p>';
+  (cur.currentState||[]).slice(0,2).forEach(function(t){
+    h+='<p class="muted">الآن: '+esc(t)+'</p>';});
+  if((cur.affectedGoals||[]).length)
+    h+='<p class="muted">أهداف يمسها: '
+      +esc(cur.affectedGoals.map(function(a){
+        return '«'+a.text+'» ('+a.certaintyLabel+')';
+      }).join('؛ '))+'</p>';
+  h+='<details><summary>العواقب والمخاطر والحساسية والدليل</summary>';
+  h+='<div class="sec-label">افتراضات معلنة</div>'
+    +(cur.assumptions||[]).map(function(a){
+      return '<p class="muted">'+esc(a)+'</p>';}).join('');
+  h+='<div class="sec-label">العواقب بحسب قوة الدليل</div>'
+    +(cur.consequences||[]).slice(0,8).map(function(c){
+      return '<p class="muted"><b>'+esc(c.certaintyLabel)
+        +':</b> '+esc(c.text)+'</p>';}).join('');
+  h+='<div class="sec-label">سجل المخاطر المشروطة</div>'
+    +(cur.risks||[]).slice(0,4).map(function(r){
+      return '<p class="muted"><b>'+esc(r.description)
+        +'</b><br>المصدر: '+esc(r.source)
+        +'<br>ظروف قيامها: '+esc(r.conditions)
+        +'<br>تقليل ممكن: '+esc(r.mitigation)
+        +'<br>'+esc(r.certaintyLabel)+'</p>';}).join('');
+  h+='<div class="sec-label">ما الذي يؤثر أكثر في التقييم؟</div>'
+    +(cur.sensitivity||[]).map(function(s){
+      return '<p class="muted"><b>'+esc(s.variableLabel)
+        +':</b> '+esc(s.influence)
+        +'<br>قبل: '+esc(s.before)
+        +'<br>بعد تغير افتراضي معلن: '+esc(s.after)
+        +'</p>';}).join('');
+  if((cur.unknowns||[]).length)
+    h+='<p class="muted">ما لا أعرفه: '
+      +esc(cur.unknowns.join('؛ '))+'</p>';
+  (rec.outcomeComparisons||[]).forEach(function(c){
+    h+='<p class="muted"><b>قارنته بنتيجة فعلية:</b> '
+      +esc(c.difference)+'</p>';});
+  h+='<p class="muted">'+esc(cur.note||'')+'</p></details>';
+  var inCompare=scenarioCompareIds.indexOf(rec.id)>=0;
+  h+='<div class="btn-row">'
+    +'<button class="btn ghost" data-scen-compare="'
+    +esc(rec.id)+'">'+(inCompare?'أخرجه من المقارنة'
+      :'أضفه للمقارنة')+'</button>'
+    +'<button class="btn ghost" data-scen-outcome="'
+    +esc(rec.id)+'">قارنه بنتيجة فعلية</button>'
+    +'<button class="btn ghost" data-scen-archive="'
+    +esc(rec.id)+'">احفظه تاريخياً</button></div></div>';
+  return h;
+}
+function scenariosHTML(){
+  var h='<div class="sec-label">سيناريوهاتك: ماذا لو؟</div>';
+  var goals=(state.evidence||[]).filter(function(e){
+    return e.status!=='deleted'
+      &&(e.type==='goal'||(e.tags||[]).indexOf('goal')>=0);});
+  var decisions=(state.decisions||[]).filter(function(d){
+    return d.status!=='superseded';});
+  var resources=[];
+  try{resources=C.resourceAnalysis(state).resources;}
+  catch(e){resources=[];}
+  try{scenarioSuggestionsShown=C.scenarioSuggestions(state);}
+  catch(e){scenarioSuggestionsShown=[];}
+  h+='<p class="muted">ابنِ سيناريو من تغير معلن، وأريك '
+    +'عواقبه ومخاطره وحساسيته من كلامك المسجل فقط. '
+    +'شرطي بافتراضات، ليس تنبؤاً، والأثر لا يعني سببية '
+    +'مثبتة، ولا أقرر نيابة عنك.</p>';
+  if(scenarioSuggestionsShown.length){
+    h+='<div class="sec-label">اقتراحات من سياقك المسجل</div>';
+    scenarioSuggestionsShown.forEach(function(s,i){
+      h+='<div class="disc-card"><div class="disc-title">'
+        +esc(s.title)+'</div><p class="muted">'
+        +esc(s.reason)+'</p>'
+        +'<button class="btn ghost" data-scen-suggest="'+i
+        +'">ابنِ هذا السيناريو واحفظه</button></div>';});
+  }
+  h+='<div class="card"><h2>ابنِ سيناريو بنفسك</h2>'
+    +'<label>ما نوع التغير؟</label><select id="scen-kind">'
+    +Object.keys(C.SCENARIO_KIND_AR).map(function(k){
+      return '<option value="'+esc(k)+'">'
+        +esc(C.SCENARIO_KIND_AR[k])+'</option>';}).join('')
+    +'</select>'
+    +'<label>هدف مرتبط (اختياري)</label>'
+    +'<select id="scen-goal"><option value="">بلا هدف محدد</option>'
+    +goals.map(function(g){
+      return '<option value="'+esc(g.id)+'">'
+        +esc(String(g.body||'').slice(0,70))+'</option>';
+    }).join('')+'</select>'
+    +'<label>قرار مرتبط (اختياري)</label>'
+    +'<select id="scen-decision"><option value="">بلا قرار محدد</option>'
+    +decisions.map(function(d){
+      return '<option value="'+esc(d.id)+'">'
+        +esc(String(d.title||'').slice(0,70))+'</option>';
+    }).join('')+'</select>'
+    +'<label>مورد مرتبط (اختياري)</label>'
+    +'<select id="scen-resource"><option value="">بلا مورد محدد</option>'
+    +resources.map(function(r){
+      return '<option value="'+esc(r.evidenceId)+'">'
+        +esc(r.kindLabel+': '+String(r.text).slice(0,60))
+        +'</option>';}).join('')+'</select>'
+    +'<label>المتغير الأهم</label><select id="scen-variable">'
+    +'<option value="money">الميزانية والمال</option>'
+    +'<option value="time">الوقت</option>'
+    +'<option value="skill">المهارة</option>'
+    +'<option value="priority">أولوية الهدف عندي</option>'
+    +'<option value="commitment">الالتزامات</option>'
+    +'<option value="condition">شرط أساسي</option></select>'
+    +'<label>اتجاه التغير</label><select id="scen-direction">'
+    +'<option value="">لا أعرف بعد</option>'
+    +'<option value="less">ينقص</option>'
+    +'<option value="more">يزيد</option>'
+    +'<option value="unavailable">يصير غير متاح</option>'
+    +'<option value="available">يصير متاحاً</option>'
+    +'<option value="delay">يتأخر</option>'
+    +'<option value="earlier">يبدأ أبكر</option></select>'
+    +'<label>اكتب التغير بكلماتك (اختياري)</label>'
+    +'<input type="text" id="scen-change" '
+    +'placeholder="مثال: التزام جديد كل مساء">'
+    +'<button class="btn" id="scen-create">'
+    +'ابنِ السيناريو واحفظه</button></div>';
+  var saved=(state.scenarios||[]).filter(function(r){
+    return r.status!=='ARCHIVED';}).slice().reverse();
+  if(!saved.length)
+    h+='<p class="empty-line">لا سيناريوهات محفوظة بعد. '
+      +'اختر اقتراحاً من سياقك أو ابنِ واحداً بنفسك، '
+      +'وسيبقى تاريخه محفوظاً لتقارنه بما يحدث فعلاً.</p>';
+  saved.slice(0,6).forEach(function(rec){
+    h+=scenarioCardHTML(rec);});
+  if(saved.length>6)
+    h+='<p class="muted">وعندك سيناريوهات أخرى محفوظة؛ '
+      +'أظهر الأحدث أولاً حتى لا تزدحم الشاشة.</p>';
+  var archived=(state.scenarios||[]).filter(function(r){
+    return r.status==='ARCHIVED';}).length;
+  if(archived)h+='<p class="muted">وعندك '+archived
+    +' سيناريوهات محفوظة تاريخياً، لا تظهر هنا.</p>';
+  if(scenarioCompareIds.length>=2){
+    try{
+      var cmp=C.compareScenarios(state,scenarioCompareIds);
+      h+='<div class="card"><h2>مقارنة البدائل بكلمات</h2>'
+        +'<p class="muted">'+esc(cmp.note)+'</p>';
+      cmp.dimensions.forEach(function(d){
+        h+='<div class="sec-label">'+esc(d.label)+'</div>'
+          +d.perScenario.map(function(p){
+            return '<p class="muted"><b>'+esc(p.title)
+              +':</b> '+esc(p.value)+'</p>';}).join('');});
+      h+='</div>';
+    }catch(e){}
+  }else if(scenarioCompareIds.length===1)
+    h+='<p class="muted">اختر سيناريو ثانياً للمقارنة، '
+      +'وسأقارنهما بكلمات بلا أوزان رقمية.</p>';
+  return h;
+}
+function bindScenarios(root){
+  var createBtn=root.querySelector('#scen-create');
+  if(createBtn)createBtn.addEventListener('click',function(){
+    var spec={kind:root.querySelector('#scen-kind').value,
+      goalId:root.querySelector('#scen-goal').value||null,
+      decisionId:root.querySelector('#scen-decision').value||null,
+      resourceEvidenceId:root.querySelector('#scen-resource')
+        .value||null,
+      variable:root.querySelector('#scen-variable').value,
+      direction:root.querySelector('#scen-direction').value
+        ||null,
+      changeText:root.querySelector('#scen-change').value
+        .trim()};
+    var r=orchestrateApply('scenario-create',function(st){
+      return C.createScenario(st,spec);},spec.changeText);
+    if(!r.ok||!r.value){
+      toast('اختر هدفاً أو قراراً أو مورداً، أو اكتب '
+        +'التغير بكلماتك أولاً.');return;}
+    save();toast('حفظت السيناريو بافتراضاته المعلنة؛ '
+      +'شرطي لا تنبؤ.');render();});
+  root.querySelectorAll('[data-scen-suggest]').forEach(
+    function(b){b.addEventListener('click',function(){
+      var s=scenarioSuggestionsShown[
+        Number(b.dataset.scenSuggest)];
+      if(!s)return;
+      var r=orchestrateApply('scenario-create',function(st){
+        return C.createScenario(st,s.spec);});
+      if(!r.ok||!r.value)return;
+      save();toast('حفظت السيناريو المقترح من سياقك؛ '
+        +'شرطي لا تنبؤ.');render();});});
+  root.querySelectorAll('[data-scen-compare]').forEach(
+    function(b){b.addEventListener('click',function(){
+      var id=b.dataset.scenCompare;
+      var i=scenarioCompareIds.indexOf(id);
+      if(i>=0)scenarioCompareIds.splice(i,1);
+      else{
+        if(scenarioCompareIds.length>=3)
+          scenarioCompareIds.shift();
+        scenarioCompareIds.push(id);}
+      render();});});
+  root.querySelectorAll('[data-scen-outcome]').forEach(
+    function(b){b.addEventListener('click',function(){
+      var r=orchestrateApply('scenario-outcome-compare',
+        function(st){
+          return C.compareScenarioWithOutcome(st,
+            b.dataset.scenOutcome);});
+      if(!r.ok)return;
+      if(r.value&&r.value.ok){
+        save();toast('قارنته بنتيجة فعلية مسجلة؛ '
+          +'النسخة المجمدة لم تُمس.');}
+      else toast(r.value&&r.value.note
+        ?r.value.note:'لا نتيجة فعلية مسجلة بعد.');
+      render();});});
+  root.querySelectorAll('[data-scen-archive]').forEach(
+    function(b){b.addEventListener('click',function(){
+      var r=orchestrateApply('scenario-archive',function(st){
+        return C.archiveScenario(st,b.dataset.scenArchive);});
+      if(!r.ok||!r.value)return;
+      scenarioCompareIds=scenarioCompareIds.filter(
+        function(id){return id!==b.dataset.scenArchive;});
+      save();toast('حفظته تاريخياً؛ يبقى في سجلك.');
+      render();});});
+}
 function resourceConflictsHTML(){
   var a;
   try{a=C.resourceAnalysis(state);}catch(e){return '';}
@@ -2969,11 +3198,12 @@ function renderDecisions(){
   h+=waitingHTML();
   h+=strategicHTML();
   h+=resourcesHTML();
+  h+=scenariosHTML();
   h+=decisionsListHTML();
   h+=experimentsHTML();
   h+=learningHTML();
   el.innerHTML=h;
-  bindDecisionActions(el);bindSignalActions(el);bindStrategic(el);
+  bindDecisionActions(el);bindSignalActions(el);bindStrategic(el);bindScenarios(el);
   var dn=$('#dec-new');
   if(dn)dn.addEventListener('click',function(){
     show('now');homeMode='context';render();window.scrollTo(0,0);});

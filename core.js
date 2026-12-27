@@ -3,11 +3,11 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v42'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v43'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null},revalidationStates:{},reconcileQueue:[],silentLinkStates:{},questionPace:[],insights:[],pipelineLog:[],knowledgeGaps:[],questionRecords:[],learningRecords:[],personalModelHistory:[],strategicReviews:[],resourceReviews:[]};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null},revalidationStates:{},reconcileQueue:[],silentLinkStates:{},questionPace:[],insights:[],pipelineLog:[],knowledgeGaps:[],questionRecords:[],learningRecords:[],personalModelHistory:[],strategicReviews:[],resourceReviews:[],scenarios:[]};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
@@ -415,6 +415,19 @@
     state.resourceReviews=Array.isArray(state.resourceReviews)
       ?state.resourceReviews.filter(function(r){
         return r&&typeof r==='object'&&r.id&&r.goalId;}) :[];
+    /* v43 additive: saved conditional scenarios with frozen
+       first versions. Old states/backups gain an empty
+       registry; nothing dropped, no scenario invented. */
+    state.scenarios=Array.isArray(state.scenarios)
+      ?state.scenarios.filter(function(r){
+        return r&&typeof r==='object'&&r.id&&r.spec;}) :[];
+    state.scenarios.forEach(function(r){
+      r.history=Array.isArray(r.history)?r.history:[];
+      r.outcomeComparisons=Array.isArray(r.outcomeComparisons)
+        ?r.outcomeComparisons:[];
+      r.status=r.status||'ACTIVE';
+      r.frozen=r.frozen||r.current||null;
+      r.current=r.current||r.frozen;});
     /* v36 audit: do NOT sync insights here. normalizeState has
        no question bank, so syncing here generated discoveries
        from an empty bank and left a stale extra record on every
@@ -1167,7 +1180,7 @@
     var inbox=inboxItems(state);
     return stripExportNumbers({kind:'plis-deep-session',version:1,exportedAt:new Date().toISOString(),
       layers:sessionLayers(state),
-      instructions:'اقرأ الحزمة بثلاث طبقات: الأساس أولاً (قيمي وقراراتي المفتوحة وتجاربي الجارية ودروسي)، ثم آخر أسبوعين، ثم الأرشيف عند الحاجة للربط العميق. كل المعلومات موجودة كاملة كما هي، الطبقات ترتيب قراءة لا حذف. حلّل هذه الحزمة واكتشف روابط غير بديهية. أعد JSON فقط (يمكن داخل كتلة كود) بالشكل: {"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"","alternatives":[],"unknowns":[]}],"questions":[{"text":"","domain":"goals","options":["",""]}],"hypotheses":[{"text":"","supportLabel":"يحتاج إلى تحقق"}],"decisions":[{"title":"","options":["",""],"criteria":[""]}]}. القرارات المستوردة تبقى مفتوحة وأنا أختار، لا تحسمها عني. سألصق ردك كما هو في التطبيق. لا تخترع حقائق عني؛ كل اكتشاف مربوط بأدلة موجودة. حقل patternGate يقول حالة صدق الأنماط من أيام تسجيلي الحقيقية: إن كانت الحالة collecting فلا تسمِّ شيئاً نمطاً، وإن كانت early فهي إشارة أولى بحذر، والنمط يعني الحدوث معاً لا أن أحدهما يسبب الآخر. عناصر inbox أفكار التقطتها ولم أرتّبها بعد؛ عاملها ككلامي كما هو، لا كتصنيف نهائي لنوعها.',
+      instructions:'اقرأ الحزمة بثلاث طبقات: الأساس أولاً (قيمي وقراراتي المفتوحة وتجاربي الجارية ودروسي)، ثم آخر أسبوعين، ثم الأرشيف عند الحاجة للربط العميق. كل المعلومات موجودة كاملة كما هي، الطبقات ترتيب قراءة لا حذف. حلّل هذه الحزمة واكتشف روابط غير بديهية. أعد JSON فقط (يمكن داخل كتلة كود) بالشكل: {"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"","alternatives":[],"unknowns":[]}],"questions":[{"text":"","domain":"goals","options":["",""]}],"hypotheses":[{"text":"","supportLabel":"يحتاج إلى تحقق"}],"decisions":[{"title":"","options":["",""],"criteria":[""]}]}. القرارات المستوردة تبقى مفتوحة وأنا أختار، لا تحسمها عني. سألصق ردك كما هو في التطبيق. لا تخترع حقائق عني؛ كل اكتشاف مربوط بأدلة موجودة. حقل patternGate يقول حالة صدق الأنماط من أيام تسجيلي الحقيقية: إن كانت الحالة collecting فلا تسمِّ شيئاً نمطاً، وإن كانت early فهي إشارة أولى بحذر، والنمط يعني الحدوث معاً لا أن أحدهما يسبب الآخر. عناصر inbox أفكار التقطتها ولم أرتّبها بعد؛ عاملها ككلامي كما هو، لا كتصنيف نهائي لنوعها. عناصر scenarios سيناريوهات شرطية بافتراضات معلنة حفظتها بنفسي؛ ليست تنبؤات ولا احتمالات، والأثر فيها ارتباط بأدلة لا سببية مثبتة.',
       coverage:cov,values:state.values,
       inbox:{count:inbox.length,items:inbox.map(function(e){
         return {id:e.id,body:e.body,
@@ -1178,6 +1191,7 @@
       outcomes:state.outcomes||[],learning:learningSummaryV40(state),
       strategic:strategicSummary(state),
       resources:resourceSummary(state),
+      scenarios:scenarioSummary(state),
       weekly:weeklySummary(state),staleFacts:staleFacts(state),
       patternGate:patternGateSummary(state),
       reconcile:reconcileSummary(state),
@@ -7988,6 +8002,1087 @@
       note:a.note};
   }
 
+
+  /* ---- v43: Scenario & Consequence Intelligence ----
+     Audit first: conditional scenarios already existed in two
+     places — decision scenarios (v38: positive/negative/status
+     quo per alternative, with risks) and strategic what-if
+     (v41: delay/cancel/less-time/resources-change over goal
+     relations). Feasibility/resources are v42, lessons and the
+     outcome ledger v40/v19, gaps v37, the insight registry and
+     pipeline v34/v36. What was missing: one saved scenario
+     record built from a declared change (decision, goal,
+     resource, timing, cancel, delay, new commitment, changed
+     condition), its consequences split by evidence strength,
+     a risk register, sensitivity in words, comparison of
+     alternatives without numeric weights, a frozen history
+     that later outcomes are compared against (never rewritten),
+     and re-evaluation only when recorded evidence changes.
+     Hard rules: a scenario is conditional, never a prediction;
+     impact is not proven causation and the text says so; no
+     invented amounts, dates, probabilities or weights — an
+     absent value stays «لا أعرف»; no decision is taken for him. */
+  var SCENARIO_KIND_AR={'decision':'قرار محدد','goal':'هدف محدد',
+    'resource-change':'تغيّر موارد','timing-change':'تغيّر توقيت',
+    'cancel-project':'إلغاء مشروع','delay-goal':'تأجيل هدف',
+    'new-commitment':'التزام جديد',
+    'condition-change':'تغيّر شرط أساسي'};
+  var SCENARIO_STATUS_AR={ACTIVE:'قائم',
+    NEEDS_REVIEW:'يحتاج مراجعتك بعد دليل جديد',
+    COMPARED:'قورن بنتيجة فعلية',
+    ARCHIVED:'محفوظ تاريخياً'};
+  var CONSEQUENCE_CERTAINTY_AR={
+    'direct-supported':'مباشرة مدعومة بدليل مسجل',
+    'conditional-possible':'محتملة مشروطة بالتغير المفترض',
+    'uncertain-relation':'علاقة غير مؤكدة',
+    'unknown':'مجهول'};
+  var SCENARIO_VARIABLE_AR={money:'الميزانية والمال',
+    time:'الوقت',skill:'المهارة',priority:'أولوية الهدف عندك',
+    commitment:'الالتزامات المستهلكة',
+    condition:'شرط أساسي مسجل'};
+  function scenarioNormalizeSpec(spec){
+    spec=spec||{};
+    var kind=spec.kind||'goal';
+    if(kind==='less-time')kind='timing-change';
+    if(kind==='resources-change')kind='resource-change';
+    if(!SCENARIO_KIND_AR[kind])kind='goal';
+    var variable=spec.variable||null;
+    if(!variable){
+      if(kind==='timing-change'||kind==='delay-goal')
+        variable='time';
+      else if(kind==='new-commitment')variable='commitment';
+      else if(kind==='condition-change')variable='condition';
+      else if(kind==='resource-change')variable='money';}
+    return {kind:kind,goalId:spec.goalId||null,
+      decisionId:spec.decisionId||null,
+      optionId:spec.optionId||null,
+      resourceEvidenceId:spec.resourceEvidenceId||null,
+      variable:SCENARIO_VARIABLE_AR[variable]?variable:null,
+      direction:['less','more','unavailable','available',
+        'delay','earlier'].indexOf(spec.direction)>=0
+        ?spec.direction:null,
+      changeText:String(spec.changeText||'').trim(),
+      assumptions:(spec.assumptions||[]).map(function(a){
+        return String(a||'').trim();}).filter(Boolean)};
+  }
+  function scenarioKey(spec){
+    var s=scenarioNormalizeSpec(spec);
+    return [s.kind,s.goalId||'',s.decisionId||'',
+      s.optionId||'',s.resourceEvidenceId||'',
+      s.variable||'',s.direction||'',
+      normalizeText(s.changeText)].join('|');
+  }
+  function scenarioDirectionWord(spec){
+    var s=scenarioNormalizeSpec(spec);
+    if(s.direction==='less')return 'ينقص عما هو مسجل';
+    if(s.direction==='more')return 'يزيد عما هو مسجل';
+    if(s.direction==='unavailable')return 'يصير غير متاح';
+    if(s.direction==='available')return 'يصير متاحاً';
+    if(s.direction==='delay')return 'يتأخر عن موعده المسجل';
+    if(s.direction==='earlier')return 'يبدأ أبكر مما هو مسجل';
+    if(s.kind==='cancel-project')return 'يتوقف بكلمتك';
+    if(s.kind==='delay-goal')return 'يتأخر ولا يتغير شيء آخر مسجل';
+    if(s.kind==='new-commitment')
+      return 'التزام جديد يستهلك من وقتك أو مالك';
+    return 'يتغير عما هو مسجل، بلا مقدار معروف بعد';
+  }
+  function buildScenarioInternal(state,specIn,nowIso,resOpt,diCache){
+    var spec=scenarioNormalizeSpec(specIn);
+    var now=nowIso||new Date().toISOString();
+    var resA=resOpt||resourceAnalysis(state,now);
+    var strat=resA.strategic;
+    var byGoal={};strat.goals.forEach(function(g){
+      byGoal[g.goalId]=g;});
+    var feasByGoal={};resA.feasibility.forEach(function(f){
+      feasByGoal[f.goalId]=f;});
+    var decision=spec.decisionId
+      ?decisionById(state,spec.decisionId):null;
+    var di=null;
+    if(decision){
+      if(diCache&&diCache[decision.id])di=diCache[decision.id];
+      else{try{di=decisionIntelligence(state,decision.id,now);
+        }catch(e){di=null;}
+        if(diCache&&di)diCache[decision.id]=di;}}
+    var option=null;
+    if(decision&&spec.optionId)
+      option=(decision.options||[]).filter(function(o){
+        return o.id===spec.optionId;})[0]||null;
+    var resource=spec.resourceEvidenceId
+      ?resA.resources.filter(function(r){
+        return r.evidenceId===spec.resourceEvidenceId;})[0]||null
+      :null;
+    var target=spec.goalId?byGoal[spec.goalId]||null:null;
+    if(!target&&resource&&resource.dependentGoalIds.length)
+      target=byGoal[resource.dependentGoalIds[0]]||null;
+    if(!target&&decision){
+      target=strat.goals.filter(function(g){
+        return g.decisions.some(function(d){
+          return d.id===decision.id;});})[0]||null;
+      if(!target){
+        var dkw=stratKw(decision.title+' '
+          +(option?option.text:''));
+        target=strat.goals.filter(function(g){
+          return stratSharedKw(g.text,decision.title).length>=2;
+        })[0]||null;}}
+    if(!target&&spec.variable){
+      var candFeas=resA.feasibility.filter(function(f){
+        return f.requirements.some(function(r){
+          return r.kind===spec.variable
+            &&r.status!=='covered';});})[0];
+      if(candFeas)target=byGoal[candFeas.goalId]||null;}
+    var targetText=target?target.text
+      :decision?decision.title
+      :resource?resource.text:'';
+    var title=(spec.changeText
+      ?'ماذا لو: '+spec.changeText
+      :SCENARIO_KIND_AR[spec.kind]
+        +(targetText?' — «'+targetText+'»':'')
+        +(option?' — خيار «'+option.text+'»':''));
+    var changeText=spec.changeText
+      ||(SCENARIO_KIND_AR[spec.kind]
+        +(targetText?' في «'+targetText+'»':'')
+        +': '+scenarioDirectionWord(spec)+'.');
+    var assumptions=spec.assumptions.slice();
+    assumptions.push('افتراض معلن: '+changeText);
+    assumptions.push('افتراض معلن: لا يتغير شيء آخر مسجل '
+      +'إلا ما يرتبط بهذا التغير بأدلة عندك.');
+    assumptions.push('هذا سيناريو شرطي بافتراضات معلنة، '
+      +'ليس تنبؤاً ولا احتمالاً، والأثر المذكور لا يعني '
+      +'سببية مثبتة.');
+    /* ---- current state, from recorded words only ---- */
+    var feas=target?feasByGoal[target.goalId]||null:null;
+    var currentState=[];
+    if(target)currentState.push('الهدف الآن: «'+target.text
+      +'» — '+target.statusLabel+'، '+target.importanceLabel
+      +(target.statusReason?'، '+target.statusReason:''));
+    if(feas)currentState.push('جدواه الآن: '+feas.statusLabel
+      +' — '+feas.reason+' إجراء تالٍ واحد: '+feas.nextAction);
+    if(decision)currentState.push('القرار الآن: «'
+      +decision.title+'» — '
+      +(DECISION_STATUS_AR[decision.status]||decision.status)
+      +(option?'، والخيار المفحوص: «'+option.text+'»':'')
+      +(decision.reviewAt?'، وموعد مراجعته المسجل: '
+        +String(decision.reviewAt).slice(0,10):''));
+    if(resource)currentState.push('المورد الآن: «'
+      +resource.text+'» — '+resource.availabilityLabel+'، '
+      +resource.certaintyLabel+'، '+resource.freshnessLabel);
+    if(!currentState.length)currentState.push(
+      'لا حالة حالية مسجلة ترتبط بهذا التغير بعد؛ '
+      +'لا أخترع وضعاً لم تسجله.');
+    /* ---- affected goals / resources / dependencies ---- */
+    var affected={},affectedList=[];
+    function affect(g,how,certainty){
+      if(!g)return;
+      if(affected[g.goalId]){
+        if(affected[g.goalId].certainty==='uncertain-relation'
+            &&certainty!=='uncertain-relation'){
+          affected[g.goalId].how=how;
+          affected[g.goalId].certainty=certainty;
+          affected[g.goalId].certaintyLabel=
+            CONSEQUENCE_CERTAINTY_AR[certainty];}
+        else if(affected[g.goalId].certainty===certainty
+            &&affected[g.goalId].how.indexOf(how)<0)
+          affected[g.goalId].how+=' '+how;
+        return;}
+      var item={goalId:g.goalId,text:g.text,how:how,
+        certainty:certainty,
+        certaintyLabel:CONSEQUENCE_CERTAINTY_AR[certainty],
+        statusLabel:g.statusLabel,
+        feasibilityLabel:feasByGoal[g.goalId]
+          ?feasByGoal[g.goalId].statusLabel:'لا أعرف'};
+      affected[g.goalId]=item;affectedList.push(item);}
+    var stopping=spec.kind==='cancel-project'
+      ||spec.kind==='delay-goal';
+    if(target)affect(target,
+      spec.kind==='cancel-project'
+        ?'هو نفسه يتوقف في هذا الافتراض؛ لا يُحذف من تاريخك '
+          +'ولا يُلغى إلا بكلمتك فعلاً.'
+        :spec.kind==='delay-goal'
+        ?'هو نفسه يتأخر في هذا الافتراض؛ مساره وموارده '
+          +'يبقيان كما سجلتهما.'
+        :'هو الهدف الذي يمسه التغير المفترض مباشرة.',
+      'direct-supported');
+    if(resource)resource.dependentGoalIds.forEach(function(gid){
+      affect(byGoal[gid],
+        'يعتمد على المورد المفحوص بحسب كلامك المسجل، '
+        +'فتغيّره يعيد تقييم جدواه.','direct-supported');});
+    if(spec.variable&&!resource)
+      resA.feasibility.forEach(function(f){
+        if(f.requirements.some(function(r){
+            return r.kind===spec.variable
+              &&r.status!=='covered';}))
+          affect(byGoal[f.goalId],
+            'عنده حاجة مسجلة إلى '
+            +SCENARIO_VARIABLE_AR[spec.variable]
+            +' غير مغطاة بالكامل، فتغيّرها يمس جدواه.',
+            'direct-supported');});
+    if(spec.kind==='new-commitment')
+      strat.goals.filter(function(g){
+        return g.status!=='COMPLETED'
+          &&g.status!=='ABANDONED';}).slice(0,4)
+        .forEach(function(g){
+          if(!affected[g.goalId])affect(g,
+            'التزام جديد قد يستهلك من الوقت أو المال الذي '
+            +'يعتمد عليه هذا الهدف؛ مقدار الاستهلاك غير '
+            +'مسجل بعد.','conditional-possible');});
+    /* relations of every directly affected goal (v41 evidence) */
+    var directIds=affectedList.map(function(a){
+      return a.goalId;});
+    strat.relations.forEach(function(r){
+      var fromIn=directIds.indexOf(r.fromGoalId)>=0;
+      var toIn=directIds.indexOf(r.toGoalId)>=0;
+      if(!fromIn&&!toIn)return;
+      if(r.type==='depends'&&toIn)
+        affect(byGoal[r.fromGoalId],
+          'يعتمد على هدف يمسه التغير بحسب كلماتك؛ فقد '
+          +'يتعطل أو يتأخر معه إن حدث التغير فعلاً.',
+          'direct-supported');
+      else if((r.type==='serves'||r.type==='together')
+          &&(fromIn||toIn)){
+        var other=fromIn?byGoal[r.toGoalId]
+          :byGoal[r.fromGoalId];
+        if(other)affect(other,
+          stopping
+            ?'يرتبط به بأدلة مسجلة؛ قد يفقد الدعم أو المورد '
+              +'المشترك الذي كان يصله منه.'
+            :'يرتبط به بأدلة مسجلة؛ قد يتغير الدعم أو المورد '
+              +'المشترك بينهما.',
+          'conditional-possible');}
+      else if(r.type==='competes'&&(fromIn||toIn)){
+        var other2=fromIn?byGoal[r.toGoalId]
+          :byGoal[r.fromGoalId];
+        if(other2)affect(other2,
+          stopping
+            ?'كان ينافسه على مورد مسجل؛ قد يخف الضغط عليه '
+              +'إن توقف المنافس أو تأخر.'
+            :'ينافسه على مورد مسجل؛ أي ضغط جديد قد يزيد '
+              +'التنافس بينهما.',
+          'conditional-possible');}
+      else if(r.type==='linked'&&(fromIn||toIn)){
+        var other3=fromIn?byGoal[r.toGoalId]
+          :byGoal[r.fromGoalId];
+        if(other3)affect(other3,
+          'ربطتهما بنفسك أو بشيء وحّدته؛ العلاقة مسجلة، '
+          +'لكن أثر التغير عليه غير مؤكد.',
+          'uncertain-relation');}
+    });
+    /* word similarity alone: named as uncertain, never impact */
+    if(target)strat.goals.forEach(function(g){
+      if(affected[g.goalId])return;
+      if(stratSharedKw(target.text,g.text).length>=2)
+        affect(g,'يشارك الهدف كلمات مسجلة فقط، بلا علاقة '
+          +'مؤكدة بينهما؛ لا أعدّ هذا أثراً ولا سببية.',
+          'uncertain-relation');});
+    var affectedResources=[];
+    var resSeen={};
+    function addRes(r,how,certainty){
+      if(!r||resSeen[r.evidenceId])return;
+      resSeen[r.evidenceId]=1;
+      affectedResources.push({evidenceId:r.evidenceId,
+        text:r.text,kindLabel:r.kindLabel,
+        availabilityLabel:r.availabilityLabel,how:how,
+        certainty:certainty,
+        certaintyLabel:CONSEQUENCE_CERTAINTY_AR[certainty]});}
+    if(resource)addRes(resource,
+      'هو المورد الذي يفترض السيناريو تغيّره: '
+      +scenarioDirectionWord(spec)+'.','direct-supported');
+    affectedList.forEach(function(a){
+      resA.resources.filter(function(r){
+        return r.dependentGoalIds.indexOf(a.goalId)>=0;})
+        .forEach(function(r){
+          addRes(r,stopping
+            ?'قد يتحرر لهدف آخر إن توقف الهدف أو تأخر؛ '
+              +'هل يصلح لغيره غير مسجل بعد.'
+            :spec.kind==='new-commitment'
+            ?'قد يُستهلك جزء منه في الالتزام الجديد؛ '
+              +'المقدار غير مسجل.'
+            :'يرتبط بهدف يمسه التغير، فيُعاد تقييم توفره له.',
+            stopping||spec.kind==='new-commitment'
+              ?'conditional-possible':'direct-supported');});});
+    var dependencies=[];
+    affectedList.forEach(function(a){
+      var g=byGoal[a.goalId];if(!g)return;
+      (g.dependencies||[]).forEach(function(d){
+        dependencies.push({goalId:a.goalId,goalText:a.text,
+          kind:d.kind,title:d.title,complete:!!d.complete,
+          how:d.reason});});
+      (g.openDecisions||[]).forEach(function(d){
+        if(!dependencies.some(function(x){
+            return x.kind==='decision'
+              &&x.title===d.title&&x.goalId===a.goalId;}))
+          dependencies.push({goalId:a.goalId,
+            goalText:a.text,kind:'decision',title:d.title,
+            complete:false,
+            how:'قرار مفتوح يرتبط بالهدف؛ التغير المفترض '
+              +'قد يغيّر ما تحتاجه لحسمه.'});});});
+    /* ---- consequences, split by evidence strength ---- */
+    var consequences=[];
+    function consequence(kind,text,certainty,refs){
+      consequences.push({kind:kind,text:text,
+        certainty:certainty,
+        certaintyLabel:CONSEQUENCE_CERTAINTY_AR[certainty],
+        evidenceRefs:refs||[]});}
+    affectedList.forEach(function(a){
+      var g=byGoal[a.goalId];
+      consequence('goal','«'+a.text+'» — '+a.how,
+        a.certainty,g?[stratRef(evidenceById(state,
+          a.goalId))]:[]);});
+    affectedResources.slice(0,6).forEach(function(r){
+      consequence('resource','مورد «'+r.text+'» ('
+        +r.kindLabel+') — '+r.how,r.certainty,
+        [stratRef(evidenceById(state,r.evidenceId))]);});
+    dependencies.slice(0,6).forEach(function(d){
+      consequence('dependency','تبعية في «'+d.goalText
+        +'»: '+d.title+' — '+d.how,
+        d.complete?'conditional-possible':'direct-supported',
+        []);});
+    var reviewDates=[];
+    if(decision&&decision.reviewAt)reviewDates.push(
+      'موعد مراجعة قرارك المسجل: '
+      +String(decision.reviewAt).slice(0,10)
+      +'؛ راجع هذا السيناريو عنده بما حدث فعلاً.');
+    affectedList.forEach(function(a){
+      var g=byGoal[a.goalId];if(!g)return;
+      (g.deadlines||[]).forEach(function(dl){
+        reviewDates.push('أجل مسجل حول «'+a.text+'»: '
+          +dl.text);});
+      (g.decisions||[]).forEach(function(d){
+        var full=decisionById(state,d.id);
+        if(full&&full.reviewAt&&(!decision
+            ||full.id!==decision.id))
+          reviewDates.push('موعد مراجعة قرار «'+full.title
+            +'» المسجل: '
+            +String(full.reviewAt).slice(0,10)+'.');});});
+    reviewDates=reviewDates.filter(function(x,i){
+      return reviewDates.indexOf(x)===i;}).slice(0,4);
+    reviewDates.forEach(function(t){
+      consequence('review-date',t,'direct-supported',[]);});
+    resA.suggestions.filter(function(s){
+      return s.kind==='opportunity-existing'
+        &&s.resourceEvidenceId
+        &&resSeen[s.resourceEvidenceId];}).slice(0,2)
+      .forEach(function(s){
+        consequence('opportunity','فرصة مسجلة قد تتغير: '
+          +s.title+' — '+s.reason,'conditional-possible',
+          s.evidenceRefs||[]);});
+    if(di&&option){
+      var alt=di.alternatives.filter(function(a){
+        return a.optionId===option.id;})[0];
+      if(alt)consequence('decision-option',
+        'خيار «'+alt.text+'»: '+alt.feasibility+'؛ '
+        +alt.reversibility.label+'.',
+        alt.hardConstraints.length
+          ?'direct-supported':'conditional-possible',
+        alt.opposing.concat(alt.supporting).slice(0,3)
+          .map(function(r){return {evidenceId:r.evidenceId,
+            relation:'supports',text:r.body||r.title||''};}));}
+    /* ---- unknowns: explicit, never filled in ---- */
+    var unknowns=[];
+    function addUnknown(u){
+      if(u&&unknowns.indexOf(u)<0)unknowns.push(u);}
+    if(feas)feas.unknowns.forEach(addUnknown);
+    if(target)target.unknowns.forEach(addUnknown);
+    if(di)di.unknowns.slice(0,3).forEach(addUnknown);
+    if(spec.variable==='money'
+        &&!resAmounts(spec.changeText).length)
+      addUnknown('مقدار تغيّر الميزانية نفسه غير مسجل؛ '
+        +'لا أعرف إن كان يكفي أو ينقص عن المطلوب.');
+    if(spec.variable==='time')
+      addUnknown('مقدار تغيّر الوقت غير مسجل بكلماتك؛ '
+        +'لا أخترع ساعات.');
+    if(spec.variable==='skill')
+      addUnknown('مستوى المهارة بعد التغير غير مسجل.');
+    if(spec.kind==='new-commitment')
+      addUnknown('كم يستهلك الالتزام الجديد من وقتك أو '
+        +'مالك فعلاً؟ غير مسجل بعد.');
+    if(spec.kind==='condition-change'&&!spec.changeText)
+      addUnknown('ما الشرط الأساسي الذي يتغير، وإلى ماذا؟ '
+        +'غير مسجل بعد.');
+    if(!affectedList.length)addUnknown(
+      'لا هدف مسجل يرتبط بهذا التغير بأدلة كافية، '
+      +'فلا أخترع أثراً.');
+    unknowns.slice(0,4).forEach(function(u){
+      consequence('unknown','مجهول: '+u,'unknown',[]);});
+    /* ---- risk register: conditional, never certain ---- */
+    var risks=[],riskSeen={};
+    function addRisk(desc,source,refs,conditions,goalIds,
+        mitigation,riskUnknowns){
+      var k=normalizeText(desc);
+      if(!k||riskSeen[k])return;riskSeen[k]=1;
+      risks.push({description:desc,source:source,
+        evidenceRefs:refs||[],
+        evidenceTexts:(refs||[]).map(function(r){
+          return r.text||'';}).filter(Boolean),
+        conditions:conditions,
+        affectedGoalIds:goalIds||[],
+        affectedGoalTexts:(goalIds||[]).map(function(gid){
+          return byGoal[gid]?byGoal[gid].text:'';})
+          .filter(Boolean),
+        mitigation:mitigation||'راجع الدليل المسجل وجرّب '
+          +'خطوة صغيرة قبل الالتزام الكامل.',
+        unknowns:riskUnknowns||[],
+        certaintyLabel:'خطر مشروط — لا حتمية حدوث، '
+          +'ولا احتمال رقمي'});}
+    var affIds=affectedList.map(function(a){return a.goalId;});
+    resA.conflicts.filter(function(c){
+      return c.goalIds.some(function(gid){
+        return affIds.indexOf(gid)>=0;});}).slice(0,4)
+      .forEach(function(c){
+        addRisk(c.title,'تعارض موارد مسجل (v42)',
+          c.evidenceRefs,
+          'يقوم فقط إذا بقي المورد كما هو مسجل الآن '
+          +'وحدث التغير المفترض؛ الشدة بكلمات: '
+          +c.severity+'. '+c.reason,
+          c.goalIds,
+          (c.options||[]).join('؛ '),c.missing||[]);});
+    strat.conflicts.filter(function(c){
+      return c.goalIds.some(function(gid){
+        return affIds.indexOf(gid)>=0;});}).slice(0,3)
+      .forEach(function(c){
+        addRisk(c.title,'تعارض أهداف مسجل (v41)',
+          c.evidenceRefs,
+          'يقوم فقط إذا بقي التعارض كما هو مسجل وحدث '
+          +'التغير المفترض. '+c.nature,
+          c.goalIds,(c.options||[]).join('؛ '),
+          c.unknowns||[]);});
+    affectedList.forEach(function(a){
+      var g=byGoal[a.goalId];if(!g)return;
+      (g.blockers||[]).slice(0,2).forEach(function(b){
+        addRisk(b.title+' — في هدف «'+a.text+'»',
+          'عائق مسجل في مسار الهدف (v41)',
+          b.evidenceRefs||[],
+          'يقوم فقط إذا بقي العائق قائماً عند حدوث '
+          +'التغير المفترض.',[a.goalId],
+          'عالج العائق المسجل أولاً أو غيّر شكل الهدف '
+          +'بكلمتك.',g.unknowns.slice(0,2));});});
+    if(di){
+      var riskAlt=option?di.risks.filter(function(r){
+        return r.optionId===option.id;})[0]:di.risks[0];
+      if(riskAlt){
+        riskAlt.evidenceBacked.slice(0,2).forEach(function(r){
+          addRisk(r.line,'مخاطر قرار مسجلة (v38)',
+            r.ref&&r.ref.evidenceId
+              ?[{evidenceId:r.ref.evidenceId,
+                text:r.ref.body||r.ref.title||''}]:[],
+            'يقوم فقط إذا اخترت هذا البديل وبقي الدليل '
+            +'المعارض صحيحاً.',affIds,riskAlt.mitigation,
+            riskAlt.unknown.slice(0,2));});
+        riskAlt.hypothetical.slice(0,1).forEach(function(r){
+          addRisk(r.line,'احتمال افتراضي بلا دليل بعد (v38)',
+            [],'لا يقوم إلا إذا ظهر أثر لم تسجله بعد؛ '
+            +'لا دليل عليه الآن.',affIds,riskAlt.mitigation,
+            riskAlt.unknown.slice(0,2));});}}
+    if(feas&&feas.budgetShort
+        &&!risks.some(function(r){
+          return r.description.indexOf('ميزانية مسجلة لا تكفي')===0;}))
+      addRisk('ميزانية مسجلة لا تكفي الهدف: المطلوب '
+        +'والمتاح كلاهما من كلامك والمطلوب أكبر.',
+        'جدوى مسجلة (v42)',feas.evidenceRefs,
+        'يقوم فقط إذا لم تتغير الميزانية المسجلة قبل '
+        +'التنفيذ.',[feas.goalId],
+        'قسّم الهدف مراحل أصغر، أو اجمع الفرق أولاً، '
+        +'أو غيّر شكله بكلمتك.',
+        ['هل توجد ميزانية أخرى لم تسجلها؟']);
+    if(!risks.length)addRisk(
+      'لا خطر مسجل يرتبط بهذا السيناريو بعد؛ غياب '
+      +'التسجيل ليس غياب خطر.',
+      'فحص السجلات الحالية',[],
+      'يظهر خطر فقط إذا سجلت قيداً أو تعارضاً يرتبط '
+      +'بهذا التغير.',affIds,
+      'سجّل القيود التي تعرفها، أو جرّب خطوة صغيرة '
+      +'وسجل نتيجتها.',unknowns.slice(0,2));
+    /* ---- sensitivity in words, from the recorded model ---- */
+    function reqOf(kind){
+      var out=[];
+      affectedList.forEach(function(a){
+        var f=feasByGoal[a.goalId];if(!f)return;
+        f.requirements.filter(function(r){
+          return r.kind===kind;}).forEach(function(r){
+            out.push({goal:a.text,req:r,feas:f});});});
+      return out;}
+    var sensitivity=[];
+    ['money','time','skill'].forEach(function(v){
+      var reqs=reqOf(v);
+      var hard=reqs.some(function(x){
+        return x.req.status==='missing'
+          ||x.feas.budgetShort;});
+      var soft=reqs.some(function(x){
+        return x.req.status==='limited'
+          ||x.req.status==='unknown';});
+      var covered=reqs.length&&reqs.every(function(x){
+        return x.req.status==='covered';});
+      var influence=hard?'يؤثر كثيراً بحسب المسجل'
+        :soft?'يؤثر بحسب المسجل'
+        :covered?'أثره محدود بحسب المسجل الآن'
+        :'لا أعرف أثره — لا تسجيل يربطه بالتقييم';
+      var basis=reqs.length?reqs.map(function(x){
+          return '«'+x.goal+'»: '+x.req.statusLabel
+            +' ('+x.req.requiredText+'؛ المتوفر: '
+            +x.req.availableText+')';}).join('؛ ')
+        :'لا حاجة مسجلة إلى '+SCENARIO_VARIABLE_AR[v]
+          +' في الأهداف المتأثرة.';
+      var before=feas?feas.statusLabel:'لا أعرف';
+      var after;
+      if(hard)after='إن تحسّن '+SCENARIO_VARIABLE_AR[v]
+        +' بما يكفي فقد يزول العائق المسجل ويتحول الحكم '
+        +'من «'+before+'» إلى ممكن بشروط؛ مقدار التحسن '
+        +'اللازم غير مسجل فلا حكم نهائي. وإن ساء بقي '
+        +'العائق كما هو.';
+      else if(soft)after='إن نقص '+SCENARIO_VARIABLE_AR[v]
+        +' عن المسجل فقد يتحول الحكم من «'+before
+        +'» إلى متعطّل بعائق؛ وإن تحسّن فقد تخف الشروط. '
+        +'المقدار غير مسجل، فهذا شرطي لا تنبؤ.';
+      else if(covered)after='هو مغطى بموارد مسجلة الآن؛ '
+        +'لا يتغير الحكم «'+before+'» إلا إذا صار غير '
+        +'متاح فعلاً وسجلت ذلك.';
+      else after='لا أعرف — لا تسجيل يربط '
+        +SCENARIO_VARIABLE_AR[v]
+        +' بتقييم هذا السيناريو، فلن أخترع أثراً ولا قيمة.';
+      sensitivity.push({variable:v,
+        variableLabel:SCENARIO_VARIABLE_AR[v],
+        influence:influence,basis:basis,
+        before:before,after:after,
+        rank:hard?0:soft?1:covered?2:3});});
+    var priorityBasis=target
+      ?'أهمية الهدف عندك: '+target.importanceLabel
+        +'، وموضعه: '
+        +(target.priorityReason||[]).join(' ')
+      :'لا هدف محدد لهذا السيناريو بعد.';
+    sensitivity.push({variable:'priority',
+      variableLabel:SCENARIO_VARIABLE_AR.priority,
+      influence:target&&target.importance==='unset'
+        ?'يؤثر كثيراً بحسب المسجل'
+        :target&&target.importance==='high'
+        ?'يؤثر بحسب المسجل'
+        :'لا أعرف أثره — لا تسجيل يربطه بالتقييم',
+      basis:priorityBasis,
+      before:target?target.importanceLabel:'لا أعرف',
+      after:target&&target.importance==='unset'
+        ?'إن حددت أهميته بنفسك تغيّر ترتيبه بين أهدافك '
+          +'بكلمتك أولاً؛ قبل ذلك لا أولوية مخترعة.'
+        :'إن غيّرت أهميته بكلمتك أعيد ترتيبه بها؛ '
+          +'لا أغيّرها عنك.',
+      rank:target&&target.importance==='unset'?0
+        :target&&target.importance==='high'?1:3});
+    var commitConf=resA.conflicts.filter(function(c){
+      return c.type==='commitment-drain'
+        &&c.goalIds.some(function(gid){
+          return affIds.indexOf(gid)>=0;});});
+    sensitivity.push({variable:'commitment',
+      variableLabel:SCENARIO_VARIABLE_AR.commitment,
+      influence:commitConf.length
+        ||spec.kind==='new-commitment'
+        ?'يؤثر بحسب المسجل'
+        :'لا أعرف أثره — لا تسجيل يربطه بالتقييم',
+      basis:commitConf.length?commitConf.map(function(c){
+          return c.title;}).join('؛ ')
+        :spec.kind==='new-commitment'
+        ?'الالتزام نفسه هو التغير المفترض؛ مقدار '
+          +'استهلاكه غير مسجل.'
+        :'لا التزام مسجل يستهلك من الأهداف المتأثرة.',
+      before:feas?feas.statusLabel:'لا أعرف',
+      after:commitConf.length
+          ||spec.kind==='new-commitment'
+        ?'إن زاد الاستهلاك فقد يضغط الجدوى الحالية؛ '
+          +'وإن خف أو انتهى الالتزام فقد يتحرر وقت أو '
+          +'مال للهدف. المقدار غير مسجل.'
+        :'لا أعرف — لا التزام مسجل يرتبط بهذا التقييم.',
+      rank:commitConf.length
+        ||spec.kind==='new-commitment'?1:3});
+    var condBasis=affectedList.reduce(function(acc,a){
+      var g=byGoal[a.goalId];
+      return acc.concat(g?(g.constraints||[]).map(
+        function(c){return c.text;}):[]);},[]);
+    sensitivity.push({variable:'condition',
+      variableLabel:SCENARIO_VARIABLE_AR.condition,
+      influence:condBasis.length?'يؤثر بحسب المسجل'
+        :'لا أعرف أثره — لا تسجيل يربطه بالتقييم',
+      basis:condBasis.length?condBasis.slice(0,3).join('؛ ')
+        :'لا شرط أو قيد مسجل حول الأهداف المتأثرة.',
+      before:feas?feas.statusLabel:'لا أعرف',
+      after:condBasis.length
+        ?'إن تغيّر الشرط المسجل أعيد تقييم الجدوى '
+          +'والعواقب من جديد؛ اتجاه الأثر يعتمد على '
+          +'التغير الفعلي الذي تسجله.'
+        :'لا أعرف — لا شرط مسجل يتغير في هذا التقييم.',
+      rank:condBasis.length?1:3});
+    sensitivity.sort(function(a,b){return a.rank-b.rank;});
+    sensitivity.forEach(function(s){delete s.rank;});
+    /* ---- comparison dimensions, words only ---- */
+    var knownCost='لا أعرف — لا تكلفة مسجلة بكلماتك';
+    if(feas&&feas.requiredAmount!=null)
+      knownCost='المطلوب من كلامك: '+feas.requiredAmount
+        +' درهم'
+        +(feas.availableAmount!=null
+          ?'، والمتاح المسجل: '+feas.availableAmount+' درهم'
+          :', والمتاح غير مسجل');
+    else if(resAmounts(changeText).length)
+      knownCost='مقدار كتبته أنت في التغير: '
+        +resAmounts(changeText).join('، ')+' درهم';
+    var knownTime='لا أعرف — لا وقت أو أجل مسجل';
+    var timeTexts=[];
+    affectedList.forEach(function(a){
+      var g=byGoal[a.goalId];if(!g)return;
+      (g.deadlines||[]).forEach(function(d){
+        timeTexts.push(d.text);});});
+    if(decision&&decision.timeframe)
+      timeTexts.push('إطار القرار كما كتبته: '
+        +decision.timeframe);
+    if(decision&&decision.reviewAt)
+      timeTexts.push('مراجعة مسجلة: '
+        +String(decision.reviewAt).slice(0,10));
+    if(timeTexts.length)knownTime=timeTexts.slice(0,3)
+      .join('؛ ');
+    var pastText='لا نتيجة سابقة مسجلة ذات صلة أعرفها';
+    var warn=null;
+    try{warn=similarOutcomeWarning(state,
+      (targetText||'')+' '+changeText,
+      {excludeId:decision?decision.id:null});}catch(e){}
+    if(warn)pastText=warn.warning;
+    else if(target&&target.outcomes.length)
+      pastText=target.outcomes.map(function(o){
+        return o.title+(o.lesson?' — الدرس: '+o.lesson:'');
+      }).join('؛ ');
+    else if(target&&target.lessons.length)
+      pastText=target.lessons.map(function(l){
+        return l.title+(l.lessonText
+          ?' — '+l.lessonText:'')+' ('+l.differences+')';
+      }).join('؛ ');
+    var comparison=[
+      {key:'goalFit',label:'توافقه مع أهدافك',
+       value:target?('«'+target.text+'» — '
+         +target.statusLabel+'، '+target.importanceLabel
+         +(affectedList.length>1
+           ?'؛ يمس أيضاً: '+affectedList.slice(1,4)
+             .map(function(a){return '«'+a.text+'»';})
+             .join('، '):''))
+         :'لا أعرف — لا هدف محدد مسجل'},
+      {key:'requiredResources',label:'الموارد المطلوبة',
+       value:feas&&feas.requirements.length
+         ?feas.requirements.map(function(r){
+           return r.kindLabel+': '+r.statusLabel;})
+           .join('؛ ')
+         :affectedResources.length
+         ?affectedResources.map(function(r){
+           return r.kindLabel+': '+r.text;}).join('؛ ')
+         :'لا أعرف — لا مورد مطلوب مسجل'},
+      {key:'knownCost',label:'التكلفة المعروفة',
+       value:knownCost},
+      {key:'knownTime',label:'الوقت المعروف',value:knownTime},
+      {key:'risks',label:'المخاطر',
+       value:risks.map(function(r){
+         return r.description;}).slice(0,3).join('؛ ')},
+      {key:'dependencies',label:'التبعيات',
+       value:dependencies.length?dependencies.slice(0,4)
+         .map(function(d){
+           return d.title+(d.complete?' (مكتملة)':'');})
+         .join('؛ ')
+         :'لا تبعية مسجلة أعرفها'},
+      {key:'constraints',label:'القيود',
+       value:condBasis.length?condBasis.slice(0,3).join('؛ ')
+         :'لا قيد مسجل أعرفه'},
+      {key:'pastOutcomes',label:'نتائج سابقة ذات صلة',
+       value:pastText},
+      {key:'missing',label:'الناقص',
+       value:unknowns.length?unknowns.slice(0,3).join('؛ ')
+         :'لا ناقص مسجل أعرفه'}];
+    var evidenceRefs=[];
+    var refSeen={};
+    consequences.forEach(function(c){
+      (c.evidenceRefs||[]).forEach(function(r){
+        if(r&&r.evidenceId&&!refSeen[r.evidenceId]){
+          refSeen[r.evidenceId]=1;evidenceRefs.push(r);}});});
+    var signature=hash(JSON.stringify({
+      key:scenarioKey(spec),
+      aff:affectedList.map(function(a){
+        return a.goalId+a.certainty+a.feasibilityLabel;}),
+      res:affectedResources.map(function(r){
+        return r.evidenceId+r.availabilityLabel;}),
+      risks:risks.map(function(r){return r.description;}),
+      unknowns:unknowns,
+      dec:decision?decision.status+'|'
+        +(decision.reviewAt||''):'',
+      feas:feas?feas.status:''}));
+    return {kind:'plis-scenario',version:1,ok:true,
+      title:title,spec:spec,kindLabel:SCENARIO_KIND_AR[spec.kind],
+      changeText:changeText,currentState:currentState,
+      assumptions:assumptions,
+      targetGoalId:target?target.goalId:null,
+      targetText:targetText,
+      decisionId:decision?decision.id:null,
+      affectedGoals:affectedList,
+      affectedResources:affectedResources,
+      affectedDependencies:dependencies,
+      consequences:consequences,risks:risks.slice(0,6),
+      sensitivity:sensitivity,comparison:comparison,
+      reviewDates:reviewDates,unknowns:unknowns,
+      evidenceRefs:evidenceRefs,signature:signature,
+      isPrediction:false,generatedAt:now,
+      note:'سيناريو شرطي بافتراضات معلنة، ليس تنبؤاً '
+        +'ولا احتمالاً ولا قراراً نيابة عنك. الأثر '
+        +'المذكور ارتباط بأدلة مسجلة، لا سببية مثبتة، '
+        +'و«لا أعرف» تعني غياب تسجيل لا حكماً.'};
+  }
+  function buildScenario(state,spec,nowIso){
+    return buildScenarioInternal(state,spec,nowIso,null,null);
+  }
+  function scenarioRecord(state,id){
+    return (state.scenarios||[]).filter(function(r){
+      return r.id===id;})[0]||null;
+  }
+  function createScenario(state,specIn,nowIso,resOpt,diCache){
+    var spec=scenarioNormalizeSpec(specIn);
+    if(!spec.goalId&&!spec.decisionId
+        &&!spec.resourceEvidenceId&&!spec.changeText
+        &&spec.kind!=='new-commitment'
+        &&spec.kind!=='condition-change')
+      return null; /* nothing declared to build from */
+    state.scenarios=Array.isArray(state.scenarios)
+      ?state.scenarios:[];
+    var now=nowIso||new Date().toISOString();
+    var evaluation=buildScenarioInternal(state,spec,now,
+      resOpt,diCache);
+    var key=scenarioKey(spec);
+    var existing=state.scenarios.filter(function(r){
+      return r.key===key&&r.status!=='ARCHIVED';})[0];
+    if(existing){
+      if(existing.signature===evaluation.signature)
+        return existing; /* same scenario, same evidence: no dup */
+      var prevStatus=existing.status;
+      existing.current=evaluation;
+      existing.signature=evaluation.signature;
+      existing.updatedAt=now;
+      existing.status='NEEDS_REVIEW';
+      existing.history=(existing.history||[]).concat([{
+        at:now,from:prevStatus,to:'NEEDS_REVIEW',
+        reason:'أعيد تقييم السيناريو بعد تغيّر أدلة مسجلة؛ '
+          +'النسخة الأولى المجمدة باقية كما هي.'}]);
+      return existing;
+    }
+    var rec={id:'scn-'+hash(key),key:key,kind:spec.kind,
+      kindLabel:SCENARIO_KIND_AR[spec.kind],
+      title:evaluation.title,spec:spec,
+      goalId:evaluation.targetGoalId,
+      decisionId:evaluation.decisionId,
+      status:'ACTIVE',
+      statusLabel:SCENARIO_STATUS_AR.ACTIVE,
+      createdAt:now,updatedAt:now,
+      signature:evaluation.signature,
+      frozen:JSON.parse(JSON.stringify(evaluation)),
+      current:evaluation,
+      history:[{at:now,from:null,to:'ACTIVE',
+        reason:'بني السيناريو من تغير معلن وأدلة مسجلة، '
+          +'وجمّدت نسخته الأولى كما هي.'}],
+      outcomeComparisons:[]};
+    state.scenarios.push(rec);
+    return rec;
+  }
+  function updateScenario(state,id,fields,nowIso){
+    var rec=scenarioRecord(state,id);
+    if(!rec||rec.status==='ARCHIVED')return null;
+    fields=fields||{};
+    var spec=scenarioNormalizeSpec(rec.spec);
+    if(fields.changeText!==undefined)
+      spec.changeText=String(fields.changeText||'').trim();
+    if(fields.assumptions!==undefined)
+      spec.assumptions=(fields.assumptions||[]).map(
+        function(a){return String(a||'').trim();})
+        .filter(Boolean);
+    if(fields.direction!==undefined)
+      spec.direction=fields.direction;
+    if(fields.variable!==undefined)
+      spec.variable=fields.variable;
+    var now=nowIso||new Date().toISOString();
+    var evaluation=buildScenarioInternal(state,spec,now,
+      null,null);
+    var prev=rec.status;
+    rec.spec=spec;rec.title=evaluation.title;
+    rec.current=evaluation;rec.signature=evaluation.signature;
+    rec.updatedAt=now;rec.status='ACTIVE';
+    rec.statusLabel=SCENARIO_STATUS_AR.ACTIVE;
+    rec.history=(rec.history||[]).concat([{at:now,
+      from:prev,to:'ACTIVE',
+      reason:'عدّلت افتراضات السيناريو بكلماتك فأعيد '
+        +'تقييمه؛ النسخة الأولى المجمدة لم تُمس.'}]);
+    return rec;
+  }
+  function archiveScenario(state,id,nowIso){
+    var rec=scenarioRecord(state,id);
+    if(!rec)return null;
+    var now=nowIso||new Date().toISOString();
+    var prev=rec.status;
+    rec.status='ARCHIVED';
+    rec.statusLabel=SCENARIO_STATUS_AR.ARCHIVED;
+    rec.updatedAt=now;
+    rec.history=(rec.history||[]).concat([{at:now,
+      from:prev,to:'ARCHIVED',
+      reason:'حفظته تاريخياً بكلمتك؛ يبقى في سجلك ولا يُحذف.'}]);
+    return rec;
+  }
+  /* Re-evaluate saved scenarios only when recorded evidence
+     actually changed their evaluation signature; identical
+     evidence never appends history or duplicates analysis. */
+  function syncScenarios(state,nowIso,resOpt){
+    state.scenarios=Array.isArray(state.scenarios)
+      ?state.scenarios.filter(function(r){
+        return r&&typeof r==='object'&&r.id&&r.spec;}):[];
+    var now=nowIso||new Date().toISOString();
+    var updated=0,unchanged=0,diCache={};
+    var resA=resOpt||null;
+    state.scenarios.forEach(function(rec){
+      if(rec.status==='ARCHIVED')return;
+      if(!resA)resA=resourceAnalysis(state,now);
+      var evaluation;
+      try{evaluation=buildScenarioInternal(state,rec.spec,
+        now,resA,diCache);}catch(e){return;}
+      if(evaluation.signature===rec.signature){
+        unchanged++;return;}
+      var prev=rec.status;
+      rec.current=evaluation;
+      rec.signature=evaluation.signature;
+      rec.updatedAt=now;
+      rec.status='NEEDS_REVIEW';
+      rec.statusLabel=SCENARIO_STATUS_AR.NEEDS_REVIEW;
+      rec.history=(rec.history||[]).concat([{at:now,
+        from:prev,to:'NEEDS_REVIEW',
+        reason:'دليل جديد مسجل غيّر تقييم السيناريو؛ '
+          +'راجعه، والنسخة الأولى المجمدة باقية.'}]);
+      updated++;
+    });
+    return {total:state.scenarios.length,updated:updated,
+      unchanged:unchanged};
+  }
+  function compareScenarios(state,idsOrSpecs,nowIso){
+    var now=nowIso||new Date().toISOString();
+    var resA=resourceAnalysis(state,now);
+    var diCache={};
+    var evals=(idsOrSpecs||[]).slice(0,4).map(function(x){
+      if(typeof x==='string'){
+        var rec=scenarioRecord(state,x);
+        if(!rec)return null;
+        var ev=buildScenarioInternal(state,rec.spec,now,
+          resA,diCache);
+        ev.scenarioId=rec.id;return ev;}
+      var ev2=buildScenarioInternal(state,x,now,resA,diCache);
+      ev2.scenarioId=null;return ev2;
+    }).filter(Boolean);
+    var keys=evals.length?evals[0].comparison.map(
+      function(d){return d.key;}):[];
+    var dimensions=keys.map(function(k){
+      var label=evals[0].comparison.filter(function(d){
+        return d.key===k;})[0].label;
+      return {key:k,label:label,
+        perScenario:evals.map(function(ev){
+          var cell=ev.comparison.filter(function(d){
+            return d.key===k;})[0];
+          return {scenarioId:ev.scenarioId,title:ev.title,
+            value:cell?cell.value:'لا أعرف'};})};});
+    var differences=dimensions.filter(function(d){
+      var vals=d.perScenario.map(function(p){
+        return p.value;});
+      return vals.some(function(v){return v!==vals[0];});
+    }).map(function(d){
+      return 'يختلفان في '+d.label+': '
+        +d.perScenario.map(function(p){
+          return '«'+p.title+'» — '+p.value;}).join('؛ ')
+        +'.';});
+    return {kind:'plis-scenario-comparison',version:1,
+      scenarios:evals.map(function(ev){
+        return {scenarioId:ev.scenarioId,title:ev.title,
+          kindLabel:ev.kindLabel,changeText:ev.changeText,
+          assumptions:ev.assumptions,
+          unknowns:ev.unknowns};}),
+      dimensions:dimensions,differences:differences,
+      isPrediction:false,
+      note:'مقارنة بالكلمات والأدلة المسجلة فقط، بلا '
+        +'أوزان رقمية وبلا فائز معلن؛ «لا أعرف» صريحة '
+        +'حيث لا تسجيل، والاختيار لك.'};
+  }
+  /* Sensitivity for one saved/declared scenario, optionally
+     under one declared hypothetical variable change. */
+  function scenarioSensitivity(state,idOrSpec,change,nowIso){
+    var now=nowIso||new Date().toISOString();
+    var spec=typeof idOrSpec==='string'
+      ?(scenarioRecord(state,idOrSpec)||{}).spec:idOrSpec;
+    if(!spec)return null;
+    var ev=buildScenarioInternal(state,spec,now,null,null);
+    var out={kind:'plis-scenario-sensitivity',
+      title:ev.title,variables:ev.sensitivity,
+      isPrediction:false,
+      note:'حساسية من النموذج والبيانات المسجلة فقط؛ '
+        +'لا قيم مخترعة ولا أوزان رقمية معروضة.'};
+    if(change&&change.variable){
+      var v=ev.sensitivity.filter(function(s){
+        return s.variable===change.variable;})[0];
+      out.hypothetical={variable:change.variable,
+        variableLabel:SCENARIO_VARIABLE_AR[change.variable]
+          ||change.variable,
+        direction:change.direction||null,
+        declaredChange:String(change.changeText||'')
+          .trim()||'تغير افتراضي معلن بلا مقدار مسجل',
+        before:v?v.before:'لا أعرف',
+        after:v?v.after:'لا أعرف — لا تسجيل يربط هذا '
+          +'المتغير بالتقييم.',
+        basis:v?v.basis:'لا أساس مسجل.'};}
+    return out;
+  }
+  /* Compare the frozen scenario with what actually happened,
+     through the v40 outcome ledger. Appends a comparison;
+     the frozen snapshot and history are never rewritten. */
+  function compareScenarioWithOutcome(state,id,nowIso){
+    var rec=scenarioRecord(state,id);
+    if(!rec)return null;
+    var now=nowIso||new Date().toISOString();
+    syncOutcomeLedger(state);
+    var outcome=null;
+    if(rec.decisionId)
+      outcome=outcomeEntry(state,'decision',rec.decisionId);
+    if(!outcome&&rec.goalId){
+      var goalEv=evidenceById(state,rec.goalId);
+      outcome=(state.outcomes||[]).filter(function(o){
+        return o.status==='completed'&&goalEv
+          &&stratSharedKw(goalEv.body,(o.title||'')+' '
+            +(o.lesson||'')).length>=2;})[0]||null;}
+    if(!outcome||outcome.status!=='completed'||!outcome.actual)
+      return {ok:false,scenarioId:rec.id,
+        note:'لا نتيجة فعلية مسجلة بعد ترتبط بهذا '
+          +'السيناريو؛ عندما تسجل ما حدث فعلاً أقارنه '
+          +'بافتراضاته المجمدة بلا تعديل رجعي.'};
+    var frozen=rec.frozen||rec.current;
+    var cmp={id:'scncmp-'+hash(rec.id+'|'+outcome.id+'|'
+        +normalizeText(outcome.actual)+'|'
+        +(outcome.verdict||'')),
+      scenarioId:rec.id,outcomeId:outcome.id,
+      comparedAt:now,
+      frozenTitle:frozen.title,
+      assumptions:frozen.assumptions||[],
+      expectedConsequences:(frozen.consequences||[])
+        .map(function(c){
+          return c.certaintyLabel+': '+c.text;}),
+      expectedAtStart:outcome.expected||'',
+      actual:outcome.actual,
+      verdict:outcome.verdict,
+      verdictLabel:outcome.verdictLabel||'',
+      lesson:outcome.lesson||'',
+      difference:'افترض السيناريو: «'+frozen.changeText
+        +'» بافتراضاته المعلنة، وحدث فعلاً: «'
+        +outcome.actual+'»'
+        +(outcome.lesson?' — والدرس المسجل: '
+          +outcome.lesson:'')
+        +'. الفرق بين الافتراض والفعلي هو الدرس؛ '
+        +'لم أعدّل النسخة المجمدة بأثر رجعي.',
+      note:'مقارنة بافتراضات مجمدة ونتيجة فعلية سجلتها '
+        +'أنت؛ لا تعني أن السيناريو تنبأ بما حدث.'};
+    rec.outcomeComparisons=Array.isArray(
+      rec.outcomeComparisons)?rec.outcomeComparisons:[];
+    if(!rec.outcomeComparisons.some(function(c){
+        return c.id===cmp.id;})){
+      rec.outcomeComparisons.push(cmp);
+      var prev=rec.status;
+      rec.status='COMPARED';
+      rec.statusLabel=SCENARIO_STATUS_AR.COMPARED;
+      rec.updatedAt=now;
+      rec.history=(rec.history||[]).concat([{at:now,
+        from:prev,to:'COMPARED',
+        reason:'قورن السيناريو بنتيجة فعلية مسجلة عبر '
+          +'سجل النتائج والدروس؛ التاريخ المجمد لم يُمس.'}]);
+    }
+    return {ok:true,comparison:cmp,scenario:rec};
+  }
+  function scenarioSuggestions(state,nowIso,resOpt){
+    var now=nowIso||new Date().toISOString();
+    var resA=resOpt||resourceAnalysis(state,now);
+    var strat=resA.strategic;
+    var out=[],seen={};
+    function add(spec,reason){
+      var s=scenarioNormalizeSpec(spec);
+      var k=scenarioKey(s);
+      if(seen[k])return;seen[k]=1;
+      if((state.scenarios||[]).some(function(r){
+          return r.key===k&&r.status!=='ARCHIVED';}))return;
+      out.push({spec:s,
+        title:SCENARIO_KIND_AR[s.kind]
+          +(s.changeText?': '+s.changeText:''),
+        reason:reason});}
+    (state.decisions||[]).filter(function(d){
+      return d.status==='open'
+        &&(d.options||[]).length>=2;}).slice(0,2)
+      .forEach(function(d){
+        add({kind:'decision',decisionId:d.id,
+          optionId:d.options[0].id},
+          'عندك قرار مفتوح بخيارات مسجلة؛ جرّب أثر '
+          +'خيار قبل أن تحسم.');});
+    strat.goals.filter(function(g){
+      return g.status==='BLOCKED'||g.status==='AT_RISK';})
+      .slice(0,2).forEach(function(g){
+        add({kind:'delay-goal',goalId:g.goalId},
+          'هدفك متعطل أو في خطر مسجل؛ انظر ماذا يمس '
+          +'تأجيله قبل أن تقرر.');});
+    resA.conflicts.slice(0,3).forEach(function(c){
+      if(c.type==='budget-insufficient'&&c.goalIds.length)
+        add({kind:'resource-change',variable:'money',
+          direction:'more',goalId:c.goalIds[0]},
+          'ميزانية مسجلة لا تكفي هدفاً؛ جرّب تغيّرها '
+          +'كافتراض معلن بلا مقدار مخترع.');
+      else if(c.type==='time'&&c.goalIds.length)
+        add({kind:'timing-change',variable:'time',
+          direction:'less',goalId:c.goalIds[0]},
+          'أهداف تتنافس على وقتك المسجل؛ انظر أثر '
+          +'نقص الوقت قبل أن يحدث.');
+      else if(c.type==='skill-gap'&&c.goalIds.length)
+        add({kind:'resource-change',variable:'skill',
+          direction:'more',goalId:c.goalIds[0]},
+          'مهارة ناقصة مسجلة تعطل هدفاً؛ جرّب اكتسابها '
+          +'كافتراض معلن.');
+      else if(c.type==='commitment-drain'&&c.goalIds.length)
+        add({kind:'new-commitment',variable:'commitment',
+          goalId:c.goalIds[0]},
+          'التزام مسجل يستهلك من هدف؛ انظر أثر التزام '
+          +'جديد قبل قبوله.');});
+    strat.relations.filter(function(r){
+      return r.type==='competes';}).slice(0,1)
+      .forEach(function(r){
+        add({kind:'cancel-project',goalId:r.fromGoalId},
+          'هدفان يتنافسان على مورد مسجل؛ انظر ماذا '
+          +'يتحرر إن توقف أحدهما — بلا إلغاء فعلي.');});
+    return out.slice(0,6);
+  }
+  function scenarioSummary(state){
+    return {kind:'plis-scenarios-summary',
+      version:'words-only',
+      scenarios:(state.scenarios||[]).map(function(rec){
+        var cur=rec.current||{};
+        return {title:rec.title,
+          kindLabel:rec.kindLabel||cur.kindLabel||'',
+          statusLabel:rec.statusLabel
+            ||SCENARIO_STATUS_AR[rec.status]||'',
+          changeText:cur.changeText||'',
+          currentState:cur.currentState||[],
+          assumptions:cur.assumptions||[],
+          affectedGoals:(cur.affectedGoals||[]).map(
+            function(a){
+              return '«'+a.text+'» — '+a.how+' ('
+                +a.certaintyLabel+')';}),
+          consequences:(cur.consequences||[]).map(
+            function(c){
+              return c.certaintyLabel+': '+c.text;}),
+          risks:(cur.risks||[]).map(function(r){
+            return r.description+' — '+r.conditions
+              +' تقليل ممكن: '+r.mitigation;}),
+          sensitivity:(cur.sensitivity||[]).map(
+            function(s){
+              return s.variableLabel+': '+s.influence
+                +' — قبل: '+s.before+'؛ بعد تغير افتراضي '
+                +'معلن: '+s.after;}),
+          unknowns:cur.unknowns||[],
+          outcomeComparisons:(rec.outcomeComparisons||[])
+            .map(function(c){return c.difference;}),
+          note:'سيناريو شرطي ليس تنبؤاً، ولا سببية مثبتة.'};
+      }),
+      note:'سيناريوهات شرطية بافتراضات معلنة من كلامه '
+        +'المسجل؛ ليست تنبؤات ولا احتمالات ولا قرارات.'};
+  }
+
   /* ---- Adaptive Questioning v16: the most useful question ----
      Candidates come only from declared sources: reasoning gaps,
      hypotheses needing verification, unresolved signals, decision
@@ -8172,7 +9267,8 @@
     'contradiction':'تعارض يحتاج تأكيدك',
     'clarification':'جواب يحتاج توضيحاً',
     'strategic-priority':'أولوية أهداف غير محسومة',
-    'resource-feasibility':'مورد يغيّر جدوى هدف'};
+    'resource-feasibility':'مورد يغيّر جدوى هدف',
+    'scenario-unknown':'مجهول يغيّر تقييم سيناريو'};
   var QUESTION_STATUS_AR={PENDING:'ينتظر جوابك',ANSWERED:'أجبت عنه',
     SKIPPED:'أجّلته',EXPIRED:'لم يعد لازماً',
     SUPERSEDED:'حلّ محله سؤال أحدث'};
@@ -8525,6 +9621,37 @@
           +'مسجلة بدل التخمين.',
         impact:0.95,uncertainty:0.9,relevance:1,burden:0.2,
         contextChangedAt:null});
+    }catch(e){}
+    /* v43: one scenario question only, and only when an
+       unknown in a saved scenario sits on a variable that
+       recorded evidence says strongly affects its evaluation. */
+    try{
+      var scenCand=(state.scenarios||[]).filter(function(r){
+        return r.status!=='ARCHIVED'&&r.current
+          &&(r.current.unknowns||[]).length
+          &&(r.current.sensitivity||[]).some(function(v){
+            return v.influence.indexOf('يؤثر كثيراً')===0;})
+          &&!gaps.some(function(g){
+            return g.subjectId===(r.goalId||r.id);});})[0];
+      if(scenCand)add({type:'scenario-unknown',
+        subjectKind:'scenario',subjectId:scenCand.id,
+        evidenceIds:scenCand.goalId?[scenCand.goalId]:[],
+        entityIds:[],domain:'goals',
+        unknown:scenCand.current.unknowns[0],
+        whyNeeded:'هذا المجهول يمس متغيراً يؤثر كثيراً '
+          +'في تقييم سيناريوك بحسب المسجل؛ جوابك قد '
+          +'يغيّر عواقبه ومخاطره.',
+        affects:['تقييم السيناريو','مقارنة البدائل'],
+        questionText:'في سيناريوك «'+scenCand.title
+          +'» — '+scenCand.current.unknowns[0],
+        why:'أسألك هذا لأن المعلومة قد تغيّر تقييم '
+          +'السيناريو، ولا أملكها في كلامك المسجل، '
+          +'والسيناريو شرطي لا تنبؤ.',
+        effect:'يدخل جوابك ذاكرتك فيُعاد تقييم '
+          +'السيناريو بدليل جديد، وتبقى نسخته الأولى '
+          +'المجمدة كما هي.',
+        impact:0.95,uncertainty:0.9,relevance:1,burden:0.2,
+        contextChangedAt:scenCand.updatedAt||null});
     }catch(e){}
     return gaps;
   }
@@ -9870,6 +10997,34 @@
             {category:'risk',
              blockers:c.options});});
     }catch(e){}
+    /* v43: saved scenarios enter the one registry from their
+       stored evaluation (no recompute here), deduped by the
+       stable scenario id; conditional, never a prediction. */
+    (state.scenarios||[]).filter(function(r){
+      return r.status!=='ARCHIVED'&&r.current;})
+      .slice(0,4).forEach(function(rec){
+        var cur=rec.current;
+        add('scenario',rec.id,'scenario-consequence',
+          'سيناريو شرطي — عواقب ومخاطر',rec.title,
+          (cur.consequences&&cur.consequences[0]
+            ?cur.consequences[0].text:cur.changeText||'')
+            +' '+cur.note,
+          cur.evidenceRefs||[],cur.note,
+          cur.unknowns||[],
+          (rec.goalId?[{kind:'goal',id:rec.goalId}]:[])
+            .concat(rec.decisionId
+              ?[{kind:'decision',id:rec.decisionId}]:[]),
+          rec.status==='NEEDS_REVIEW'
+            ?'NEEDS_REVIEW':'ACTIVE',
+          'يحتاج إلى تحقق',rec.createdAt,
+          {category:'risk',
+           conditions:cur.assumptions||[],
+           blockers:(cur.risks||[]).slice(0,3).map(
+             function(r){return r.mitigation;}),
+           whyNow:rec.status==='NEEDS_REVIEW'
+             ?'دليل جديد مسجل غيّر تقييم هذا السيناريو.'
+             :'سيناريو حفظته بنفسك لترى عواقبه قبل القرار.',
+           statusReason:rec.statusLabel||''});});
     Object.keys(state.hypotheses||{}).forEach(function(id){
       var h=state.hypotheses[id];
       if(!h||!h.text||h.supersededBy)return;
@@ -10181,6 +11336,8 @@
         ctx.strategic=syncStrategicReviews(state,now);
         ctx.resources=syncResourceReviews(state,now,
           ctx.strategic&&ctx.strategic.analysis);
+        ctx.scenarios=syncScenarios(state,now,
+          ctx.resources&&ctx.resources.analysis);
         ctx.insights=syncInsights(state,now,ctx.questions);
         ctx.knowledgeGaps=syncKnowledgeGaps(state,now);
         syncQuestionRecords(state,[],now);
@@ -10231,6 +11388,7 @@
       insights:ctx.insights,graphIntegrity:ctx.graphIntegrity,
       mergeProposals:ctx.mergeProposals,outcome:ctx.outcome,
       resources:ctx.resources||null,
+      scenarios:ctx.scenarios||null,
       appliedValue:ctx.appliedValue,rolledBack:false};
   }
   function orchestrationSummary(state){
@@ -10367,6 +11525,24 @@
         resArch.conflicts.forEach(function(c){
           L.push('- تعارض موارد ('+c.severity+'): '+c.title);});
       }}catch(e){}
+    try{var scenArch=scenarioSummary(state);
+      if(scenArch.scenarios.length){
+        L.push('');L.push('سيناريوهاتي الشرطية');
+        L.push('-------------------');
+        L.push('هذه سيناريوهات بافتراضات معلنة، ليست '
+          +'تنبؤات، والأثر فيها لا يعني سببية مثبتة.');
+        scenArch.scenarios.forEach(function(sc){
+          L.push('- '+sc.title+' ('+sc.statusLabel+')');
+          L.push('  التغير المفترض: '+sc.changeText);
+          sc.consequences.slice(0,4).forEach(function(c){
+            L.push('  عاقبة: '+c);});
+          sc.risks.slice(0,2).forEach(function(r){
+            L.push('  خطر مشروط: '+r);});
+          if(sc.unknowns.length)L.push('  ما لا أعرفه: '
+            +sc.unknowns.join('؛ '));
+          sc.outcomeComparisons.forEach(function(c){
+            L.push('  مقارنة بنتيجة فعلية: '+c);});});
+      }}catch(e){}
     L.push('نهاية النسخة — '+day);
     return L.join('\n')+'\n';
   }
@@ -10483,6 +11659,19 @@
     resourceAnalysis:resourceAnalysis,
     resourceSummary:resourceSummary,
     syncResourceReviews:syncResourceReviews,
+    SCENARIO_KIND_AR:SCENARIO_KIND_AR,
+    SCENARIO_STATUS_AR:SCENARIO_STATUS_AR,
+    CONSEQUENCE_CERTAINTY_AR:CONSEQUENCE_CERTAINTY_AR,
+    buildScenario:buildScenario,
+    createScenario:createScenario,
+    updateScenario:updateScenario,
+    archiveScenario:archiveScenario,
+    syncScenarios:syncScenarios,
+    compareScenarios:compareScenarios,
+    scenarioSensitivity:scenarioSensitivity,
+    compareScenarioWithOutcome:compareScenarioWithOutcome,
+    scenarioSuggestions:scenarioSuggestions,
+    scenarioSummary:scenarioSummary,
     staleFacts:staleFacts,confirmFact:confirmFact,
     supersedeFact:supersedeFact,snoozeRevalidation:snoozeRevalidation,
     RECONCILE_JACCARD_MIN:RECONCILE_JACCARD_MIN,

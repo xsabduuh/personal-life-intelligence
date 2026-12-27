@@ -4291,6 +4291,310 @@ ok(!/%|احتمال \d/.test(JSON.stringify(o6.insights)),
 }
 
 
+// ---- v43 Scenario & Consequence acceptance (SCEN43-1..14) ----
+{
+  const mk=()=>C.normalizeState(C.emptyState());
+  const ev=(s,body,type,domain,tags)=>C.addEvidence(s,
+    {body,type:type||'personal',domain:domain||'thinking',
+     tags:tags||['manual'],source:'user',epistemic:'FACT'});
+  const goal=(s,body,domain)=>ev(s,body,'goal',domain||'goals',['goal']);
+  const hasNumber=v=>typeof v==='number'
+    ||(v&&typeof v==='object'
+      &&Object.keys(v).some(k=>hasNumber(v[k])));
+
+  // 1 delaying a goal reaches the goal that depends on it
+  const s1=mk();
+  const g1a=goal(s1,'هدف شراء كاميرا التصوير قبل بيع التصوير في السوق','work');
+  const g1b=goal(s1,'هدف بيع التصوير في السوق يحتاج كاميرا التصوير','work');
+  const rec1=C.createScenario(s1,{kind:'delay-goal',goalId:g1a.id});
+  ok(rec1&&rec1.current.affectedGoals.some(a=>
+      a.goalId===g1b.id&&a.certainty==='direct-supported')
+    &&rec1.current.consequences.some(c=>
+      c.certaintyLabel.includes('مباشرة مدعومة'))
+    &&rec1.frozen.assumptions.some(a=>a.includes('افتراض معلن')),
+    'SCEN43-1 delay scenario reaches dependent goal with declared assumptions');
+
+  // 2 cancelling a project relieves recorded competition, frees resource conditionally
+  const s2=mk();
+  const g2a=goal(s2,'هدف بيع العصير في السوق صباحاً','work');
+  const g2b=goal(s2,'هدف توصيل العصير للزبائن صباحاً','work');
+  ev(s2,'خلاط العصير الكبير عندي متاح للبيع والتوصيل صباحاً',
+    'resource','work',['resource']);
+  ev(s2,'وقتي ضيق ساعة كل يوم لبيع العصير وتوصيل العصير صباحاً',
+    'personal','time',['constraint']);
+  const rec2=C.createScenario(s2,{kind:'cancel-project',goalId:g2a.id});
+  ok(rec2.current.affectedGoals.some(a=>a.goalId===g2b.id
+      &&a.certainty==='conditional-possible'
+      &&a.how.includes('يخف الضغط'))
+    &&rec2.current.affectedResources.some(r=>
+      r.how.includes('قد يتحرر'))
+    &&s2.evidence.find(e=>e.id===g2a.id).status!=='deleted',
+    'SCEN43-2 cancel scenario: conditional relief, nothing actually cancelled');
+
+  // 3 budget change: sensitivity from recorded amounts only
+  const s3=mk();
+  const g3=goal(s3,'هدف شراء كاميرا التصوير يحتاج 2000 درهم','work');
+  ev(s3,'ميزانيتي 500 درهم لشراء كاميرا التصوير',
+    'personal','money',['resource']);
+  const rec3=C.createScenario(s3,{kind:'resource-change',
+    variable:'money',direction:'more',goalId:g3.id});
+  const sens3=rec3.current.sensitivity
+    .filter(v=>v.variable==='money')[0];
+  ok(sens3.influence.includes('يؤثر كثيراً')
+    &&sens3.before.includes('متعطّل')
+    &&sens3.after.includes('قد يزول العائق')
+    &&rec3.current.comparison.filter(d=>
+      d.key==='knownCost')[0].value.includes('2000 درهم')
+    &&rec3.current.unknowns.some(u=>u.includes('مقدار')),
+    'SCEN43-3 budget change sensitivity in words, amounts only from his words');
+
+  // 4 time change hits both goals competing for recorded time
+  const s4=mk();
+  goal(s4,'هدف دراسة الفرنسية كل يوم ساعة','learning');
+  goal(s4,'هدف ممارسة الرياضة كل يوم ساعة','health');
+  ev(s4,'وقتي ضيق لا وقت عندي ساعة كل يوم للدراسة والرياضة',
+    'personal','time',['constraint']);
+  const ev4=C.buildScenario(s4,{kind:'timing-change',
+    variable:'time',direction:'less',
+    changeText:'وقتي اليومي ينقص'});
+  ok(ev4.affectedGoals.length>=2
+    &&ev4.sensitivity.filter(v=>v.variable==='time')[0]
+      .influence.includes('يؤثر')
+    &&ev4.risks.some(r=>r.conditions.includes('يقوم فقط')),
+    'SCEN43-4 time change reaches competing goals, risks conditional');
+
+  // 5 skill change on a recorded skill gap
+  const s5=mk();
+  const g5=goal(s5,'هدف بيع التصوير الاحترافي في السوق','work');
+  ev(s5,'ينقصني مهارة التصوير الاحترافي لا أجيد البيع في السوق',
+    'personal','work',['constraint']);
+  const rec5=C.createScenario(s5,{kind:'resource-change',
+    variable:'skill',direction:'more',goalId:g5.id});
+  ok(rec5.current.sensitivity.filter(v=>
+      v.variable==='skill')[0].influence.includes('يؤثر كثيراً')
+    &&rec5.current.unknowns.some(u=>u.includes('مستوى المهارة'))
+    &&rec5.current.risks.some(r=>
+      r.description.includes('مهارة')),
+    'SCEN43-5 skill change sensitivity and unknown level stated');
+
+  // 6 comparing three alternatives: words, no weights, explicit unknown
+  const s6=mk();
+  goal(s6,'هدف التصوير المهني في السوق','work');
+  ev(s6,'وقتي ضيق والتصوير يحتاج وقتاً طويلاً',
+    'personal','time',['constraint']);
+  const d6=C.createDecision(s6,{title:'قرار بدء التصوير في السوق',
+    options:['أبدأ التصوير في عطلة الأسبوع','أؤجل التصوير شهراً',
+      'أشتري كاميرا التصوير أولاً']});
+  const cmp6=C.compareScenarios(s6,d6.options.map(o=>(
+    {kind:'decision',decisionId:d6.id,optionId:o.id})));
+  ok(cmp6.scenarios.length===3
+    &&cmp6.dimensions.length===9
+    &&cmp6.dimensions.every(d=>d.perScenario.length===3)
+    &&cmp6.note.includes('بلا أوزان رقمية')
+    &&JSON.stringify(cmp6).includes('لا أعرف')
+    &&!/%/.test(JSON.stringify(cmp6.dimensions)),
+    'SCEN43-6 three alternatives compared in words, no numeric weights');
+
+  // 7 affected dependency: prerequisite goal + open decision
+  const s7=mk();
+  const g7a=goal(s7,'هدف شراء كاميرا التصوير قبل بيع التصوير في السوق','work');
+  goal(s7,'هدف بيع التصوير في السوق يحتاج كاميرا التصوير','work');
+  C.createDecision(s7,{title:'قرار كاميرا التصوير للبيع في السوق',
+    options:['أشتري الكاميرا','أستعير الكاميرا']});
+  const rec7=C.createScenario(s7,{kind:'delay-goal',goalId:g7a.id});
+  ok(rec7.current.affectedDependencies.some(d=>
+      d.kind==='prerequisite-goal')
+    &&rec7.current.affectedDependencies.some(d=>
+      d.kind==='decision')
+    &&rec7.current.consequences.some(c=>
+      c.kind==='dependency'),
+    'SCEN43-7 prerequisite and open-decision dependencies surface');
+
+  // 8 conditional risk register: source, conditions, mitigation, no certainty
+  const risk8=rec3.current.risks.filter(r=>
+    r.description.includes('ميزانية'))[0];
+  ok(!!risk8&&risk8.source.includes('v42')
+    &&risk8.conditions.includes('يقوم فقط إذا')
+    &&risk8.mitigation.length>0
+    &&risk8.certaintyLabel.includes('لا حتمية حدوث')
+    &&risk8.affectedGoalTexts.length>=1
+    &&risk8.unknowns.length>=1,
+    'SCEN43-8 risk register conditional with source and mitigation');
+
+  // 9 changing assumptions re-evaluates, frozen version untouched
+  const frozen9=JSON.stringify(rec1.frozen);
+  C.updateScenario(s1,rec1.id,
+    {assumptions:['افتراض جديد كتبته بنفسي عن التأجيل']});
+  ok(rec1.current.assumptions.some(a=>
+      a.includes('افتراض جديد كتبته بنفسي'))
+    &&JSON.stringify(rec1.frozen)===frozen9
+    &&rec1.history.some(h=>h.reason.includes('عدّلت افتراضات')),
+    'SCEN43-9 assumption change updates current, frozen history preserved');
+
+  // 10 scenario compared with actual outcome through the ledger
+  const s10=mk();
+  const d10=C.createDecision(s10,{title:'خطوة صغيرة أم قفزة؟',
+    options:['خطوة صغيرة كل يوم','قفزة كبيرة']});
+  const rec10=C.createScenario(s10,{kind:'decision',
+    decisionId:d10.id,optionId:d10.options[0].id});
+  const frozen10=JSON.stringify(rec10.frozen);
+  C.decideOption(s10,d10.id,d10.options[0].id,{reason:'أجرب'});
+  C.recordDecisionOutcome(s10,d10.id,
+    {actual:'التزمت أسبوعين كاملين',lesson:'الصغير المستمر ينجح',
+     verdict:'worked'});
+  const cmp10=C.compareScenarioWithOutcome(s10,rec10.id);
+  const cmp10b=C.compareScenarioWithOutcome(s10,rec10.id);
+  ok(cmp10.ok&&cmp10.comparison.actual.includes('أسبوعين')
+    &&cmp10.comparison.difference.includes('لم أعدّل النسخة المجمدة')
+    &&JSON.stringify(rec10.frozen)===frozen10
+    &&rec10.outcomeComparisons.length===1
+    &&cmp10b.ok&&rec10.status==='COMPARED',
+    'SCEN43-10 frozen scenario compared with actual outcome, no retro-edit');
+
+  // 11 never presented as a prediction or proven causation
+  ok(rec1.current.isPrediction===false
+    &&rec1.current.note.includes('ليس تنبؤاً')
+    &&rec1.current.note.includes('لا سببية مثبتة')
+    &&cmp6.isPrediction===false
+    &&!JSON.stringify(rec1.current).includes('سيحدث حتماً'),
+    'SCEN43-11 conditional only, never prediction or proven causation');
+
+  // 12 no invented numeric values where nothing is recorded
+  const s12=mk();
+  const g12=goal(s12,'هدف تعلم الرسم بالألوان','learning');
+  const rec12=C.createScenario(s12,{kind:'goal',goalId:g12.id});
+  const sum12=C.scenarioSummary(s12);
+  ok(rec12.current.comparison.filter(d=>
+      d.key==='knownCost')[0].value.includes('لا أعرف')
+    &&rec12.current.comparison.filter(d=>
+      d.key==='knownTime')[0].value.includes('لا أعرف')
+    &&!hasNumber(sum12)&&!/%/.test(JSON.stringify(sum12))
+    &&rec12.current.sensitivity.some(v=>
+      v.after.includes('لا أعرف')),
+    'SCEN43-12 absent values stay unknown, summary words only');
+
+  // 13 save, dedupe, and update a scenario
+  const s13=mk();
+  const g13=goal(s13,'هدف بيع العصير في السوق صباحاً','work');
+  const rec13=C.createScenario(s13,{kind:'delay-goal',goalId:g13.id});
+  const rec13b=C.createScenario(s13,{kind:'delay-goal',goalId:g13.id});
+  C.updateScenario(s13,rec13.id,
+    {changeText:'أؤجل بيع العصير حتى الصيف'});
+  ok(s13.scenarios.length===1&&rec13b.id===rec13.id
+    &&rec13.current.changeText.includes('حتى الصيف')
+    &&rec13.history.length>=2
+    &&rec13.frozen.changeText!==rec13.current.changeText,
+    'SCEN43-13 scenario saved once, updated in place, frozen kept');
+
+  // 14 re-evaluation on new evidence, no duplicate re-analysis
+  const s14=mk();
+  const g14=goal(s14,'هدف بيع العصير في السوق صباحاً','work');
+  const rec14=C.createScenario(s14,{kind:'goal',goalId:g14.id});
+  ev(s14,'خلاط العصير عندي متاح للبيع في السوق صباحاً',
+    'resource','work',['resource']);
+  ev(s14,'أول خطوة بيع العصير في السوق صباحاً غداً',
+    'personal','work',['goal-step']);
+  const sync14=C.syncScenarios(s14);
+  const hist14=rec14.history.length;
+  const sync14b=C.syncScenarios(s14);
+  C.syncInsights(s14);C.syncInsights(s14);
+  const scenIns14=s14.insights.filter(i=>
+    i.sourceKind==='scenario');
+  ok(sync14.updated===1&&rec14.status==='NEEDS_REVIEW'
+    &&sync14b.updated===0&&rec14.history.length===hist14
+    &&scenIns14.length===1,
+    'SCEN43-14 new evidence re-evaluates once, insights deduped');
+
+  // extras: all eight builder kinds, suggestions, gap question
+  const kinds43=['decision','goal','resource-change',
+    'timing-change','cancel-project','delay-goal',
+    'new-commitment','condition-change'];
+  ok(kinds43.every(k=>C.buildScenario(s6,
+      {kind:k,goalId:null,decisionId:d6.id,
+       changeText:'تغير معلن للفحص'}).ok),
+    'SCEN43-X all eight scenario builder kinds build');
+  const sug43=C.scenarioSuggestions(s4);
+  ok(sug43.length>=1&&sug43.length<=6
+    &&sug43.every(x=>x.spec&&x.reason),
+    'SCEN43-X suggestions proposed from recorded context');
+  const gaps43=C.detectKnowledgeGaps(s3)
+    .filter(g=>g.type==='scenario-unknown');
+  ok(gaps43.length===1
+    &&gaps43[0].questionText.includes('سيناريوك'),
+    'SCEN43-X one scenario question when unknown changes evaluation');
+  const cand43=C.adaptiveQuestions(s3,QUESTIONS).candidates
+    .filter(c=>c.gapType==='scenario-unknown')[0];
+  const ans43=cand43&&C.answerAdaptiveQuestion(s3,cand43,
+    {optionId:'known',
+     freeText:'عندي مبلغ إضافي مسجل لشراء كاميرا التصوير'},
+    QUESTIONS);
+  ok(!!ans43&&C.detectKnowledgeGaps(s3)
+      .filter(g=>g.type==='scenario-unknown').length===0,
+    'SCEN43-X his answer closes the scenario gap');
+  const pkg43=C.exportPackage(s3,QUESTIONS);
+  ok(!!pkg43.scenarios&&pkg43.scenarios.scenarios.length>=1
+    &&!/confidence|%/.test(JSON.stringify(pkg43.scenarios))
+    &&pkg43.instructions.includes('ليست تنبؤات'),
+    'SCEN43-X export carries scenarios in words only');
+  ok(C.readableArchive(s3).includes('سيناريوهاتي الشرطية'),
+    'SCEN43-X readable archive carries conditional scenarios');
+  const appSrc43=require('fs')
+    .readFileSync(__dirname+'/app.js','utf8');
+  ok(appSrc43.includes('سيناريوهاتك: ماذا لو؟')
+    &&appSrc43.includes('اقتراحات من سياقك المسجل')
+    &&appSrc43.includes('مقارنة البدائل بكلمات')
+    &&appSrc43.includes('قارنه بنتيجة فعلية')
+    &&appSrc43.includes("orchestrateApply('scenario-create'"),
+    'SCEN43-X UI: builder, suggestions, comparison, outcome, pipeline writes');
+  const sens43=C.scenarioSensitivity(s3,rec3.id,
+    {variable:'money',direction:'more'});
+  ok(!!sens43&&sens43.hypothetical
+    &&sens43.hypothetical.before.includes('متعطّل')
+    &&sens43.hypothetical.after.includes('قد يزول')
+    &&sens43.isPrediction===false,
+    'SCEN43-X declared hypothetical change compares before and after in words');
+  const gs43=mk();
+  QUESTIONS.forEach(q=>C.applyAnswer(gs43,q,q.options[0],null));
+  const t43=Date.now();
+  const sugGs43=C.scenarioSuggestions(gs43);
+  const syncGs43=C.syncScenarios(gs43);
+  ok(Object.keys(gs43.answers).length===60
+    &&sugGs43.length<=6&&syncGs43.total===0
+    &&Date.now()-t43<3000,
+    'SCEN43-X 60 answers: bounded suggestions, no flood');
+  const empty43=mk();
+  ok(C.scenarioSuggestions(empty43).length===0
+    &&C.createScenario(empty43,{kind:'goal'})===null
+    &&C.compareScenarios(empty43,[]).dimensions.length===0
+    &&C.scenarioSummary(empty43).scenarios.length===0,
+    'SCEN43-X empty memory invents no scenarios');
+  const old43=mk();
+  QUESTIONS.forEach(q=>C.applyAnswer(old43,q,q.options[0],null));
+  const raw43=JSON.parse(JSON.stringify(old43));
+  delete raw43.scenarios;
+  const restored43=C.normalizeState(raw43);
+  const round43=C.normalizeState(
+    JSON.parse(JSON.stringify(s3)));
+  ok(Object.keys(restored43.answers).length===60
+    &&Array.isArray(restored43.scenarios)
+    &&round43.scenarios.length===s3.scenarios.length
+    &&round43.scenarios[0].frozen.title
+      ===s3.scenarios[0].frozen.title,
+    'SCEN43-X old backup restores, scenarios round-trip intact');
+  const sF=mk();
+  const gF=goal(sF,'هدف بيع العصير في السوق','work');
+  const snapF=JSON.stringify(sF);
+  const rF=C.processEvent(sF,{type:'state.changed',
+    payload:{label:'scenario-create'},questions:QUESTIONS},
+    {apply:st=>C.createScenario(st,
+      {kind:'delay-goal',goalId:gF.id}),
+     failAtStage:'InsightManagement'});
+  ok(!rF.ok&&rF.rolledBack&&JSON.stringify(sF)===snapF
+    &&sF.scenarios.length===0,
+    'SCEN43-X pipeline failure rolls back scenario creation whole');
+}
+
+
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
 (async () => {
   const subtle = globalThis.crypto.subtle;
