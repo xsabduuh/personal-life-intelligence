@@ -2986,6 +2986,172 @@ ok(!/%|احتمال \d/.test(JSON.stringify(o6.insights)),
     'AUDIT36-APP-PATHS no direct engine writes in app.js');
 }
 
+
+// ---- v37 Adaptive Questioning Engine: knowledge gaps + life cycle ----
+{
+  const mk=()=>C.normalizeState(C.emptyState());
+  // 1: financial goal, resources unknown -> relevant question quoting him
+  const g1=mk();
+  const goal1=C.addEvidence(g1,{type:'goal',body:'أريد ادخار مبلغ لشراء هاتف جديد',domain:'money',tags:['goal']});
+  const r1=C.adaptiveQuestions(g1,[]);
+  const gapQ1=r1.candidates.find(c=>c.source==='knowledge-gap'&&c.gapType==='goal-resources');
+  ok(!!gapQ1&&gapQ1.text.includes('ادخار')&&gapQ1.gap.unknown.includes('مواردك')
+    &&gapQ1.why.includes('أسألك هذا لأن')&&g1.knowledgeGaps.some(g=>g.id===gapQ1.gapId&&g.status==='OPEN')
+    &&g1.questionRecords.some(q=>q.id===gapQ1.id&&q.status==='PENDING'&&q.gapId===gapQ1.gapId),
+    'AQ37-1 goal with missing resources produces a relevant gap question');
+  // 2: income already recorded -> never asked again
+  const g2=mk();
+  C.addEvidence(g2,{type:'goal',body:'أريد ادخار مبلغ لشراء هاتف جديد',domain:'money',tags:['goal']});
+  C.addEvidence(g2,{type:'personal',body:'دخلي الشهري ثابت وأعرف ميزانيتي كل شهر',domain:'money',tags:['resource']});
+  ok(!C.detectKnowledgeGaps(g2).some(g=>g.type==='goal-resources')
+    &&!C.adaptiveQuestions(g2,[]).candidates.some(c=>c.gapType==='goal-resources'),
+    'AQ37-2 information already in memory is not asked again');
+  // 3: two gaps -> higher declared value first (contradiction over skill)
+  const g3=mk();
+  C.addEvidence(g3,{type:'personal',body:'أجيد التصوير بالهاتف',domain:'work',tags:['skill']});
+  const e3a=C.addEvidence(g3,{type:'personal',body:'النوم المبكر يساعدني على العمل',domain:'health',tags:['manual']});
+  const e3b=C.addEvidence(g3,{type:'personal',body:'النوم المبكر لا يغير شيئاً في عملي',domain:'health',tags:['manual']});
+  const inf3=C.createInference(g3,{title:'النوم المبكر والعمل',idea:'النوم المبكر يساعد العمل',evidence:[e3a.id]});
+  C.addCounterEvidence(g3,inf3.id,e3b.id);
+  const r3=C.adaptiveQuestions(g3,[]);
+  const gapCands3=r3.candidates.filter(c=>c.source==='knowledge-gap');
+  ok(gapCands3.length>=2&&gapCands3[0].gapType==='contradiction'
+    &&r3.top.gapType==='contradiction'
+    &&C.questionValue({impact:1,uncertainty:1,relevance:1,burden:0.2}).criteria.length===5,
+    'AQ37-3 higher-value question chosen by declared criteria');
+  // 4: answer closes the gap, updates context, record ANSWERED
+  const out4=C.answerAdaptiveQuestion(g1,gapQ1.id,
+    {freeText:'دخلي الشهري ثابت وأدخر جزءاً منه كل شهر'},[]);
+  const ctx4=C.buildContext(g1,{text:'ادخار لشراء هاتف',topic:'money'});
+  ok(out4&&out4.closed==='knowledge-gap-closed'
+    &&g1.knowledgeGaps.find(g=>g.id===gapQ1.gapId).status==='CLOSED'
+    &&g1.questionRecords.find(q=>q.id===gapQ1.id).status==='ANSWERED'
+    &&JSON.stringify(ctx4).includes('أدخر جزءاً')
+    &&!out4.next.candidates.some(c=>c.id===gapQ1.id),
+    'AQ37-4 answer closes gap, updates context, never re-asked');
+  // 5: vague answer -> UNKNOWN, clarification asked, original stays open
+  const g5=mk();
+  C.addEvidence(g5,{type:'goal',body:'أريد ادخار مبلغ لشراء هاتف جديد',domain:'money',tags:['goal']});
+  const q5=C.adaptiveQuestions(g5,[]).candidates.find(c=>c.gapType==='goal-resources');
+  const out5=C.answerAdaptiveQuestion(g5,q5.id,{freeText:'ربما'},[]);
+  const clarQ=out5.next.candidates.find(c=>c.gapType==='clarification');
+  ok(out5.closed==='needs-clarification'&&out5.evidence.epistemic==='UNKNOWN'
+    &&!!clarQ&&g5.knowledgeGaps.find(g=>g.id===q5.gapId).status==='OPEN',
+    'AQ37-5 ambiguous answer asks clarification, not treated as fact');
+  const out5b=C.answerAdaptiveQuestion(g5,clarQ.id,
+    {freeText:'دخلي ثابت كل شهر وأدخر جزءاً صغيراً منه'},[]);
+  ok(out5b.closed==='knowledge-gap-closed'
+    &&g5.knowledgeGaps.find(g=>g.id===q5.gapId).status==='CLOSED',
+    'AQ37-5b clarification closes the original gap too');
+  // 6: contradiction -> confirmation asked, neither side deleted/chosen
+  const q6=r3.candidates.find(c=>c.gapType==='contradiction');
+  const out6=C.answerAdaptiveQuestion(g3,q6.id,
+    {optionId:'both',freeText:'كلاهما بحسب الظرف وضغط العمل'},[]);
+  ok(out6.closed==='knowledge-gap-closed'
+    &&g3.evidence.find(e=>e.id===e3a.id).status!=='deleted'
+    &&g3.evidence.find(e=>e.id===e3b.id).status!=='deleted'
+    &&(out6.evidence.tags||[]).includes('contradiction-confirmation')
+    &&g3.knowledgeGaps.find(g=>g.id===q6.gapId).status==='CLOSED',
+    'AQ37-6 contradiction asks confirmation, no random choice');
+  // 7: skip -> not returned immediately, record SKIPPED
+  const g7=mk();
+  C.addEvidence(g7,{type:'goal',body:'أريد ادخار مبلغ لشراء هاتف جديد',domain:'money',tags:['goal']});
+  const q7=C.adaptiveQuestions(g7,[]).candidates.find(c=>c.gapType==='goal-resources');
+  C.skipAdaptiveQuestion(g7,q7.id,{});
+  ok(!C.adaptiveQuestions(g7,[]).candidates.some(c=>c.id===q7.id)
+    &&g7.questionRecords.find(q=>q.id===q7.id).status==='SKIPPED',
+    'AQ37-7 skipped question is not returned immediately');
+  // 8: repeated skip stays quiet until context changes, then re-evaluated
+  const g8=mk();
+  const goal8=C.addEvidence(g8,{type:'goal',body:'أريد ادخار مبلغ لشراء هاتف جديد',domain:'money',tags:['goal']});
+  const dAgo=n=>new Date(Date.now()-n*86400000).toISOString();
+  goal8.recordedAt=dAgo(5);goal8.date=dAgo(5);
+  const q8=C.adaptiveQuestions(g8,[]).candidates.find(c=>c.gapType==='goal-resources');
+  C.skipAdaptiveQuestion(g8,q8.id,{nowIso:dAgo(3)});
+  C.skipAdaptiveQuestion(g8,q8.id,{nowIso:dAgo(2)});
+  const quiet8=!C.adaptiveQuestions(g8,[]).candidates.some(c=>c.id===q8.id);
+  C.processEvent(g8,{type:'info.updated',payload:{id:goal8.id,
+    body:'أريد ادخار مبلغ أكبر لشراء هاتف وحاسوب',opts:{kind:'change'}},questions:[]});
+  ok(quiet8&&C.adaptiveQuestions(g8,[]).candidates.some(c=>c.id===q8.id),
+    'AQ37-8 context change re-evaluates a repeatedly skipped question');
+  // 9: restart / reanalysis -> no duplicate gaps or question records
+  const g9=mk();
+  C.addEvidence(g9,{type:'goal',body:'أريد ادخار مبلغ لشراء هاتف جديد',domain:'money',tags:['goal']});
+  C.adaptiveQuestions(g9,[]);C.adaptiveQuestions(g9,[]);
+  const g9r=C.normalizeState(JSON.parse(JSON.stringify(g9)));
+  C.processEvent(g9r,{type:'reanalyze',payload:{},questions:[]});
+  C.adaptiveQuestions(g9r,[]);
+  const gapIds=g9r.knowledgeGaps.map(g=>g.id);
+  const recIds=g9r.questionRecords.map(q=>q.id);
+  ok(new Set(gapIds).size===gapIds.length&&new Set(recIds).size===recIds.length
+    &&gapIds.length===g9.knowledgeGaps.length,
+    'AQ37-9 restart and reanalysis create no duplicates');
+  // 10: deleting the linked information re-evaluates gap and question
+  const g10=mk();
+  const goal10=C.addEvidence(g10,{type:'goal',body:'أريد ادخار مبلغ لشراء هاتف جديد',domain:'money',tags:['goal']});
+  const q10=C.adaptiveQuestions(g10,[]).candidates.find(c=>c.gapType==='goal-resources');
+  C.processEvent(g10,{type:'info.deleted',payload:{id:goal10.id},questions:[]});
+  ok(g10.knowledgeGaps.find(g=>g.id===q10.gapId).status==='OUTDATED'
+    &&g10.questionRecords.find(q=>q.id===q10.id).status==='EXPIRED'
+    &&!C.adaptiveQuestions(g10,[]).candidates.some(c=>c.id===q10.id),
+    'AQ37-10 deleting linked information expires gap and question');
+  // 11: no important gaps -> no invented question
+  const g11=mk();
+  const r11=C.adaptiveQuestions(g11,[]);
+  ok(!r11.top&&r11.candidates.length===0&&r11.note.includes('لا أسئلة مهمة الآن'),
+    'AQ37-11 no important gaps, no invented question');
+  // 12: one answer re-evaluates several gaps at once
+  const g12=mk();
+  C.addEvidence(g12,{type:'goal',body:'أريد ادخار مبلغ لشراء هاتف جديد',domain:'money',tags:['goal']});
+  C.addEvidence(g12,{type:'goal',body:'أريد توفير مال لدورة فرنسية',domain:'money',tags:['goal']});
+  const q12=C.adaptiveQuestions(g12,[]).candidates.find(c=>c.gapType==='goal-resources');
+  C.answerAdaptiveQuestion(g12,q12.id,
+    {freeText:'دخلي الشهري ثابت وميزانيتي معروفة كل شهر'},[]);
+  ok(g12.knowledgeGaps.filter(g=>g.type==='goal-resources')
+      .every(g=>g.status==='CLOSED')
+    &&!C.detectKnowledgeGaps(g12).some(g=>g.type==='goal-resources'),
+    'AQ37-12 one answer re-evaluates all related gaps');
+  // extra: project/problem/decision/skill detectors + decision answer wiring
+  const gx=mk();
+  C.addEvidence(gx,{type:'goal',body:'مشروعي تطبيق لتنظيم المصروف',domain:'opportunities',tags:['goal']});
+  C.addEvidence(gx,{type:'personal',body:'صداع شديد يوقفني عن العمل',domain:'health',tags:['problem']});
+  C.addEvidence(gx,{type:'personal',body:'صداع شديد آخر أفسد يومي',domain:'health',tags:['problem']});
+  const decX=C.createDecision(gx,{title:'تغيير عملي الحالي'});
+  const typesX=C.detectKnowledgeGaps(gx).map(g=>g.type);
+  const qDec=C.adaptiveQuestions(gx,[]).candidates
+    .find(c=>c.gapType==='decision-alternatives');
+  C.answerAdaptiveQuestion(gx,qDec.id,
+    {freeText:'البقاء في عملي الحالي أو الانتقال لعمل أقرب'},[]);
+  ok(typesX.includes('project-time')&&typesX.includes('problem-circumstances')
+    &&typesX.includes('decision-alternatives')
+    &&(C.decisionById(gx,decX.id).options||[]).length>=2,
+    'AQ37-X project/problem/decision gaps detected, alternatives enter decision');
+  // extra: opinion is not stored as confirmed fact
+  const go=mk();
+  C.addEvidence(go,{type:'goal',body:'أريد ادخار مبلغ لشراء هاتف جديد',domain:'money',tags:['goal']});
+  const qo=C.adaptiveQuestions(go,[]).candidates.find(c=>c.gapType==='goal-resources');
+  const outO=C.answerAdaptiveQuestion(go,qo.id,
+    {freeText:'أظن أن دخلي قد يكفي الادخار قريباً'},[]);
+  ok(outO.evidence.epistemic==='HYPOTHESIS'
+    &&outO.evidence.source==='user'&&!!outO.evidence.recordedAt,
+    'AQ37-X opinion answer kept as hypothesis with source and date');
+  // extra: UI gap explanation inside existing question card, no new section
+  const appSrc37=require('fs').readFileSync(__dirname+'/app.js','utf8');
+  ok(appSrc37.includes('ما لا أعرفه:')&&appSrc37.includes('needs-clarification')
+    &&appSrc37.includes('سؤال اليوم'),
+    'AQ37-X UI explains the gap inside the existing question card');
+  // extra: realistic 60 answers, conservative + fast enough on mobile scale
+  const gs=mk();
+  QUESTIONS.forEach(q=>C.applyAnswer(gs,q,q.options[0],null));
+  const t0=Date.now();
+  const rs=C.adaptiveQuestions(gs,QUESTIONS);
+  const ms=Date.now()-t0;
+  ok(Object.keys(gs.answers).length===60&&rs.candidates.length<=10&&ms<2000
+    &&rs.candidates.filter(c=>c.source==='knowledge-gap').length<=3,
+    'AQ37-X 60 answers: conservative gaps, no flooding ('+rs.candidates.length
+    +' candidates, '+ms+'ms)');
+}
+
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
 (async () => {
   const subtle = globalThis.crypto.subtle;

@@ -1003,6 +1003,10 @@ function adaptiveHTML(aq){
     +'<p class="step-title">'+esc(c.text)+'</p>'
     +'<p class="hero-reason">'+esc(c.why)+'</p>'
     +'<details><summary>لماذا تسأل؟</summary>'
+    +(c.gap?'<p class="muted">ما لا أعرفه: '+esc(c.gap.unknown)
+      +'. لماذا أحتاجه: '+esc(c.gap.whyNeeded)
+      +' قد يتغير بجوابك: '+esc((c.gap.affects||[]).join('، '))
+      +'.</p>':'')
     +'<p class="muted">بجوابك: '+esc(c.effect)
     +' أجب برقاقة، أو اكتب، أو تخطَّ — التخطي يؤجله بلا عقاب.</p></details>';
   c.options.forEach(function(o){
@@ -1030,7 +1034,9 @@ function bindAdaptive(root){
   function done(r){
     var out=r&&r.ok?r.value:null;
     homeMode=null;if(r&&r.ok)save();
-    toast(out?'سجلت جوابك وربطته بما جاء منه. شكراً.'
+    toast(out&&out.closed==='needs-clarification'
+      ?'سجلت جوابك كما هو، لكنه غامض — سأسألك توضيحه بدل تخمين قصدك.'
+      :out?'سجلت جوابك وربطته بما جاء منه. شكراً.'
       :'تعذر تسجيل الجواب، لم يتغير شيء.');
     render();}
   root.querySelectorAll('[data-aq-answer]').forEach(function(b){
