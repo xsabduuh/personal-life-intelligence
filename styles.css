@@ -284,7 +284,7 @@ summary::-webkit-details-marker{display:none}
 
 /* ---------- خريطة العلاقات ---------- */
 #graph{width:100%;height:auto;display:block}
-#graph text{fill:var(--muted);font-size:10.5px;text-anchor:middle;font-family:inherit}
+#graph text{fill:var(--muted);font-size:12px;text-anchor:middle;font-family:inherit}
 #graph circle{cursor:pointer}
 .bar-row{display:flex;align-items:center;gap:10px;margin:9px 0;font-size:14.5px}
 .bar-row .lbl{flex:none;width:118px;color:var(--muted)}
@@ -394,3 +394,11 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-vi
 /* ---------- أشياء تحتاج كلمتك (v26) ---------- */
 .rec-card .rec-line{margin:10px 0;line-height:1.75}
 .rec-card .btn{margin-top:8px}
+
+/* v33 audit: relations exploration on a 390px phone */
+#graph .graph-hit{cursor:pointer}
+.graph-jump{display:block;width:100%;text-align:start;min-height:56px;
+  font:inherit;color:inherit;cursor:pointer}
+.graph-jump .b,.graph-jump .meta{display:block}
+.graph-jump:active{border-color:var(--primary)}
+select{min-height:54px}

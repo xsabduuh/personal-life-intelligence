@@ -3,7 +3,7 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v32'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v33'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
@@ -318,7 +318,31 @@
     ['french','الفرنسية','french','الفرنسية','فرنسي','اللغة الفرنسية'],
     ['arabic','العربية','arabic','العربية','عربي','اللغة العربية'],
     ['spanish','الإسبانية','spanish','الإسبانية','إسباني','اللغة الإسبانية'],
-    ['german','الألمانية','german','الألمانية','ألماني','اللغة الألمانية']];
+    ['german','الألمانية','german','الألمانية','ألماني','اللغة الألمانية'],
+    /* v33 audit: everyday Moroccan/MSA + English synonyms he
+       actually uses; declared and limited, proposal-only */
+    ['work','العمل','عمل','شغل','وظيفة','job','work'],
+    ['phone','الهاتف','هاتف','تلفون','جوال','تيليفون','phone','mobile'],
+    ['car','السيارة','سيارة','طوموبيل','car','auto'],
+    ['mother','الأم','أم','أمي','والدة','mother','mom'],
+    ['father','الأب','أب','أبي','والد','father','dad'],
+    ['friend','الصديق','صديق','صاحب'],
+    ['home','البيت','بيت','دار','منزل','house','home'],
+    ['cafe','المقهى','مقهى','كافيه'],
+    ['sport','الرياضة','رياضة','تمرين','تمارين'],
+    ['sleep','النوم','نوم','رقاد'],
+    ['money','المال','مال','فلوس','نقود','money','cash'],
+    ['salary','الراتب','راتب','صالير','أجرة'],
+    ['coffee','القهوة','قهوة','كافي'],
+    ['learn','التعلم','تعلم','دراسة','مذاكرة','learn','learning','study','studying'],
+    ['cnss','الضمان الاجتماعي','cnss','الضمان الاجتماعي','ضمان اجتماعي']];
+  /* declared plural -> singular, same thing said in plural */
+  var PLURAL_MAP={};
+  ('اهداف هدف|مهارات مهارة|قرارات قرار|تجارب تجربة|مشاكل مشكلة|افكار فكرة|'
+  +'كتب كتاب|معلومات معلومة|اشخاص شخص|اوقات وقت|علاقات علاقة|اسئلة سؤال|'
+  +'اهدافنا هدف|مشاريع مشروع|موارد مورد|قيود قيد|دروس درس|نتائج نتيجة')
+    .split('|').forEach(function(p){var a=p.split(' ');
+      PLURAL_MAP[normalizeText(a[0])]=normalizeText(a[1]);});
   var STOPWORDS={};
   ('في من إلى على عن أن إن ما لا لم لن هو هي أنا نحن هذا هذه ذلك التي الذي مع عند بعد قبل '
   +'كل أي أيضا كذلك لكن أو ثم قد لقد يكون تكون كان كانت يريد أريد اريد احتاج أحتاج بدأت بدات '
@@ -343,13 +367,31 @@
   });
   function canonicalToken(tok){
     if(SYNONYM_MAP[tok])return SYNONYM_MAP[tok];
+    if(PLURAL_MAP[tok])tok=PLURAL_MAP[tok];
+    /* للاعمال/للمبتدئين -> اعمال/مبتدئين */
+    if(/^لل/.test(tok)&&tok.length>4)tok=tok.slice(2);
     /* clitic + article: والتصوير / بالتصوير mean التصوير */
-    if(/^[وبف]ال/.test(tok)&&tok.length>5)tok=tok.slice(1);
+    if(/^[وبف]ال/.test(tok)&&tok.length>5&&!/^والد/.test(tok))tok=tok.slice(1);
     if(tok.indexOf('ال')===0&&tok.length>4){
       var bare=tok.slice(2);
       if(SYNONYM_MAP[bare])return SYNONYM_MAP[bare];
-      return bare;
+      if(PLURAL_MAP[bare])return PLURAL_MAP[bare];
+      tok=bare;
     }
+    /* feminine adjective: الحالية/الشهرية -> الحالي/الشهري */
+    if(tok.length>4&&tok.slice(-2)==='يه')tok=tok.slice(0,-1);
+    /* possessive suffix: هاتفي/راتبي/شهري -> هاتف/راتب/شهر;
+       والدتي/سيارتي -> والدة/سيارة (ة written ت before ي) */
+    /* possessive ك/نا/ها/هم: نومك/عملنا/بيتها -> نوم/عمل/بيت */
+    if(tok.length>=5&&/(نا|ها|هم|هن|كم)$/.test(tok))tok=tok.slice(0,-2);
+    else if(tok.length>=4&&tok.slice(-1)==='ك')tok=tok.slice(0,-1);
+    if(tok.length>=4&&tok.slice(-1)==='ي'){
+      var stem=tok.slice(0,-1);
+      if(stem.slice(-1)==='ت')stem=stem.slice(0,-1)+'ه';
+      if(stem.length>=3)tok=stem;
+    }
+    if(SYNONYM_MAP[tok])return SYNONYM_MAP[tok];
+    if(PLURAL_MAP[tok])return PLURAL_MAP[tok];
     return tok;
   }
   function keywordsOf(text){
@@ -361,9 +403,11 @@
         seen[SYNONYM_MAP[phrase]]=1;out.push(SYNONYM_MAP[phrase]);}
     });
     norm.trim().split(' ').forEach(function(tok){
-      if(!tok||STOPWORDS[tok])return;
+      if(!tok)return;
       var c=canonicalToken(tok);
-      if(STOPWORDS[c]||seen[c])return;
+      /* a declared synonym (تعلم/دراسة) survives the stopword list */
+      if(STOPWORDS[tok]&&!SYNONYM_DISPLAY[c])return;
+      if((STOPWORDS[c]&&!SYNONYM_DISPLAY[c])||seen[c])return;
       if(c.length<3)return;
       seen[c]=1;out.push(c);
     });
@@ -417,6 +461,27 @@
       return a.filter(function(k){return b.indexOf(k)>=0;});}
     function reasonWords(keys){
       return keys.map(function(k){return SYNONYM_DISPLAY[k]||k;});}
+    /* v33 false-merge guard: one shared word (even a synonym)
+       with a different distinctive word on EACH side is two
+       different things (تعلم الإنجليزية ≠ تدريس الإنجليزية,
+       قرار السفر ≠ قرار الدراسة). Propose only on >=2 shared,
+       high overlap, or one side contained in the other. */
+    var SPECIFIC_SYN={english:1,french:1,arabic:1,spanish:1,german:1,cnss:1};
+    var QUALIFIERS={};('تدريس تعليم teaching اعمال اطفال مبتدئين متقدمين')
+      .split(' ').forEach(function(w){QUALIFIERS[normalizeText(w)]=1;});
+    function distinctEnough(aKw,bKw,sh){
+      if(sh.length>=2)return true;
+      if(sh.length===1&&SPECIFIC_SYN[sh[0]]){
+        var quals=aKw.concat(bKw).filter(function(k){
+          return QUALIFIERS[k];});
+        if(!quals.length)return true;
+      }
+      var aOnly=aKw.filter(function(k){return sh.indexOf(k)<0;});
+      var bOnly=bKw.filter(function(k){return sh.indexOf(k)<0;});
+      if(!aOnly.length||!bOnly.length)return true;
+      var union={};aKw.concat(bKw).forEach(function(k){union[k]=1;});
+      return sh.length/Math.max(1,Object.keys(union).length)>=0.5;
+    }
     /* mention <-> existing entity (attach a new mention) */
     activeEntities(state).forEach(function(ent){
       var ek=entityKeywords(ent);
@@ -425,7 +490,7 @@
         if(m.nodeId&&(ent.nodeIds||[]).indexOf(m.nodeId)>=0)return;
         var sh=shared(m.keywords,ek).filter(function(k){
           return SYNONYM_DISPLAY[k]||df[k]<=distinctiveLimit;});
-        if(!sh.length)return;
+        if(!sh.length||!distinctEnough(m.keywords,ek,sh))return;
         var pk=pairKey('ent:'+ent.id,m.key);
         if(rejected[pk]||seenPair[pk])return;seenPair[pk]=1;
         props.push({key:pk,aKey:'ent:'+ent.id,bKey:m.key,
@@ -445,11 +510,12 @@
          proposal above covers it, do not duplicate the pair */
       if((a.entityIds||[]).length||(b.entityIds||[]).length)continue;
       var sh2=shared(a.keywords,b.keywords).filter(function(k){
-        return SYNONYM_DISPLAY[k]||(k.length>=4&&df[k]<=distinctiveLimit);});
+        return SYNONYM_DISPLAY[k]||(k.length>=3&&df[k]<=distinctiveLimit);});
       if(!sh2.length)continue;
       var union={};a.keywords.concat(b.keywords).forEach(function(k){union[k]=1;});
       var jaccard=sh2.length/Math.max(1,Object.keys(union).length);
       var hasSynonym=sh2.some(function(k){return !!SYNONYM_DISPLAY[k];});
+      if(!distinctEnough(a.keywords,b.keywords,sh2))continue;
       if(!hasSynonym&&sh2.length<2&&jaccard<0.34)continue;
       var pk2=pairKey(a.key,b.key);
       if(rejected[pk2]||seenPair[pk2])continue;seenPair[pk2]=1;
@@ -489,8 +555,12 @@
     });
     return state;
   }
+  var GENERIC_SYNONYMS={learn:1,work:1,home:1,money:1,sport:1,sleep:1};
   function displayNameFor(labels,sharedKeys){
-    var syn=(sharedKeys||[]).filter(function(k){return SYNONYM_DISPLAY[k];})[0];
+    /* specific before generic: الإنجليزية, not التعلم */
+    var syn=(sharedKeys||[]).filter(function(k){return SYNONYM_DISPLAY[k];})
+      .sort(function(a,b){
+        return (GENERIC_SYNONYMS[a]?1:0)-(GENERIC_SYNONYMS[b]?1:0);})[0];
     if(syn)return SYNONYM_DISPLAY[syn];
     return labels.slice().sort(function(a,b){return a.length-b.length;})[0]||'';
   }
@@ -955,11 +1025,28 @@
   }
 
   /* ---- Deep-session bridge ---- */
+  /* v33 audit: numeric confidence/scoring/uncertainty are
+     internal ordering only. The package he copies and reads
+     must never present them as proven probabilities, so they
+     are stripped from the export; verbal support labels stay.
+     (His own backup file keeps full state for restore.) */
+  var EXPORT_STRIP={confidence:1,scoring:1,uncertainty:1,known:1,
+    posterior:1,likelihoodRatio:1,ranking:1,voi:1,_score:1,score:1};
+  function stripExportNumbers(v){
+    if(Array.isArray(v))return v.map(stripExportNumbers);
+    if(v&&typeof v==='object'){
+      var out={};
+      Object.keys(v).forEach(function(k){
+        if(!EXPORT_STRIP[k])out[k]=stripExportNumbers(v[k]);});
+      return out;
+    }
+    return v;
+  }
   function exportPackage(state,questions){
     var cov=coverage(state,questions);
-    return {kind:'plis-deep-session',version:1,exportedAt:new Date().toISOString(),
+    return stripExportNumbers({kind:'plis-deep-session',version:1,exportedAt:new Date().toISOString(),
       layers:sessionLayers(state),
-      instructions:'اقرأ الحزمة بثلاث طبقات: الأساس أولاً (قيمي وقراراتي المفتوحة وتجاربي الجارية ودروسي)، ثم آخر أسبوعين، ثم الأرشيف عند الحاجة للربط العميق. كل المعلومات موجودة كاملة كما هي، الطبقات ترتيب قراءة لا حذف. حلّل هذه الحزمة واكتشف روابط غير بديهية. أعد JSON فقط (يمكن داخل كتلة كود) بالشكل: {"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"","alternatives":[],"unknowns":[]}],"questions":[{"text":"","domain":"goals","options":["",""]}],"hypotheses":[{"text":"","confidence":0.5}],"decisions":[{"title":"","options":["",""],"criteria":[""]}]}. القرارات المستوردة تبقى مفتوحة وأنا أختار، لا تحسمها عني. سألصق ردك كما هو في التطبيق. لا تخترع حقائق عني؛ كل اكتشاف مربوط بأدلة موجودة. حقل patternGate يقول حالة صدق الأنماط من أيام تسجيلي الحقيقية: إن كانت الحالة collecting فلا تسمِّ شيئاً نمطاً، وإن كانت early فهي إشارة أولى بحذر، والنمط يعني الحدوث معاً لا أن أحدهما يسبب الآخر.',
+      instructions:'اقرأ الحزمة بثلاث طبقات: الأساس أولاً (قيمي وقراراتي المفتوحة وتجاربي الجارية ودروسي)، ثم آخر أسبوعين، ثم الأرشيف عند الحاجة للربط العميق. كل المعلومات موجودة كاملة كما هي، الطبقات ترتيب قراءة لا حذف. حلّل هذه الحزمة واكتشف روابط غير بديهية. أعد JSON فقط (يمكن داخل كتلة كود) بالشكل: {"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"","alternatives":[],"unknowns":[]}],"questions":[{"text":"","domain":"goals","options":["",""]}],"hypotheses":[{"text":"","supportLabel":"يحتاج إلى تحقق"}],"decisions":[{"title":"","options":["",""],"criteria":[""]}]}. القرارات المستوردة تبقى مفتوحة وأنا أختار، لا تحسمها عني. سألصق ردك كما هو في التطبيق. لا تخترع حقائق عني؛ كل اكتشاف مربوط بأدلة موجودة. حقل patternGate يقول حالة صدق الأنماط من أيام تسجيلي الحقيقية: إن كانت الحالة collecting فلا تسمِّ شيئاً نمطاً، وإن كانت early فهي إشارة أولى بحذر، والنمط يعني الحدوث معاً لا أن أحدهما يسبب الآخر.',
       coverage:cov,values:state.values,
       evidence:state.evidence.filter(function(e){return e.status!=='deleted';}),
       nodes:state.nodes,links:state.links,hypotheses:state.hypotheses,
@@ -971,7 +1058,7 @@
       silentLinks:silentLinkSummary(state),
       inferences:state.inferences||[],entities:state.entities||[],
       unknowns:DOMAINS.filter(function(d){return cov[d].uncertainty>0.6;}).map(function(d){return {domain:d,uncertainty:cov[d].uncertainty};}),
-      nextQuestions:rankedQuestions(state,questions,5).map(function(r){return {id:r.question.id,text:r.question.text,scoring:r.scoring};})};
+      nextQuestions:rankedQuestions(state,questions,5).map(function(r){return {id:r.question.id,text:r.question.text};})});
   }
   function validateImport(obj){
     var errors=[];
@@ -1010,7 +1097,7 @@
   var RECONCILE_CONTAINMENT_MIN=0.65;
   var RECONCILE_MIN_SHARED=2;
   var RECONCILE_EXTRA_STOP={};
-  'عندما حينما لان لأن لذلك هكذا ايضا أيضا'.split(' ').forEach(function(w){
+  'عندما حينما لان لأن لذلك هكذا ايضا أيضا اكتشاف فكرة سؤال فرضية معلومة'.split(' ').forEach(function(w){
     RECONCILE_EXTRA_STOP[normalizeText(w)]=1;});
   function reconcileStem(w){
     w=String(w||'').replace(/[؟?،,.!؛:«»"']+$/,'');
@@ -2125,7 +2212,7 @@
       words:'مال مالي راتب دين قرض شراء ثمن سعر مصروف ادخار توفير دخل ميزانية فلوس درهم دفع بيع مشروع'.split(' ')},
     work:{label:'قرار عمل',domains:['work','money','time','goals','opportunities'],
       tags:['goal','skill','resource','constraint','opportunity','commitment'],
-      words:'عمل عملي وظيفة وظيفتي شغل شغلي مدير زميل مهنة ترقية استقالة مقابلة حرفة'.split(' ')},
+      words:'عمل عملي وظيفة وظيفتي شغل شغلي مدير زميل مهنة ترقية استقالة أستقيل استقيل مقابلة حرفة'.split(' ')},
     learning:{label:'قرار تعلم',domains:['learning','time','goals','work'],
       tags:['goal','skill','constraint','resource'],
       words:'تعلم دراسة لغة دورة مهارة قراءة كتاب تدريب شهادة'.split(' ')},
@@ -2168,20 +2255,47 @@
       ['constraints','ما القيد الأكبر أمامك؟'],
       ['time','ما الأجل الذي يجب أن يُحسم فيه؟']]};
   function contextTopicOf(text,topic){
-    if(topic&&CONTEXT_TOPICS[topic])return topic;
-    /* declared words matched on normalized text (some, like تعلم,
-       are stopwords for entity keywords but signal a topic) */
-    var norm=' '+normalizeText(text||'')+' ',best='general',bestHits=0;
+    return contextTopicsOf(text,topic)[0];
+  }
+  /* v33 audit: a complex decision touches several life areas at
+     once (work + money + sleep + family). Keeping only the top
+     topic dropped whole areas from its context, so every topic
+     whose declared words appear joins, strongest first. An
+     explicitly chosen topic stays alone, as he chose it. */
+  function contextTopicsOf(text,topic){
+    if(topic&&CONTEXT_TOPICS[topic])return [topic];
+    var norm=' '+normalizeText(text||'')+' ',scored=[];
+    var qkw=keywordsOf(text||'');
     Object.keys(CONTEXT_TOPICS).forEach(function(t){
       if(t==='general')return;
       var hits=CONTEXT_TOPICS[t].words.filter(function(w){
-        return norm.indexOf(normalizeText(w))>=0;}).length;
-      if(hits>bestHits){bestHits=hits;best=t;}
+        var nw=normalizeText(w);
+        /* canonical match catches عملي/نومي/عائلتي; substring
+           only for longer words so أب inside أبدأ cannot match */
+        return qkw.indexOf(canonicalToken(nw))>=0
+          ||(nw.length>=5&&norm.indexOf(nw)>=0);}).length;
+      if(hits)scored.push({t:t,hits:hits});
     });
-    return best;
+    if(!scored.length)return ['general'];
+    return scored.sort(function(a,b){return b.hits-a.hits;})
+      .map(function(x){return x.t;});
+  }
+  function contextSpecOf(topics){
+    var domains=[],tags=[],labels=[];
+    topics.forEach(function(t){
+      var s=CONTEXT_TOPICS[t];labels.push(s.label);
+      s.domains.forEach(function(d){
+        if(domains.indexOf(d)<0)domains.push(d);});
+      s.tags.forEach(function(g){
+        if(tags.indexOf(g)<0)tags.push(g);});
+    });
+    return {label:labels.join(' + '),domains:domains,tags:tags,
+      primaryDomains:topics.map(function(t){
+        return CONTEXT_TOPICS[t].domains[0];}).filter(Boolean)};
   }
   function contextGroupOf(e){
     var tags=e.tags||[];
+    if(e.domain==='relationships')return 'people';
     if(e.type==='goal'||tags.indexOf('goal')>=0)return 'goals';
     if(e.type==='decision'||tags.indexOf('commitment')>=0
       ||tags.indexOf('debt')>=0)return 'commitments';
@@ -2198,8 +2312,9 @@
   function buildContext(state,query,nowIso){
     query=query||{};
     var text=String(query.text||'').trim();
-    var topic=contextTopicOf(text,query.topic);
-    var spec=CONTEXT_TOPICS[topic];
+    var topics=contextTopicsOf(text,query.topic);
+    var topic=topics[0];
+    var spec=contextSpecOf(topics);
     var now=nowIso?new Date(nowIso).getTime():Date.now();
     var qkw=keywordsOf(text);
     /* unified entities named in the question, by any alias */
@@ -2250,9 +2365,18 @@
       if(entHit.length){score+=5;
         reasons.push('عن «'+entityById(state,entHit[0]).name
           +'» الذي وحّدته بنفسك');}
-      if(spec.domains.indexOf(e.domain)>=0){score+=2;
+      /* domain alone drags in noise (room colour in a money
+         decision): it counts for a primary domain, or when the
+         item is typed/tagged as more than a passing note */
+      if(spec.domains.indexOf(e.domain)>=0
+        &&(spec.primaryDomains.indexOf(e.domain)>=0
+          ||(e.tags||[]).length||(e.type&&e.type!=='personal'))){
+        score+=2;
         reasons.push('من مجال '+(DOMAIN_AR[e.domain]||e.domain)
           +' المرتبط بـ'+spec.label);}
+      if((e.tags||[]).indexOf('problem')>=0
+        ||(e.tags||[]).indexOf('constraint')>=0){
+        score+=1;reasons.push('قيد أو مشكل سجلته، يمس أي قرار كبير');}
       var tagHit=(e.tags||[]).filter(function(t){
         return spec.tags.indexOf(t)>=0;});
       if(tagHit.length){score+=2;
@@ -2414,14 +2538,18 @@
     }).filter(function(g){return g.items.length;});
     var present={};
     groups.forEach(function(g){present[g.key]=g.items.length;});
-    var gaps=(CONTEXT_FACETS[topic]||CONTEXT_FACETS.general)
+    var facetSeen={},allFacets=[];
+    topics.forEach(function(t){
+      (CONTEXT_FACETS[t]||[]).forEach(function(f){
+        if(!facetSeen[f[0]]){facetSeen[f[0]]=1;allFacets.push(f);}});});
+    var gaps=allFacets
       .filter(function(f){return !present[f[0]];})
       .map(function(f){return {facet:f[0],question:f[1],
         epistemic:'UNKNOWN'};});
     var total=groups.reduce(function(s,g){return s+g.items.length;},0);
     var ctxOut={kind:'plis-context',version:1,
       generatedAt:new Date(now).toISOString(),
-      query:{text:text,topic:topic,topicLabel:spec.label},
+      query:{text:text,topic:topic,topics:topics,topicLabel:spec.label},
       entities:matchedEntities.map(function(ent){
         return {id:ent.id,name:ent.name,aliases:ent.aliases||[],
           type:ent.type};}),
@@ -2485,7 +2613,7 @@
         +'لا تخترع حقائق عني. أعد JSON فقط بالشكل: '
         +'{"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"",'
         +'"alternatives":[],"unknowns":[]}],"questions":[{"text":"","domain":"goals",'
-        +'"options":["",""]}],"hypotheses":[{"text":"","confidence":0.5}]}. '
+        +'"options":["",""]}],"hypotheses":[{"text":"","supportLabel":"يحتاج إلى تحقق"}]}. '
         +'سألصق ردك كما هو في التطبيق.',
       context:ctx};
   }
@@ -3300,7 +3428,7 @@
         +'البديلة بأدلتها، ولا تخترع حقائق عني. أعد JSON فقط بالشكل: '
         +'{"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"",'
         +'"alternatives":[],"unknowns":[]}],"questions":[{"text":"","domain":"goals",'
-        +'"options":["",""]}],"hypotheses":[{"text":"","confidence":0.5}]}. '
+        +'"options":["",""]}],"hypotheses":[{"text":"","supportLabel":"يحتاج إلى تحقق"}]}. '
         +'سألصق ردك كما هو في التطبيق.',
       dialogue:(state.dialogue||[]).slice(-40)};
   }

@@ -2454,6 +2454,129 @@ const restored = JSON.parse(JSON.stringify({ kind: 'plis-backup', state: s3 }));
 ok(restored.state.evidence.length === s3.evidence.length && restored.state.nodes.length === s3.nodes.length,
   'backup JSON round-trip preserves state');
 
+// ---- v33 audit (his five gaps): measured, not claimed ----
+// 1) Entity resolution on a declared pair set: 42 same-thing pairs
+//    (synonyms, possessives, plurals, translation) + 30 traps.
+const AUDIT_SAME=[['تعلم الإنجليزية','اللغة الإنجليزية'],['أريد تحسين الإنجليزي','english'],
+['دراسة الفرنسية','اللغة الفرنسية'],['هدفي تعلم العربية','arabic'],['الإسبانية','spanish'],
+['الألمانية','german'],['راتب العمل','راتب الشغل'],['وظيفتي الحالية','شغلي الحالي'],
+['هاتفي الجديد','تلفوني الجديد'],['جوال أخي','هاتف أخي'],['سيارتي الحمراء','طوموبيلي الحمراء'],
+['أمي المريضة','والدتي المريضة'],['أبي المتقاعد','والدي المتقاعد'],['صديقي يوسف','صاحبي يوسف'],
+['بيت العائلة','دار العائلة'],['منزل جدتي','بيت جدتي'],['مشروع المقهى','مشروع الكافيه'],
+['رياضة الصباح','تمرين الصباح'],['نومي المتقطع','رقادي المتقطع'],['فلوس الادخار','مال الادخار'],
+['صالير الشهر','راتب الشهر'],['الضمان الاجتماعي','CNSS'],['هدف الادخار','أهداف الادخار'],
+['مهارة التصوير','مهارات التصوير'],['قرار السفر','قرارات السفر'],['تجربة النوم المبكر','تجارب النوم المبكر'],
+['مشكلة الوقت','مشاكل الوقت'],['فكرة التطبيق','أفكار التطبيق'],['كتاب التاريخ','كتب التاريخ'],
+['معلومة مهمة','معلومات مهمة'],['مدرسة الأطفال','مدرسه الاطفال'],['إدارة الوقت','ادارة الوقت'],
+['التصوير الفوتوغرافي','تصوير فوتوغرافي'],['تعلم البرمجة','دراسة البرمجة'],['عمل إضافي','شغل إضافي'],
+['دخل شهري','دخل الشهر'],['قهوة الصباح','كافي الصباح'],['مذاكرة الرياضيات','دراسة الرياضيات'],
+['والدتي','أمي'],['job search','work search'],['my phone','my mobile'],['mother health','mom health']];
+const AUDIT_DIFF=[['تعلم الإنجليزية','تدريس الإنجليزية'],['اللغة الإنجليزية للأعمال','اللغة الإنجليزية للأطفال'],
+['مشروع المقهى','مشروع المطعم'],['حساب البنك','حساب الإنستغرام'],['راتب العمل','ضغط العمل'],
+['هدف الادخار','هدف السفر'],['صديقي يوسف','صديقي عمر'],['بيت العائلة','بيت الجيران'],
+['سيارة أخي','سيارة أبي'],['هاتف العمل','هاتف أمي'],['دراسة الفرنسية','دراسة الإنجليزية'],
+['نوم الأطفال','نوم القيلولة'],['قهوة الصباح','قهوة المساء'],['قرار السفر','قرار الدراسة'],
+['تجربة النوم','تجربة الرياضة'],['مشكلة المال','مشكلة الوقت'],['كتاب التاريخ','كتاب الجغرافيا'],
+['أمي المريضة','أختي المريضة'],['والدي المتقاعد','عمي المتقاعد'],['رياضة الصباح','رياضة كرة القدم'],
+['مشروع التطبيق','مشروع المقهى'],['مهارة التصوير','مهارة الطبخ'],['دخل العمل','دخل المشروع'],
+['تعلم البرمجة','تعليم البرمجة'],['الفرنسية للأعمال','الفرنسية للمبتدئين'],['دار العائلة','دار الأيتام'],
+['job search','job interview'],['mother health','father health'],['phone battery','phone screen'],
+['english learning','english teaching']];
+function auditProposed(a,b){
+  const st=C.emptyState();
+  [a,b].forEach((t,i)=>st.evidence.push({id:'ev'+i,type:'personal',title:t,body:t,
+    source:'user',date:'2026-12-20T00:00:00Z',recordedAt:'2026-12-20T00:00:00Z',
+    status:'active',domain:'goals',tags:[],entityIds:[]}));
+  return C.mergeProposals(st).length>0;
+}
+const auditTP=AUDIT_SAME.filter(p=>auditProposed(p[0],p[1])).length;
+const auditFP=AUDIT_DIFF.filter(p=>auditProposed(p[0],p[1])).length;
+ok(auditTP===AUDIT_SAME.length,
+  'AUDIT-ER1 same-thing recall '+auditTP+'/'+AUDIT_SAME.length);
+ok(auditFP===0,
+  'AUDIT-ER2 false merge proposals '+auditFP+'/'+AUDIT_DIFF.length+' traps');
+// 2) Complex multi-area decisions: completeness + precision
+function auditEv(id,body,domain,tags,extra){
+  return Object.assign({id,type:'personal',title:body,body,source:'user',
+    date:'2026-12-20T00:00:00Z',recordedAt:'2026-12-20T00:00:00Z',
+    status:'active',domain,tags:tags||[],entityIds:[]},extra||{});
+}
+function auditCtx(query,evidence,should,shouldNot,extra){
+  const st=C.emptyState();st.evidence=evidence;if(extra)extra(st);
+  const ctx=C.buildContext(st,{text:query},'2026-12-27T00:00:00Z');
+  const ids=new Set();ctx.groups.forEach(g=>g.items.forEach(i=>ids.add(i.id)));
+  return {ctx,hit:should.filter(id=>ids.has(id)).length,should:should.length,
+    bad:shouldNot.filter(id=>ids.has(id)).length};
+}
+const auditC1=auditCtx('هل أغيّر عملي لراتب أعلى رغم نومي المتقطع ووقت عائلتي وديني؟',
+  [auditEv('salary','راتبي الحالي 3000 درهم','money',['resource']),
+   auditEv('debt','عندي دين يجب سداده كل شهر','money',['debt','commitment']),
+   auditEv('jobgoal','هدفي عمل بدخل أفضل','work',['goal']),
+   auditEv('skill','مهارتي في العصائر والقهوة قوية','work',['skill']),
+   auditEv('sleep','نومي متقطع وأستيقظ متعباً','health',['problem','constraint']),
+   auditEv('family','أريد وقتاً أكثر مع عائلتي','relationships',['goal']),
+   auditEv('time','يومي ممتلئ ولا وقت فراغ عندي','time',['constraint']),
+   auditEv('expired','عرض عمل قديم انتهى','work',['opportunity'],
+     {validUntil:'2026-01-01T00:00:00Z'}),
+   auditEv('unrel','أحب أفلام الخيال العلمي','thinking',[]),
+   auditEv('unrel2','لون غرفتي أزرق','environment',[])],
+  ['salary','debt','jobgoal','skill','sleep','family','time'],
+  ['expired','unrel','unrel2']);
+const auditC2=auditCtx('هل أشتري هاتفاً جديداً بقرض رغم ادخاري القليل ودراستي وتعب عيني؟',
+  [auditEv('save','ادخاري قليل هذا الشهر','money',['resource','constraint']),
+   auditEv('loan','قرض الهاتف يضيف التزاماً شهرياً','money',['debt','commitment']),
+   auditEv('study','أدرس الإنجليزية بهاتفي كل يوم','learning',['goal']),
+   auditEv('eyes','عيناي تتعبان من الشاشة الصغيرة','health',['problem']),
+   auditEv('phone','هاتفي الحالي بطيء جداً','environment',['resource']),
+   auditEv('unrel','صديقي يسافر غداً','relationships',[])],
+  ['save','loan','study','eyes','phone'],['unrel']);
+const auditC3=auditCtx('هل أبدأ دورة فرنسية مدفوعة مع عملي ووقتي الضيق وراتبي؟',
+  [auditEv('course','دورة الفرنسية تكلف مبلغاً شهرياً','learning',['constraint']),
+   auditEv('worktime','عملي ينتهي متأخراً كل يوم','work',['constraint']),
+   auditEv('salary2','راتبي يغطي الأساسيات فقط','money',['resource']),
+   auditEv('goalfr','هدفي إتقان الفرنسية للعمل','learning',['goal']),
+   auditEv('tired','أصل البيت متعباً كل مساء','health',['problem']),
+   auditEv('unrel','أختي تحب الرسم','relationships',[])],
+  ['course','worktime','salary2','goalfr','tired'],['unrel']);
+const auditC4=auditCtx('هل أستقيل من عملي؟',
+  [auditEv('job','عملي الحالي متعب','work',['problem']),
+   auditEv('sup','أكره عملي كل يوم','work',[]),
+   auditEv('opp','عملي علمني مهارة أحبها','work',[])],
+  ['job','sup','opp'],['hyp-bad'],
+  st=>{st.hypotheses={h1:{id:'h1',text:'الاستقالة ستريحه',evidence:['sup','opp'],
+      inferenceStatus:'CONTRADICTED',supportLabel:'توجد أدلة متعارضة',source:'system'},
+    'hyp-bad':{id:'hyp-bad',text:'عملي سيتحسن وحده',evidence:['job'],
+      inferenceStatus:'INVALIDATED',source:'system'}};});
+const auditCtxAll=[auditC1,auditC2,auditC3,auditC4];
+ok(auditCtxAll.every(r=>r.hit===r.should),
+  'AUDIT-CTX1 complex-decision completeness '+
+  auditCtxAll.reduce((a,r)=>a+r.hit,0)+'/'+
+  auditCtxAll.reduce((a,r)=>a+r.should,0));
+ok(auditCtxAll.every(r=>r.bad===0),
+  'AUDIT-CTX2 precision: expired/invalidated/unrelated excluded, 0 false');
+ok(auditC1.ctx.query.topics.length>=3&&auditC4.ctx.excluded.invalidated>=1,
+  'AUDIT-CTX3 multi-area topics merged, invalidated counted');
+// 3) Relations UI on a phone: 44px hit circles, jump buttons, selects
+const auditApp=require('fs').readFileSync(__dirname+'/app.js','utf8');
+const auditCss=require('fs').readFileSync(__dirname+'/styles.css','utf8');
+ok(auditApp.includes('graph-hit')&&auditApp.includes('r="22"')
+  &&auditApp.includes('data-graph-jump')
+  &&auditCss.includes('.graph-jump')&&auditCss.includes('min-height:56px')
+  &&auditCss.includes('select{min-height:54px}')
+  &&auditCss.includes('overflow-x:hidden'),
+  'AUDIT-GRAPH 44px node hits, neighbour jump buttons, 54px selects');
+// 4) No numeric confidence presented anywhere he can read/copy
+const auditS=C.emptyState();
+QUESTIONS.slice(0,60).forEach(q=>C.applyAnswer(auditS,q,q.options[0],null));
+const auditPkg=JSON.stringify(C.exportPackage(auditS,QUESTIONS));
+const auditCtxJson=JSON.stringify(C.contextExport(auditS,{text:'هل أغير عملي؟'}));
+const auditDlg=JSON.stringify(C.dialogueExport(auditS));
+ok(!/confidence|\"scoring\"|\"uncertainty\"|%/.test(auditPkg)
+  &&!/confidence|%/.test(auditCtxJson)&&!/confidence|%/.test(auditDlg),
+  'AUDIT-CONF exports carry no numeric confidence/percent');
+ok(auditS.evidence.length===60,
+  'AUDIT-DATA 60-answer simulation intact ('+auditS.evidence.length+')');
+
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
 (async () => {
   const subtle = globalThis.crypto.subtle;

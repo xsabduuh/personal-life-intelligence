@@ -1880,8 +1880,12 @@ function graphHTML(){
   state.nodes.forEach(function(n){
     var p=pos[n.id],col=DOMAIN_COLORS[n.domain]||'#8B83FF';
     var r=n.type==='domain'?13:8+Math.min(n.weight,5);
-    h+='<circle data-node="'+esc(n.id)+'" cx="'+p.x+'" cy="'+p.y+'" r="'+r+'" fill="'+col
-      +'" fill-opacity="0.85" stroke="#0B0D12" stroke-width="1.5"/>';
+    h+='<circle cx="'+p.x+'" cy="'+p.y+'" r="'+r+'" fill="'+col
+      +'" fill-opacity="0.85" stroke="#0B0D12" stroke-width="1.5"/>'
+      /* v33 audit: the visible dot is 16-26px; a 44px invisible
+         hit circle makes it tappable with one thumb */
+      +'<circle class="graph-hit" data-node="'+esc(n.id)+'" cx="'+p.x
+      +'" cy="'+p.y+'" r="22" fill="transparent"/>';
     /* Labels only where they help: domain names always, a tapped
        point shows its name below. Seventy labels were unreadable. */
     if(n.type==='domain'||n.id===selectedNode)
@@ -1941,13 +1945,14 @@ function graphHTML(){
       var evTitles=nb.evidenceIds.map(function(eid){
         var e=state.evidence.filter(function(x){return x.id===eid;})[0];
         return e?e.title||e.body.slice(0,50):null;}).filter(Boolean);
-      h+='<div class="ev-item"><div class="b">'
+      h+='<button class="ev-item graph-jump" data-graph-jump="'
+        +esc(nb.node.id)+'"><span class="b">'
         +(nb.direction==='out'?'—'+esc(nb.kind)+'→ ':'←'+esc(nb.kind)+'— ')
         +'<b>'+esc(nb.node.label)+'</b> · '
-        +esc(C.GRAPH_KIND_AR[nb.node.kind]||'معلومة')+'</div>'
-        +(evTitles.length?'<div class="meta">الدليل: '
-          +esc(evTitles.join('؛ '))+'</div>':'')
-        +'</div>';
+        +esc(C.GRAPH_KIND_AR[nb.node.kind]||'معلومة')+'</span>'
+        +(evTitles.length?'<span class="meta">الدليل: '
+          +esc(evTitles.join('؛ '))+'</span>':'')
+        +'<span class="meta">المس لاستكشاف علاقاته</span></button>';
     });
     if(nbrs.length>20)
       h+='<p class="muted">وهناك '+(nbrs.length-20)+' علاقة أخرى.</p>';
@@ -2538,6 +2543,14 @@ function renderMemory(){
   el.querySelectorAll('[data-node]').forEach(function(c){
     c.addEventListener('click',function(){selectedNode=c.dataset.node;
       selectedGraphId='node:'+selectedNode;render();});});
+  el.querySelectorAll('[data-graph-jump]').forEach(function(b){
+    b.addEventListener('click',function(){
+      selectedGraphId=b.dataset.graphJump;
+      if(selectedGraphId.indexOf('node:')===0)
+        selectedNode=selectedGraphId.slice(5);
+      graphPathResult=null;render();
+      var t=document.getElementById('graph-explore');
+      if(t)t.scrollIntoView({block:'start'});});});
   var gsel=$('#graph-explore-select');
   if(gsel)gsel.addEventListener('change',function(){
     selectedGraphId=this.value;
