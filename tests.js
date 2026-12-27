@@ -1515,9 +1515,9 @@ ok(appSrcBk.includes('آخر مرة تكلمت مع Muse: ')
   &&appSrcBk.includes('لم تحفظ نسخة بعد')
   &&appSrcBk.includes('آخر نسخة حفظتها: ')
   &&appSrcBk.includes('احفظ نسخة احتياطية')
-  &&appSrcBk.includes("markBackup(state,'backup')")
-  &&appSrcBk.includes("markBackup(state,'session')")
-  &&appSrcBk.includes("markBackup(state,'import')"),
+  &&appSrcBk.includes("markBackup(st,'backup')")
+  &&appSrcBk.includes("markBackup(st,'session')")
+  &&appSrcBk.includes("markBackup(st,'import')"),
   'BACK10 UI: bridge line, backup line/warning, marking on success paths');
 
 
@@ -1848,7 +1848,7 @@ ok(appSrcRec.includes('أشياء تحتاج كلمتك')
   &&appSrcRec.includes('أشياء من Muse تحتاج كلمتك')
   &&appSrcRec.includes('تحتاج كلمتك — ')
   &&appSrcRec.includes('C.pendingReconcile(state)')
-  &&appSrcRec.includes('C.resolveReconcile(state'),
+  &&appSrcRec.includes('C.resolveReconcile(st'),
   'REC19 UI cards, three big choices, attention line, import message');
 ok(!/استدلال|فرضية|إشارة|سياق/.test(
     appSrcRec.slice(appSrcRec.indexOf('أشياء تحتاج كلمتك'),
@@ -1986,8 +1986,8 @@ ok(appSrcSil.includes('روابط قد لا تراها')
   &&appSrcSil.includes('لا علاقة بينهما')
   &&appSrcSil.includes('يتشابهان في:')
   &&appSrcSil.includes('C.silentLinks(state)')
-  &&appSrcSil.includes('C.confirmSilentLink(state')
-  &&appSrcSil.includes('C.rejectSilentLink(state')
+  &&appSrcSil.includes('C.confirmSilentLink(st')
+  &&appSrcSil.includes('C.rejectSilentLink(st')
   &&appSrcSil.includes("act:'silent'")
   &&appSrcSil.includes('h+=silentLinksHTML();'),
   'SILENT14 UI block, two big buttons, attention line');
@@ -2835,6 +2835,155 @@ ok(!/%|احتمال \d/.test(JSON.stringify(o6.insights)),
     &&appSrc34.includes("composerType=''")
     &&idxSrc34.includes('data-ctype=""')&&idxSrc34.includes('كما هي'),
     'CAP34-11 UI capture-first: text first, triage card, كما هي chip');
+}
+
+
+// ---- v36 independent orchestration audit ----
+{
+  const mk=()=>C.normalizeState(C.emptyState());
+  const seed=x=>{
+    const a=C.processEvent(x,{type:'info.added',payload:{fields:
+      {type:'goal',body:'هدفي أتعلم الإنجليزية',source:'user',
+       domain:'learning',tags:['goal']}},questions:QUESTIONS});
+    const d=C.processEvent(x,{type:'decision.added',payload:
+      {title:'هل أغير عملي؟',topic:'work',options:['أبقى','أرحل']},
+      questions:QUESTIONS});
+    const dec=x.decisions[0];
+    C.decideOption(x,dec.id,dec.options[0].id,
+      {reason:'استقرار',expected:'راتب ثابت'});
+    const exp=C.createExperiment(x,{title:'ربع ساعة لغة',
+      hypothesis:'أتحسن',expected:'أتحسن'});
+    return {ev:a.primaryId,dec:dec.id,exp:exp.id};};
+  // every declared event type actually runs its stages
+  const x=mk();const ids=seed(x);let sleepId,blenderId;const seen={};
+  const evs=[
+    ['info.added',()=>({fields:{type:'personal',body:'نومي متقطع',
+      source:'user',domain:'health',tags:['problem']}}),
+      r=>sleepId=r.primaryId],
+    ['evidence.added',()=>({fields:{type:'personal',
+      body:'عندي خلاط احترافي',source:'user',domain:'money',
+      tags:['resource-unused']}}),r=>blenderId=r.primaryId],
+    ['info.updated',()=>({id:ids.ev,body:'هدفي أتعلم الفرنسية',
+      opts:{kind:'change'}})],
+    ['info.conflicting',()=>({fields:{type:'personal',
+      body:'نومي عميق الآن',source:'user',domain:'health',
+      tags:['manual']},opposesEvidenceId:sleepId})],
+    ['decision.added',()=>({title:'هل أشتري هاتفاً؟',topic:'money',
+      options:['نعم','لا']})],
+    ['outcome.recorded',()=>({kind:'experiment',sourceId:ids.exp,
+      verdict:'success',actual:'تحسنت',lesson:'القليل الدائم ينفع'})],
+    ['goal.changed',()=>({id:ids.ev,
+      body:'هدفي أتعلم الفرنسية والإنجليزية'})],
+    ['info.deleted',()=>({id:blenderId})],
+    ['reanalyze',()=>({})]];
+  evs.forEach(([t,make,after])=>{
+    const r=C.processEvent(x,{type:t,payload:make(),questions:QUESTIONS});
+    if(after)after(r);seen[t]=r;});
+  ok(Object.keys(seen).length===9
+    &&Object.values(seen).every(r=>r.ok)
+    &&Object.entries(seen).every(([t,r])=>
+      JSON.stringify(r.stagesRun)===JSON.stringify(C.EVENT_STAGES[t])),
+    'AUDIT36-EVENTS all 9 event types run declared stages');
+  const xc=mk();seed(xc);
+  const rc=C.processEvent(xc,{type:'state.changed',
+    payload:{label:'capture',text:'فكرة جديدة عن النوم'},questions:QUESTIONS},
+    {apply:st=>C.quickCapture(st,'فكرة جديدة عن النوم')});
+  ok(rc.ok&&rc.appliedValue&&xc.evidence.some(e=>e.id===rc.appliedValue.id)
+    &&JSON.stringify(rc.stagesRun)
+      ===JSON.stringify(C.EVENT_STAGES['state.changed']),
+    'AUDIT36-STATE-CHANGED generic UI write runs full pipeline');
+  // failure injected at every stage restores exact prior state
+  const stageEvent={Validation:'info.added',Normalization:'info.added',
+    MemoryUpdate:'info.added',EntityResolution:'info.added',
+    KnowledgeGraphUpdate:'info.added',ContextRetrieval:'info.added',
+    EvidenceEvaluation:'info.added',SignalDetection:'info.added',
+    Reasoning:'info.added',InsightManagement:'info.added',
+    OutcomeTracking:'decision.added'};
+  let failOk=0;
+  C.PIPELINE_STAGES.forEach(stage=>{
+    const y=mk();seed(y);
+    C.processEvent(y,{type:'reanalyze',payload:{},questions:QUESTIONS});
+    const before=JSON.stringify(y);const t=stageEvent[stage];
+    const p=t==='decision.added'
+      ?{title:'قرار اختبار فشل',topic:'work',options:['أ','ب']}
+      :{fields:{type:'personal',body:'معلومة فشل '+stage,
+        source:'user',domain:'thinking',tags:['manual']}};
+    const r=C.processEvent(y,{type:t,payload:p,questions:QUESTIONS},
+      {failAtStage:stage});
+    if(!r.ok&&r.rolledBack&&r.failedStage===stage
+      &&JSON.stringify(y)===before)failOk++;});
+  ok(failOk===C.PIPELINE_STAGES.length,
+    'AUDIT36-ROLLBACK failure at each of '+C.PIPELINE_STAGES.length
+    +' stages restores exact state ('+failOk+')');
+  const xf=mk();seed(xf);const xfBefore=JSON.stringify(xf);
+  const rf=C.processEvent(xf,{type:'state.changed',
+    payload:{label:'capture'},questions:QUESTIONS},
+    {apply:st=>C.quickCapture(st,'فكرة ستتراجع'),
+     failAtStage:'InsightManagement'});
+  ok(!rf.ok&&JSON.stringify(xf)===xfBefore,
+    'AUDIT36-ROLLBACK state.changed write rolls back whole');
+  // reload + repeated reanalyze: no duplicate insights/history
+  const xr=mk();
+  QUESTIONS.slice(0,60).forEach(q=>C.applyAnswer(xr,q,q.options[0],null));
+  C.processEvent(xr,{type:'reanalyze',payload:{},
+    nowIso:'2026-12-27T00:00:00.000Z',questions:QUESTIONS});
+  const snap=xr.insights.map(i=>i.id+'|'+i.status+'|'
+    +(i.history||[]).length).sort().join(';');
+  const reloaded=C.normalizeState(Object.assign(C.emptyState(),
+    JSON.parse(JSON.stringify(xr))));
+  for(let i=0;i<3;i++)C.processEvent(reloaded,{type:'reanalyze',
+    payload:{},nowIso:'2026-12-27T00:00:00.000Z',questions:QUESTIONS});
+  ok(reloaded.insights.length===xr.insights.length
+    &&reloaded.insights.map(i=>i.id+'|'+i.status+'|'
+      +(i.history||[]).length).sort().join(';')===snap
+    &&new Set(reloaded.insights.map(i=>i.id)).size
+      ===reloaded.insights.length,
+    'AUDIT36-RELOAD reload+3 reanalyzes: no duplicate insights');
+  const dupJson=JSON.parse(JSON.stringify(reloaded));
+  dupJson.insights.push(JSON.parse(JSON.stringify(dupJson.insights[0])));
+  const dupSt=C.normalizeState(Object.assign(C.emptyState(),dupJson));
+  C.processEvent(dupSt,{type:'reanalyze',payload:{},
+    nowIso:'2026-12-27T00:00:00.000Z',questions:QUESTIONS});
+  ok(new Set(dupSt.insights.map(i=>i.id)).size===dupSt.insights.length
+    &&dupSt.insights.length===reloaded.insights.length,
+    'AUDIT36-RELOAD pre-duplicated registry deduped on sync');
+  // his CONFIRMED/DISMISSED word is never overwritten
+  let userOk=true;
+  ['CONFIRMED','DISMISSED'].forEach(userStatus=>{
+    const y=mk();
+    const a=C.processEvent(y,{type:'info.added',payload:{fields:
+      {type:'personal',body:'مهارة عصائر قوية',source:'user',
+       domain:'work',tags:['skill']}},questions:QUESTIONS});
+    const inf=C.createInference(y,{title:'مهارة قابلة للتوظيف',
+      idea:'مهارة',evidence:[a.primaryId]});
+    C.syncInsights(y);
+    y.insights.find(i=>i.sourceId===inf.id).status=userStatus;
+    C.processEvent(y,{type:'reanalyze',payload:{},questions:QUESTIONS});
+    if(y.insights.find(i=>i.sourceId===inf.id).status!==userStatus)
+      userOk=false;
+    C.processEvent(y,{type:'info.deleted',
+      payload:{id:a.primaryId},questions:QUESTIONS});
+    const ins=y.insights.find(i=>i.sourceId===inf.id);
+    if(ins.status!==userStatus||ins.evidenceGone!==true)userOk=false;});
+  ok(userOk,
+    'AUDIT36-USER-STATUS confirmed/dismissed survive reanalysis+evidence death');
+  const xd=mk();
+  QUESTIONS.slice(0,20).forEach(q=>C.applyAnswer(xd,q,q.options[0],null));
+  C.processEvent(xd,{type:'reanalyze',payload:{},questions:QUESTIONS});
+  const discIns=xd.insights.find(i=>i.sourceKind==='discovery');
+  if(discIns){xd.discoveries.dismissed[discIns.sourceId]
+      =new Date().toISOString();
+    C.processEvent(xd,{type:'reanalyze',payload:{},questions:QUESTIONS});}
+  ok(!!discIns
+    &&xd.insights.find(i=>i.id===discIns.id).status==='DISMISSED',
+    'AUDIT36-USER-STATUS dismissed discovery stays DISMISSED');
+  // app write paths go through the pipeline, none direct
+  const appSrc36=require('fs').readFileSync(__dirname+'/app.js','utf8');
+  const direct=/C\.(applyAnswer|answerImportedQuestion|answerFollowup|skipFollowup|createExperiment|quickCapture|confirmMerge|rejectMerge|addDecisionOption|addDecisionCriterion|decideOption|deferDecisionReview|dialogueTurn|addDialogueTurn|answerAdaptiveQuestion|skipAdaptiveQuestion|confirmFact|snoozeRevalidation|sortCapture|confirmSilentLink|rejectSilentLink|setSignalStatus|setOpportunityStatus|resolveReconcile|applyImport|markBackup|confirmLinkProposal|rejectLinkProposal|undoMerge)\(state/.test(appSrc36);
+  ok(!direct&&!appSrc36.includes('state.evidence.push')
+    &&(appSrc36.match(/orchestrateApply\(/g)||[]).length>=40
+    &&appSrc36.includes("orchestrate('reanalyze',{})"),
+    'AUDIT36-APP-PATHS no direct engine writes in app.js');
 }
 
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)

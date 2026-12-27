@@ -39,6 +39,23 @@ function orchestrate(type,payload){
     questions:QUESTIONS});
   if(!r.ok)toast('تعذر إتمام هذا التغيير، ولم يتغير شيء عندك.');
   return r;}
+/* v36 audit: every other UI write also enters the central
+   pipeline. fn performs the existing engine call inside the
+   MemoryUpdate stage; later stages re-evaluate dependents and
+   sync insights, and any stage failure rolls the write back
+   whole. Callers save() only when r.ok. */
+function orchestrateApply(label,fn,text){
+  var value;
+  var r=C.processEvent(state,{type:'state.changed',
+    payload:{label:label,text:text||''},questions:QUESTIONS},
+    {apply:function(st){value=fn(st);
+      return value===undefined?true:value;}});
+  if(!r.ok)toast('تعذر إتمام هذا التغيير، ولم يتغير شيء عندك.');
+  r.value=value;return r;}
+function replaceStateContents(st,next){
+  Object.keys(st).forEach(function(k){delete st[k];});
+  Object.keys(next).forEach(function(k){st[k]=next[k];});
+  return true;}
 function fmtDate(iso){try{return new Date(iso).toLocaleDateString('ar-MA',{dateStyle:'medium'});}catch(e){return iso;}}
 function firstSentences(text,n){
   var parts=String(text||'').split(/(?<=[.。؟!])\s+/).filter(Boolean);
@@ -120,17 +137,25 @@ function bindQuestions(root){
   root.querySelectorAll('[data-answer]').forEach(function(b){
     b.addEventListener('click',function(){
       var q=QUESTIONS.filter(function(x){return x.id===b.dataset.answer;})[0];
-      C.applyAnswer(state,q,q.options[+b.dataset.opt],null);
+      var r=orchestrateApply('answer',function(st){
+        return C.applyAnswer(st,q,q.options[+b.dataset.opt],null);},q.text);
+      if(!r.ok)return;
       save();homeMode=null;toast('سجلت جوابك. شكراً.');render();});});
   root.querySelectorAll('[data-free]').forEach(function(b){
     b.addEventListener('click',function(){
       var q=QUESTIONS.filter(function(x){return x.id===b.dataset.free;})[0];
       var txt=$('#free-'+q.id).value.trim();
       if(!txt){toast('اكتب جوابك أولاً');return;}
-      C.applyAnswer(state,q,null,txt);save();homeMode=null;toast('سجلت جوابك. شكراً.');render();});});
+      var r=orchestrateApply('answer',function(st){
+        return C.applyAnswer(st,q,null,txt);},txt);
+      if(!r.ok)return;
+      save();homeMode=null;toast('سجلت جوابك. شكراً.');render();});});
   root.querySelectorAll('[data-skip]').forEach(function(b){
     b.addEventListener('click',function(){
-      state.skipped[b.dataset.skip]=new Date().toISOString();save();
+      var r=orchestrateApply('skip-question',function(st){
+        st.skipped[b.dataset.skip]=new Date().toISOString();return true;});
+      if(!r.ok)return;
+      save();
       toast('حسناً، سؤال آخر.');render();});});
 }
 
@@ -153,12 +178,16 @@ function bindImpQuestion(root){
     toast('سجلت جوابك. سيصل Muse في الجلسة القادمة.');render();}
   root.querySelectorAll('[data-impq-answer]').forEach(function(b){
     b.addEventListener('click',function(){
-      if(C.answerImportedQuestion(state,b.dataset.impqAnswer,b.dataset.label))done();});});
+      var r=orchestrateApply('answer-imported',function(st){
+        return C.answerImportedQuestion(st,b.dataset.impqAnswer,b.dataset.label);});
+      if(r.ok&&r.value)done();});});
   root.querySelectorAll('[data-impq-free]').forEach(function(b){
     b.addEventListener('click',function(){
       var txt=$('#impq-free').value.trim();
       if(!txt){toast('اكتب جوابك أولاً');return;}
-      if(C.answerImportedQuestion(state,b.dataset.impqFree,txt))done();});});
+      var r=orchestrateApply('answer-imported',function(st){
+        return C.answerImportedQuestion(st,b.dataset.impqFree,txt);},txt);
+      if(r.ok&&r.value)done();});});
   var later=$('#impq-later');
   if(later)later.addEventListener('click',function(){
     impqDismissed=true;homeMode=null;render();});
@@ -179,11 +208,16 @@ function bindFollowup(root){
     b.addEventListener('click',function(){
       var txt=$('#fu-free').value.trim();
       if(!txt){toast('اكتب جوابك أولاً');return;}
-      if(C.answerFollowup(state,b.dataset.fuSend,txt)){
+      var r=orchestrateApply('answer-followup',function(st){
+        return C.answerFollowup(st,b.dataset.fuSend,txt);},txt);
+      if(r.ok&&r.value){
         homeMode=null;save();toast('سجلت جوابك. شكراً.');render();}});});
   root.querySelectorAll('[data-fu-skip]').forEach(function(b){
     b.addEventListener('click',function(){
-      C.skipFollowup(state,b.dataset.fuSkip);homeMode=null;save();
+      var r=orchestrateApply('skip-followup',function(st){
+        C.skipFollowup(st,b.dataset.fuSkip);return true;});
+      if(!r.ok)return;
+      homeMode=null;save();
       toast('حسناً، لن أسألك عن هذا.');render();});});
   var later=$('#fu-later');
   if(later)later.addEventListener('click',function(){
@@ -246,9 +280,11 @@ function localCardHTML(d,withActions){
   return h;
 }
 function startExperiment(title,hypothesis,discoveryId,confidence){
-  C.createExperiment(state,{title:title,hypothesis:hypothesis||'',
-    duration:'أسبوع',confidence:confidence||0.5,
-    discoveryId:discoveryId||null});
+  var r=orchestrateApply('experiment-start',function(st){
+    return C.createExperiment(st,{title:title,hypothesis:hypothesis||'',
+      duration:'أسبوع',confidence:confidence||0.5,
+      discoveryId:discoveryId||null});},title);
+  if(!r.ok)return;
   save();toast('بدأت التجربة. خطوتك الآن في الأعلى.');show('now');
 }
 function bindDiscoveryActions(root,locals){
@@ -258,7 +294,10 @@ function bindDiscoveryActions(root,locals){
       startExperiment(d.title,d.experiment||d.idea,d.id,0.55);});});
   root.querySelectorAll('[data-dismiss-imp]').forEach(function(b){
     b.addEventListener('click',function(){
-      state.discoveries.dismissed[b.dataset.dismissImp]=new Date().toISOString();
+      var r=orchestrateApply('dismiss-discovery',function(st){
+        st.discoveries.dismissed[b.dataset.dismissImp]=new Date().toISOString();
+        return true;});
+      if(!r.ok)return;
       save();toast('حسناً. تعلمت من رفضك.');render();});});
   root.querySelectorAll('[data-start-local]').forEach(function(b){
     b.addEventListener('click',function(){
@@ -266,7 +305,10 @@ function bindDiscoveryActions(root,locals){
       startExperiment(d.title,d.experiment||d.idea,d.id,d.ranking.confidence);});});
   root.querySelectorAll('[data-dismiss-local]').forEach(function(b){
     b.addEventListener('click',function(){
-      state.discoveries.dismissed[b.dataset.dismissLocal]=new Date().toISOString();
+      var r=orchestrateApply('dismiss-discovery',function(st){
+        st.discoveries.dismissed[b.dataset.dismissLocal]=new Date().toISOString();
+        return true;});
+      if(!r.ok)return;
       save();toast('حسناً. تعلمت من رفضك.');render();});});
 }
 
@@ -318,11 +360,12 @@ function captureHTML(){
 }
 function saveCapture(type,txt,occurredAt){
   var before=state.evidence.length;
-  var ev=C.quickCapture(state,txt,{type:type||'',
-    occurredAt:occurredAt||null});
+  var r=orchestrateApply('capture',function(st){
+    return C.quickCapture(st,txt,{type:type||'',
+      occurredAt:occurredAt||null});},txt);
+  if(!r.ok)return;
+  var ev=r.value;
   if(state.evidence.length>before){
-    /* v34 pipeline: re-evaluate relations/signals/insights */
-    orchestrate('reanalyze',{});
     save();
     toast(ev&&ev.tags&&ev.tags.indexOf('inbox')>=0
       ?'حفظته كما هو. رتّبه متى شئت، أو اتركه.'
@@ -366,8 +409,10 @@ function bindMergeActions(root){
     b.addEventListener('click',function(){
       var p=mergeProposals().filter(function(x){return x.key===b.dataset.mergeYes;})[0];
       if(!p){render();return;}
-      var ent=C.confirmMerge(state,p.aKey,p.bKey);
-      save();
+      var r=orchestrateApply('merge-confirm',function(st){
+        return C.confirmMerge(st,p.aKey,p.bKey);});
+      var ent=r.ok?r.value:null;
+      if(r.ok)save();
       toast(ent?'جمعتهما تحت «'+ent.name+'». كل كلامك محفوظ كما هو.'
         :'لم أستطع الجمع، لم يتغير شيء.');
       render();});});
@@ -375,7 +420,10 @@ function bindMergeActions(root){
     b.addEventListener('click',function(){
       var p=mergeProposals().filter(function(x){return x.key===b.dataset.mergeNo;})[0];
       if(!p){render();return;}
-      C.rejectMerge(state,p.aKey,p.bKey);save();
+      var r=orchestrateApply('merge-reject',function(st){
+        C.rejectMerge(st,p.aKey,p.bKey);return true;});
+      if(!r.ok)return;
+      save();
       toast('حسناً، لن أقترح هذين مجدداً.');render();});});
 }
 
@@ -523,10 +571,11 @@ function bindContext(el){
       var gap=ctxResult&&ctxResult.gaps[i];if(!gap)return;
       var txt=$('#ctx-gap-'+i).value.trim();
       if(!txt){toast('اكتب جوابك أولاً');return;}
-      orchestrate('evidence.added',{fields:{type:'personal',
+      var r=orchestrate('evidence.added',{fields:{type:'personal',
         title:gap.question,body:txt,source:'user',epistemic:'FACT',
         domain:CTX_DOMAIN[ctxTopic]||'thinking',
         tags:['context-gap',gap.facet]}});
+      if(!r.ok)return;
       save();toast('حفظته. صار جزءاً من ما حول قرارك.');
       ctxResult=C.buildContext(state,{text:ctxText,topic:ctxTopic});
       render();});});
@@ -731,13 +780,17 @@ function bindDecisionActions(root){
   if(addOpt)addOpt.addEventListener('click',function(){
     var txt=$('#dec-new-option').value.trim();
     if(!txt){toast('اكتب الخيار أولاً');return;}
-    C.addDecisionOption(state,ctxDecisionId,txt);
+    var r=orchestrateApply('decision-option',function(st){
+      return C.addDecisionOption(st,ctxDecisionId,txt);},txt);
+    if(!r.ok)return;
     save();toast('أضفت الخيار وربطته بأدلتك.');render();});
   var addCrit=root.querySelector('[data-dec-add-criterion]');
   if(addCrit)addCrit.addEventListener('click',function(){
     var txt=$('#dec-new-criterion').value.trim();
     if(!txt){toast('اكتب المعيار أولاً');return;}
-    C.addDecisionCriterion(state,ctxDecisionId,txt);
+    var r=orchestrateApply('decision-criterion',function(st){
+      return C.addDecisionCriterion(st,ctxDecisionId,txt);},txt);
+    if(!r.ok)return;
     save();toast('أضفت المعيار.');render();});
   root.querySelectorAll('[data-dec-choose]').forEach(function(b){
     b.addEventListener('click',function(){
@@ -749,10 +802,12 @@ function bindDecisionActions(root){
     b.addEventListener('click',function(){
       var reasonEl=$('#dec-reason');
       var expEl=$('#dec-expected');
-      var d=C.decideOption(state,ctxDecisionId,b.dataset.decConfirm,
-        {reason:reasonEl?reasonEl.value:'',
-         expected:expEl?expEl.value:'',
-         reviewDays:decReviewDays});
+      var r=orchestrateApply('decision-choose',function(st){
+        return C.decideOption(st,ctxDecisionId,b.dataset.decConfirm,
+          {reason:reasonEl?reasonEl.value:'',
+           expected:expEl?expEl.value:'',
+           reviewDays:decReviewDays});});
+      var d=r.ok?r.value:null;
       if(!d){toast('تعذر تسجيل القرار');return;}
       decChoosing=null;save();
       toast('سجلت قرارك وسببك. أراجع معك ما حدث في موعده.');
@@ -785,7 +840,10 @@ function bindDecisionActions(root){
       var id=ctxDecisionId&&C.decisionById(state,ctxDecisionId)
         &&C.decisionById(state,ctxDecisionId).status==='decided'
         ?ctxDecisionId:(due?due.id:null);
-      if(!id||!C.deferDecisionReview(state,id,14))return;
+      if(!id)return;
+      var r=orchestrateApply('decision-defer',function(st){
+        return C.deferDecisionReview(st,id,14);});
+      if(!r.ok||!r.value)return;
       save();
       toast('حسناً، أراجع معك بعد أسبوعين.');
       render();});});
@@ -883,8 +941,10 @@ function bindDialogue(el){
   if(send)send.addEventListener('click',function(){
     var txt=$('#dlg-text').value.trim();
     if(!txt){toast('اكتب شيئاً أولاً');return;}
-    var out=C.dialogueTurn(state,{text:txt,type:dlgType});
-    orchestrate('reanalyze',{});
+    var r=orchestrateApply('dialogue',function(st){
+      return C.dialogueTurn(st,{text:txt,type:dlgType});},txt);
+    if(!r.ok)return;
+    var out=r.value;
     save();
     toast(out&&out.evidence?'حفظته وربطته.':'هذا مسجل عندي أصلاً؛ التكرار لا يضيف دليلاً.');
     render();window.scrollTo(0,document.body.scrollHeight);});
@@ -921,8 +981,10 @@ function bindDialogue(el){
         text=ctx.gaps.length?'فجوة تنتظر جوابك: '+ctx.gaps[0].question
           :'لا فجوات مفتوحة في ما حولك الآن.';
       }
-      C.addDialogueTurn(state,{role:'system',kind:act,text:text,
-        epistemic:'INFERENCE'});
+      var r=orchestrateApply('dialogue-system',function(st){
+        return C.addDialogueTurn(st,{role:'system',kind:act,text:text,
+          epistemic:'INFERENCE'});},text);
+      if(!r.ok)return;
       save();render();window.scrollTo(0,document.body.scrollHeight);});});
 }
 
@@ -965,29 +1027,37 @@ function adaptiveHTML(aq){
   return h;
 }
 function bindAdaptive(root){
-  function done(out){
-    homeMode=null;save();
+  function done(r){
+    var out=r&&r.ok?r.value:null;
+    homeMode=null;if(r&&r.ok)save();
     toast(out?'سجلت جوابك وربطته بما جاء منه. شكراً.'
       :'تعذر تسجيل الجواب، لم يتغير شيء.');
     render();}
   root.querySelectorAll('[data-aq-answer]').forEach(function(b){
     b.addEventListener('click',function(){
-      done(C.answerAdaptiveQuestion(state,b.dataset.aqAnswer,
-        {optionId:b.dataset.optId},QUESTIONS));});});
+      done(orchestrateApply('answer-adaptive',function(st){
+        return C.answerAdaptiveQuestion(st,b.dataset.aqAnswer,
+          {optionId:b.dataset.optId},QUESTIONS);}));});});
   root.querySelectorAll('[data-aq-free]').forEach(function(b){
     b.addEventListener('click',function(){
       var txt=$('#aq-free').value.trim();
       if(!txt){toast('اكتب جوابك أولاً');return;}
-      done(C.answerAdaptiveQuestion(state,b.dataset.aqFree,
-        {freeText:txt},QUESTIONS));});});
+      done(orchestrateApply('answer-adaptive',function(st){
+        return C.answerAdaptiveQuestion(st,b.dataset.aqFree,
+          {freeText:txt},QUESTIONS);},txt));});});
   root.querySelectorAll('[data-aq-skip]').forEach(function(b){
     b.addEventListener('click',function(){
-      C.skipAdaptiveQuestion(state,b.dataset.aqSkip);
+      var r=orchestrateApply('skip-adaptive',function(st){
+        C.skipAdaptiveQuestion(st,b.dataset.aqSkip);return true;});
+      if(!r.ok)return;
       homeMode=null;save();
       toast('حسناً، أؤجله لوقت آخر بلا إزعاج.');render();});});
   root.querySelectorAll('[data-aq-silence]').forEach(function(b){
     b.addEventListener('click',function(){
-      C.skipAdaptiveQuestion(state,b.dataset.aqSilence,{silence:true});
+      var r=orchestrateApply('silence-adaptive',function(st){
+        C.skipAdaptiveQuestion(st,b.dataset.aqSilence,{silence:true});
+        return true;});
+      if(!r.ok)return;
       homeMode=null;save();
       toast('حسناً، لن أسألك عن هذا مجدداً.');render();});});
 }
@@ -1025,19 +1095,29 @@ function staleHTML(){
 function bindStale(root){
   root.querySelectorAll('[data-stale-confirm]').forEach(function(b){
     b.addEventListener('click',function(){
-      C.confirmFact(state,b.dataset.staleConfirm);save();
+      var r=orchestrateApply('fact-confirm',function(st){
+        return C.confirmFact(st,b.dataset.staleConfirm);});
+      if(!r.ok)return;
+      save();
       toast('أكدته. سأبني عليه بثقة.');render();});});
   root.querySelectorAll('[data-stale-change]').forEach(function(b){
     b.addEventListener('click',function(){
       var ta=document.getElementById('stale-new-'+b.dataset.staleChange);
       var txt=ta?ta.value.trim():'';
       if(!txt){toast('اكتب الجديد أولاً');return;}
-      orchestrate('goal.changed',{id:b.dataset.staleChange,body:txt});
-      C.confirmFact(state,b.dataset.staleChange);save();
+      var r=orchestrate('goal.changed',{id:b.dataset.staleChange,body:txt});
+      if(!r.ok)return;
+      var r2=orchestrateApply('fact-confirm',function(st){
+        return C.confirmFact(st,b.dataset.staleChange);});
+      if(!r2.ok)return;
+      save();
       toast('حفظت الجديد، والقديم باقٍ في تاريخه.');render();});});
   root.querySelectorAll('[data-stale-snooze]').forEach(function(b){
     b.addEventListener('click',function(){
-      C.snoozeRevalidation(state,b.dataset.staleSnooze,30);save();
+      var r=orchestrateApply('fact-snooze',function(st){
+        return C.snoozeRevalidation(st,b.dataset.staleSnooze,30);});
+      if(!r.ok)return;
+      save();
       toast('حسناً، بعد شهر.');render();});});
 }
 function renderNow(){
@@ -1300,7 +1380,9 @@ function renderNow(){
   bind('#home-fu',function(){followupDismissed=false;homeMode='followup';render();});
   bind('#home-q',function(){homeMode='question';render();window.scrollTo(0,0);});
   bind('#qod-skip',function(){
-    if(aq.top)C.skipAdaptiveQuestion(state,aq.top.id);
+    if(aq.top){var r=orchestrateApply('skip-adaptive',function(st){
+      C.skipAdaptiveQuestion(st,aq.top.id);return true;});
+      if(!r.ok)return;}
     save();toast('حسناً، أؤجله لوقت آخر بلا إزعاج.');render();});
   bind('#home-write',function(){
     var ta=document.getElementById('composer-text');
@@ -1316,7 +1398,11 @@ function renderNow(){
   bind('#stat-q',function(){homeMode='question';render();window.scrollTo(0,0);});
   bind('#exp-more',function(){
     var x=runningExperiment();if(!x)return;
-    x.extendedAt=new Date().toISOString();save();
+    var r=orchestrateApply('experiment-extend',function(st){
+      var y=st.experiments.filter(function(e){return e.id===x.id;})[0];
+      if(!y)return false;y.extendedAt=new Date().toISOString();return true;});
+    if(!r.ok)return;
+    save();
     toast('حسناً، أسبوع آخر. سأسألك بعده.');render();});
   bind('#go-deep',function(){show('tools');
     var t=document.getElementById('tools');if(t)t.scrollIntoView({behavior:'smooth'});});
@@ -1353,8 +1439,9 @@ function renderNow(){
     b.addEventListener('click',function(){
       var oldest=C.inboxItems(state)[0];
       if(!oldest)return;
-      if(!C.sortCapture(state,oldest.id,b.dataset.sortCap))return;
-      orchestrate('reanalyze',{});
+      var r=orchestrateApply('capture-sort',function(st){
+        return C.sortCapture(st,oldest.id,b.dataset.sortCap);});
+      if(!r.ok||!r.value)return;
       save();
       var left=C.inboxItems(state).length;
       toast(left?'تم. بقي '+left+' لم ترتّبها.':'رتّبتها كلها.');
@@ -1699,7 +1786,9 @@ function silentLinksHTML(){
 function bindSilentLinks(root){
   root.querySelectorAll('[data-silent-yes]').forEach(function(b){
     b.addEventListener('click',function(){
-      var link=C.confirmSilentLink(state,b.dataset.silentYes);
+      var r=orchestrateApply('silent-link-confirm',function(st){
+        return C.confirmSilentLink(st,b.dataset.silentYes);});
+      var link=r.ok?r.value:null;
       if(!link)return;
       save();
       silentNote='ربطتهما. صار الرابط في خريطتك، ويسافر معك إلى Muse.';
@@ -1707,7 +1796,9 @@ function bindSilentLinks(root){
       render();});});
   root.querySelectorAll('[data-silent-no]').forEach(function(b){
     b.addEventListener('click',function(){
-      C.rejectSilentLink(state,b.dataset.silentNo);
+      var r=orchestrateApply('silent-link-reject',function(st){
+        C.rejectSilentLink(st,b.dataset.silentNo);return true;});
+      if(!r.ok)return;
       save();
       silentNote='حسناً، لا علاقة بينهما. لن أقترحه عليك مرة أخرى.';
       toast('حسناً، لن أقترحه مرة أخرى.');
@@ -1814,7 +1905,10 @@ function bindSignalActions(root){
   bindSilentLinks(root);
   root.querySelectorAll('[data-sig-status]').forEach(function(b){
     b.addEventListener('click',function(){
-      C.setSignalStatus(state,b.dataset.sig,b.dataset.sigStatus);
+      var r=orchestrateApply('signal-status',function(st){
+        C.setSignalStatus(st,b.dataset.sig,b.dataset.sigStatus);
+        return true;});
+      if(!r.ok)return;
       save();
       toast(b.dataset.sigStatus==='hidden'
         ?'أخفيتها. لن تتكرر عليك.'
@@ -1824,8 +1918,10 @@ function bindSignalActions(root){
       render();});});
   root.querySelectorAll('[data-opp-status]').forEach(function(b){
     b.addEventListener('click',function(){
-      C.setOpportunityStatus(state,b.dataset.opp,
-        b.dataset.oppStatus);
+      var r=orchestrateApply('opportunity-status',function(st){
+        C.setOpportunityStatus(st,b.dataset.opp,b.dataset.oppStatus);
+        return true;});
+      if(!r.ok)return;
       save();
       toast(b.dataset.oppStatus==='hidden'
         ?'أخفيتها. لن تتكرر عليك.'
@@ -2230,26 +2326,33 @@ function renderDecisions(){
   if(ea)ea.addEventListener('click',function(){
     var title=$('#exp-title').value.trim();
     if(!title){toast('اكتب ما التجربة أولاً');return;}
-    C.createExperiment(state,{title:title,
-      hypothesis:$('#exp-hyp').value.trim(),
-      expected:$('#exp-expected').value.trim(),
-      metric:$('#exp-metric').value.trim(),
-      duration:$('#exp-duration').value.trim()||'أسبوع',
-      confidence:0.5});
+    var r=orchestrateApply('experiment-start',function(st){
+      return C.createExperiment(st,{title:title,
+        hypothesis:$('#exp-hyp').value.trim(),
+        expected:$('#exp-expected').value.trim(),
+        metric:$('#exp-metric').value.trim(),
+        duration:$('#exp-duration').value.trim()||'أسبوع',
+        confidence:0.5});},title);
+    if(!r.ok)return;
     save();toast('بدأت التجربة.');show('now');});
   el.querySelectorAll('[data-extend]').forEach(function(b){
     b.addEventListener('click',function(){
       var x=state.experiments.filter(function(e){return e.id===b.dataset.extend;})[0];if(!x)return;
-      x.extendedAt=new Date().toISOString();save();
+      var r=orchestrateApply('experiment-extend',function(st){
+      var y=st.experiments.filter(function(e){return e.id===x.id;})[0];
+      if(!y)return false;y.extendedAt=new Date().toISOString();return true;});
+    if(!r.ok)return;
+    save();
       toast('حسناً، أسبوع آخر. سأسألك بعده.');render();});});
   el.querySelectorAll('[data-outcome]').forEach(function(b){
     b.addEventListener('click',function(){
       var x=state.experiments.filter(function(e){return e.id===b.dataset.exp;})[0];if(!x)return;
       var adjEl=$('#adj-'+x.id);
-      orchestrate('outcome.recorded',{kind:'experiment',sourceId:x.id,
+      var r=orchestrate('outcome.recorded',{kind:'experiment',sourceId:x.id,
         verdict:b.dataset.outcome,
         actual:$('#act-'+x.id).value,lesson:$('#les-'+x.id).value,
         adjustment:adjEl?adjEl.value:''});
+      if(!r.ok)return;
       save();toast(b.dataset.outcome==='unresolved'
         ?'سجلتها: لم يتضح بعد. سأسألك بعد أسبوع آخر.'
         :'سجلت النتيجة. تعلمت منها.');render();});});
@@ -2288,7 +2391,9 @@ function reconcileHTML(){
 function bindReconcile(root){
   root.querySelectorAll('[data-rec-choice]').forEach(function(b){
     b.addEventListener('click',function(){
-      var item=C.resolveReconcile(state,b.dataset.recId,b.dataset.recChoice);
+      var r=orchestrateApply('reconcile-resolve',function(st){
+        return C.resolveReconcile(st,b.dataset.recId,b.dataset.recChoice);});
+      var item=r.ok?r.value:null;
       if(!item)return;
       save();
       toast(item.choice==='same'
@@ -2409,11 +2514,14 @@ function bindTools(el){
     applyImportNow(obj);
   }
   function applyImportNow(obj){
-    var added=C.applyImport(state,obj);
-    orchestrate('reanalyze',{});
-    if(added.discoveries+added.questions+added.hypotheses+added.decisions
-        +(added.reconcile||0)>0)
-      C.markBackup(state,'import');
+    var r=orchestrateApply('import',function(st){
+      var a=C.applyImport(st,obj);
+      if(a.discoveries+a.questions+a.hypotheses+a.decisions
+          +(a.reconcile||0)>0)
+        C.markBackup(st,'import');
+      return a;});
+    if(!r.ok)return;
+    var added=r.value;
     save();impqDismissed=false;
     var msg='دخلت '+added.discoveries+' اكتشافات و'+added.questions+' أسئلة'
       +(added.decisions?' و'+added.decisions+' قرارات مفتوحة تختار فيها أنت':'')+' من Muse.';
@@ -2429,7 +2537,7 @@ function bindTools(el){
   $('#deep-copy').addEventListener('click',function(){
     copyText(JSON.stringify(C.exportPackage(state,QUESTIONS),null,2),
       'نسخت نص الجلسة. الصقه الآن عند Muse.',
-      function(){C.markBackup(state,'session');save();refreshBridgeLines();});});
+      function(){var r=orchestrateApply('mark-session',function(st){C.markBackup(st,'session');return true;});if(r.ok)save();refreshBridgeLines();});});
   $('#deep-paste-btn').addEventListener('click',function(){
     var txt=$('#deep-paste').value.trim();
     if(!txt){toast('الصق رد Muse أولاً.');return;}
@@ -2437,7 +2545,7 @@ function bindTools(el){
       'لم أجد رد Muse في هذا النص. انسخ رده كاملاً كما هو.');});
   $('#deep-export').addEventListener('click',function(){
     download('plis-deep-session.json',JSON.stringify(C.exportPackage(state,QUESTIONS),null,2));
-    C.markBackup(state,'session');save();refreshBridgeLines();
+    var r=orchestrateApply('mark-session',function(st){C.markBackup(st,'session');return true;});if(r.ok)save();refreshBridgeLines();
     toast('نزّل الملف. أرسله الآن إلى Muse.');});
   $('#deep-import').addEventListener('click',function(){
     pickFile(function(text){
@@ -2445,21 +2553,21 @@ function bindTools(el){
   $('#bk-plain').addEventListener('click',function(){
     download('plis-backup.json',JSON.stringify(
       {kind:'plis-backup',version:1,exportedAt:new Date().toISOString(),state:state},null,2));
-    C.markBackup(state,'backup');save();refreshBridgeLines();
+    var r=orchestrateApply('mark-backup',function(st){C.markBackup(st,'backup');return true;});if(r.ok)save();refreshBridgeLines();
     toast('نزّلت النسخة. احفظها عندك.');});
   $('#bk-readable').addEventListener('click',function(){
     var a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob(
       [C.readableArchive(state)],{type:'text/plain;charset=utf-8'}));
     a.download='ذاكرتي-نسخة-مقروءة.txt';a.click();
-    C.markBackup(state,'backup');save();refreshBridgeLines();
+    var r=orchestrateApply('mark-backup',function(st){C.markBackup(st,'backup');return true;});if(r.ok)save();refreshBridgeLines();
     toast('نزّلت النسخة المقروءة. احفظها عندك.');});
   $('#bk-enc').addEventListener('click',function(){
     var pass=$('#bk-pass').value;
     if(!pass||pass.length<6){toast('كلمة السر: 6 أحرف على الأقل.');return;}
     encryptBackup(pass).then(function(env){
       download('plis-backup-encrypted.json',JSON.stringify(env,null,2));
-      C.markBackup(state,'backup');save();refreshBridgeLines();
+      var r=orchestrateApply('mark-backup',function(st){C.markBackup(st,'backup');return true;});if(r.ok)save();refreshBridgeLines();
       toast('نزّلت النسخة المقفلة. لا تنسَ كلمة السر.');})
     .catch(function(e){toast('فشل: '+e.message);});});
   $('#bk-import').addEventListener('click',function(){
@@ -2467,18 +2575,29 @@ function bindTools(el){
       var obj;try{obj=JSON.parse(text);}catch(e){toast('هذا الملف غير صالح.');return;}
       if(obj.kind==='plis-backup'&&obj.state){
         if(!confirm('أستبدل بياناتك الحالية بهذه النسخة؟'))return;
-        state=C.normalizeState(Object.assign(C.emptyState(),obj.state));save();toast('رجعت بياناتك.');show('now');
+        var next=C.normalizeState(Object.assign(C.emptyState(),obj.state));
+        var r=orchestrateApply('restore-backup',function(st){
+          return replaceStateContents(st,next);});
+        if(!r.ok)return;
+        save();toast('رجعت بياناتك.');show('now');
       }else if(obj.kind==='plis-backup-encrypted'){
         var pass=prompt('كلمة سر هذه النسخة:');if(!pass)return;
         decryptBackup(obj,pass).then(function(restored){
           if(!confirm('أستبدل بياناتك الحالية بهذه النسخة؟'))return;
-          state=C.normalizeState(Object.assign(C.emptyState(),restored));save();toast('رجعت بياناتك.');show('now');})
+          var next=C.normalizeState(Object.assign(C.emptyState(),restored));
+          var r=orchestrateApply('restore-backup',function(st){
+            return replaceStateContents(st,next);});
+          if(!r.ok)return;
+          save();toast('رجعت بياناتك.');show('now');})
         .catch(function(){toast('كلمة السر خاطئة، أو الملف تالف.');});
       }else toast('هذا ليس ملف نسخة من هذا التطبيق.');});});
   $('#reset-all').addEventListener('click',function(){
     if(!confirm('أمحو كل شيء نهائياً؟ لا رجعة.'))return;
     if(!confirm('متأكد تماماً؟ كل ما قلته لي سيُمحى.'))return;
-    state=C.emptyState();save();toast('بدأنا من الصفر.');show('now');});
+    var r=orchestrateApply('reset-all',function(st){
+      return replaceStateContents(st,C.emptyState());});
+    if(!r.ok)return;
+    save();toast('بدأنا من الصفر.');show('now');});
 }
 
 function renderMemory(){
@@ -2619,14 +2738,19 @@ function renderMemory(){
     graphPathResult=C.graphPath(state,graphFrom,graphTo);render();});
   el.querySelectorAll('[data-link-yes]').forEach(function(b){
     b.addEventListener('click',function(){
-      var link=C.confirmLinkProposal(state,b.dataset.linkYes);
-      save();graphPathResult=null;
+      var r=orchestrateApply('link-confirm',function(st){
+        return C.confirmLinkProposal(st,b.dataset.linkYes);});
+      var link=r.ok?r.value:null;
+      if(r.ok)save();graphPathResult=null;
       toast(link?'ثبّتُ العلاقة بكلمتك. صارت جزءاً من خريطة علاقاتك.'
         :'لم أستطع تثبيت العلاقة، لم يتغير شيء.');
       render();});});
   el.querySelectorAll('[data-link-no]').forEach(function(b){
     b.addEventListener('click',function(){
-      C.rejectLinkProposal(state,b.dataset.linkNo);save();
+      var r=orchestrateApply('link-reject',function(st){
+        C.rejectLinkProposal(st,b.dataset.linkNo);return true;});
+      if(!r.ok)return;
+      save();
       toast('حسناً، لا علاقة. لن أقترح هذين مجدداً.');render();});});
   $('#mem-search').addEventListener('input',function(){memSearch=this.value;
     var pos=this.selectionStart;render();
@@ -2643,7 +2767,10 @@ function renderMemory(){
   el.querySelectorAll('[data-unmerge]').forEach(function(b){
     b.addEventListener('click',function(){
       if(!confirm('أارجع عن آخر جمع لهذا الشيء؟ معلوماتك تبقى كلها.'))return;
-      C.undoMerge(state,b.dataset.unmerge);save();
+      var r=orchestrateApply('merge-undo',function(st){
+        C.undoMerge(st,b.dataset.unmerge);return true;});
+      if(!r.ok)return;
+      save();
       toast('رجعت عن الجمع، ولم يُحذف شيء.');render();});});
   bindExperimentOutcomes(el);
 
@@ -2652,7 +2779,8 @@ function bindMemItemActions(root){
   root.querySelectorAll('[data-delete]').forEach(function(b){
     b.addEventListener('click',function(){
       if(!confirm('أحذف هذا؟ الأفكار المعتمدة عليه سأراجعها فوراً.'))return;
-      orchestrate('info.deleted',{id:b.dataset.delete});
+      var r=orchestrate('info.deleted',{id:b.dataset.delete});
+      if(!r.ok)return;
       memDetail=null;save();toast('حذفته، وراجعت ما اعتمد عليه.');render();});});
   root.querySelectorAll('[data-correct]').forEach(function(b){
     b.addEventListener('click',function(){
@@ -2661,30 +2789,32 @@ function bindMemItemActions(root){
       if(txt===null||!txt.trim())return;
       var isCorrection=confirm('هل هذا تصحيح لمعلومة كانت خاطئة؟\n'
         +'موافق = تصحيح، إلغاء = تغيّر حقيقي في حياتك.');
-      orchestrate('info.updated',{id:e.id,body:txt,opts:{kind:isCorrection?'correction':'change'}});
+      var r=orchestrate('info.updated',{id:e.id,body:txt,opts:{kind:isCorrection?'correction':'change'}});
+      if(!r.ok)return;
       save();toast('حفظته، والقديم محفوظ، وراجعت ما اعتمد عليه.');render();});});
 }
 function bindExperimentOutcomes(root){
   root.querySelectorAll('[data-extend]').forEach(function(b){
     b.addEventListener('click',function(){
       var x=state.experiments.filter(function(e){return e.id===b.dataset.extend;})[0];if(!x)return;
-      x.extendedAt=new Date().toISOString();save();
-      toast('حسناً، أسبوع آخر. سأسألك بعده.');render();});});
+      var r=orchestrateApply('experiment-extend',function(st){
+        var y=st.experiments.filter(function(e){return e.id===x.id;})[0];
+        if(!y)return false;y.extendedAt=new Date().toISOString();return true;});
+      if(!r.ok)return;
+      save();toast('حسناً، أسبوع آخر. سأسألك بعده.');render();});});
   root.querySelectorAll('[data-outcome]').forEach(function(b){
     b.addEventListener('click',function(){
       var x=state.experiments.filter(function(e){return e.id===b.dataset.exp;})[0];if(!x)return;
-      x.actual=$('#act-'+x.id).value.trim();x.lesson=$('#les-'+x.id).value.trim();
-      x.status='done';x.outcome=b.dataset.outcome;
-      x.outcomeLabel=b.dataset.outcome==='success'?'مدعوم بالأدلة'
-        :b.dataset.outcome==='partial'?'دعم جزئي':'لم تدعمه التجربة';
-      delete x.updateFormula;
-      if(x.actual)state.evidence.push({id:C.uid('ev'),type:'experiment',
-        title:'نتيجة تجربة: '+x.title,body:x.actual,source:'user',
-        date:new Date().toISOString(),recordedAt:new Date().toISOString(),occurredAt:null,validUntil:null,epistemic:'FACT',history:[],confidence:0.95,
-        status:'active',domain:'thinking',tags:['experiment-result']});
-      if(x.lesson)state.evidence.push({id:C.uid('ev'),type:'experiment',title:'درس: '+x.title,
-        body:x.lesson,source:'user',date:new Date().toISOString(),recordedAt:new Date().toISOString(),occurredAt:null,validUntil:null,epistemic:'FACT',history:[],confidence:0.9,
-        status:'active',domain:'thinking',tags:['lesson']});
+      /* v36 audit: this legacy path used to write the outcome and
+         evidence directly, bypassing the outcome ledger. It now
+         uses the same outcome.recorded pipeline event as the
+         decisions section. */
+      var adjEl=$('#adj-'+x.id);
+      var r=orchestrate('outcome.recorded',{kind:'experiment',
+        sourceId:x.id,verdict:b.dataset.outcome,
+        actual:$('#act-'+x.id).value,lesson:$('#les-'+x.id).value,
+        adjustment:adjEl?adjEl.value:''});
+      if(!r.ok)return;
       save();toast('سجلت النتيجة. العين تعلمت.');render();});});
 }
 
@@ -2758,7 +2888,11 @@ document.querySelectorAll('.ctype').forEach(function(b){
 })();
 
 /* ---------- boot ---------- */
-load().then(function(){render();try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}});
+load().then(function(){
+  var r=orchestrate('reanalyze',{});
+  if(r.ok)save();
+  render();
+  try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}});
 if('serviceWorker' in navigator){
   window.addEventListener('load',function(){
     navigator.serviceWorker.register('sw.js').catch(function(){});});

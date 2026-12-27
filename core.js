@@ -3,7 +3,7 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v35'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v36'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
@@ -365,7 +365,11 @@
       :[];
     state.pipelineLog=Array.isArray(state.pipelineLog)
       ?state.pipelineLog.slice(-50):[];
-    try{syncInsights(state);}catch(e){}
+    /* v36 audit: do NOT sync insights here. normalizeState has
+       no question bank, so syncing here generated discoveries
+       from an empty bank and left a stale extra record on every
+       reload. The registry is preserved as-is; the app runs one
+       reanalyze through the pipeline after load, with questions. */
     return state;
   }
 
@@ -5517,7 +5521,16 @@
       'EvidenceEvaluation','SignalDetection','Reasoning',
       'InsightManagement'],
     'reanalyze':['KnowledgeGraphUpdate','EvidenceEvaluation',
-      'SignalDetection','Reasoning','InsightManagement']};
+      'SignalDetection','Reasoning','InsightManagement'],
+    /* v36 audit: every other UI write (answers, capture, merge/link
+       words, import, restore, statuses...) enters as state.changed;
+       opts.apply performs the existing engine call inside
+       MemoryUpdate, then the same re-evaluation stages run and any
+       stage failure rolls the whole write back. */
+    'state.changed':['Validation','MemoryUpdate','EntityResolution',
+      'KnowledgeGraphUpdate','ContextRetrieval','EvidenceEvaluation',
+      'SignalDetection','Reasoning','InsightManagement',
+      'OutcomeTracking']};
 
   function insightRefs(refs){
     var seen={},out=[];
@@ -5734,6 +5747,19 @@
         d.unknowns||[],
         (d.nodes||[]).map(function(n){return {kind:'node',label:n};}),
         accepted?'CONFIRMED':'ACTIVE',d.supportLabel,null);});}catch(e){}
+    /* a dismissed local discovery is excluded by generateDiscoveries;
+       register his word explicitly so sync cannot retire it as
+       merely OUTDATED (v36 audit) */
+    Object.keys((state.discoveries&&state.discoveries.dismissed)||{})
+      .forEach(function(id){
+        if(cands.some(function(c){return c.sourceId===id;}))return;
+        /* existing record keeps its title/evidence; the retired
+           pass in syncInsights stamps DISMISSED on it instead */
+        if((state.insights||[]).some(function(i){
+          return i.sourceId===id;}))return;
+        add('discovery',id,'dismissed','اكتشاف رفضته',
+          'اكتشاف قلت عنه: ليس الآن','','رفضته بنفسك، فلن أعيده عليك.',
+          [],[],'DISMISSED','رفضته بنفسك',null);});
     allInferences(state).forEach(function(inf){
       reevaluateInference(state,inf,null);
       add(inf.kind==='discovery'?'imported-discovery':'inference',
@@ -5742,7 +5768,11 @@
         inferenceRefs(inf),
         'استنتاج مبني على الأدلة المرتبطة به، لا حقيقة.',
         inf.unknowns||[],[],
-        inf.status==='INVALIDATED'?'INVALIDATED'
+        (state.discoveries&&state.discoveries.dismissed
+          &&state.discoveries.dismissed[inf.id])?'DISMISSED'
+          :(state.discoveries&&state.discoveries.accepted
+          &&state.discoveries.accepted[inf.id])?'CONFIRMED'
+          :inf.status==='INVALIDATED'?'INVALIDATED'
           :inf.status==='CONTRADICTED'?'NEEDS_REVIEW'
           :inf.status==='ACTIVE'?'ACTIVE':'NEEDS_REVIEW',
         inf.supportLabel,inf.createdAt);});
@@ -5762,6 +5792,20 @@
   }
   function syncInsights(state,nowIso,questions){
     state.insights=Array.isArray(state.insights)?state.insights:[];
+    /* v36 audit: a registry restored with duplicate records
+       (same source, or same id) is deduped, keeping his own
+       CONFIRMED/DISMISSED word over any other copy. */
+    (function(){
+      var rank={CONFIRMED:3,DISMISSED:3,NEEDS_REVIEW:2,ACTIVE:1,NEW:1,
+        OUTDATED:0,INVALIDATED:0};
+      var keep={},order=[];
+      state.insights.forEach(function(ins){
+        var key=ins.sourceKind+'|'+ins.sourceId;
+        if(!keep[key]){keep[key]=ins;order.push(key);return;}
+        if((rank[ins.status]||0)>(rank[keep[key].status]||0))
+          keep[key]=ins;});
+      state.insights=order.map(function(k){return keep[k];});
+    })();
     var now=nowIso||new Date().toISOString();
     var cands=insightCandidates(state,now,questions);
     var byKey={},created=0,updated=0,retired=0;
@@ -5786,9 +5830,12 @@
       ins.reason=c.reason;ins.unknowns=c.unknowns;
       ins.supportLabel=c.supportLabel;ins.epistemic='INFERENCE';
       ins.source=c.sourceKind;
-      /* his word outranks re-analysis */
+      /* his word outranks re-analysis, always (v36 audit):
+         CONFIRMED/DISMISSED are never replaced automatically,
+         not even when the evidence dies — that fact is recorded
+         beside his word instead of overwriting it. */
       if(prev!=='DISMISSED'&&prev!=='CONFIRMED')ins.status=c.status;
-      else if(c.status==='INVALIDATED')ins.status='INVALIDATED';
+      ins.evidenceGone=(c.status==='INVALIDATED')?true:false;
       ins.lastEvaluatedAt=now;
       if(prev&&prev!==ins.status){
         ins.history=(ins.history||[]).concat([{at:now,from:prev,
@@ -5803,7 +5850,10 @@
       var anyLive=refs.some(function(r){
         return !!liveEvidence(state,r.evidenceId);});
       var prev=ins.status;
-      ins.status=(refs.length&&!anyLive)?'INVALIDATED':'OUTDATED';
+      ins.status=(state.discoveries&&state.discoveries.dismissed
+          &&state.discoveries.dismissed[ins.sourceId])?'DISMISSED'
+        :(refs.length&&!anyLive)?'INVALIDATED':'OUTDATED';
+      ins.evidenceGone=!!(refs.length&&!anyLive);
       ins.lastEvaluatedAt=now;
       ins.history=(ins.history||[]).concat([{at:now,from:prev,
         to:ins.status,
@@ -5913,6 +5963,8 @@
         if(type==='goal.changed'&&!payload.id
             &&!String(payload.body||'').trim())
           throw new Error('تغيّر هدف بلا هدف ولا نص');
+        if(type==='state.changed'&&typeof opts.apply!=='function')
+          throw new Error('تغيير بلا عملية محددة');
       },
       Normalization:function(){
         var f=payload.fields||payload;
@@ -5962,6 +6014,16 @@
           ctx.primaryId=payload.sourceId;ctx.outcome=entry;
           if(entry.resultEvidenceId)touchEvidence(entry.resultEvidenceId);
           if(entry.lessonEvidenceId)touchEvidence(entry.lessonEvidenceId);
+        }else if(type==='state.changed'){
+          var applied=opts.apply(state);
+          if(applied===false||applied===null||applied===undefined)
+            throw new Error('تعذر إتمام هذا التغيير');
+          ctx.appliedValue=applied;
+          ctx.primaryId=(applied&&typeof applied==='object'
+            &&applied.id)?applied.id:(payload.primaryId||null);
+          (payload.evidenceIds||[]).forEach(touchEvidence);
+          if(ctx.primaryId&&evidenceById(state,ctx.primaryId))
+            touchEvidence(ctx.primaryId);
         }else if(type==='goal.changed'){
           if(payload.id){
             var g=updateEvidence(state,payload.id,
@@ -6059,7 +6121,7 @@
       context:ctx.context,reasoning:ctx.reasoning,
       insights:ctx.insights,graphIntegrity:ctx.graphIntegrity,
       mergeProposals:ctx.mergeProposals,outcome:ctx.outcome,
-      rolledBack:false};
+      appliedValue:ctx.appliedValue,rolledBack:false};
   }
   function orchestrationSummary(state){
     var ins=state.insights||[];
