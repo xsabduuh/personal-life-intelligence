@@ -3,7 +3,7 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v51'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v52'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
@@ -21,13 +21,51 @@
      Content type (goal/event/decision/...) stays separate. */
   var EPISTEMIC_AR={FACT:'حقيقة صرّحت بها',INFERENCE:'استنتاج من النظام',
     HYPOTHESIS:'فكرة لم تثبت بعد',UNKNOWN:'غير متوفرة بعد'};
+  /* v52 honesty: ONE place decides what a user statement is.
+     Unknown stays unknown (never FACT, never closes a question),
+     negation is a negated fact (never its opposite), opinion is
+     a hypothesis. Fusha and Darija input both understood; the
+     screen and the export read this same field, nothing else. */
+  function statementInfo(text){
+    var n=' '+normalizeText(text)+' ';
+    var unknown=/(لا اعرف|ما عرفتش|مازال ما عرف|لم اقرر|ما قررتش|لا ادري|مش عارف|ما عارفش|لا علم لي|غير متاكد|ماشي متاكد)/.test(n);
+    if(unknown)return {epistemic:'UNKNOWN',polarity:'unknown'};
+    var opinion=/(اظن|اعتقد|ربما|يمكن|احس ان|يبدو لي|كنظن)/.test(n);
+    if(opinion)return {epistemic:'HYPOTHESIS',polarity:'affirmed'};
+    var negated=/(^| )(لم|لن|ليس|ليست|لا|ما|مش|ماشي|والو|بلا|عمري ما|حتى واحد ما|ما عنديش|معنديش|ما بغيتش|ما كاينش|مكاينش)( |$)/.test(n)
+      ||/ ما [^ ]+ش( |$)/.test(n);
+    return {epistemic:'FACT',polarity:negated?'negated':'affirmed'};
+  }
+  function sourceLabelOf(e){
+    var k=classifyEvidence(e);
+    if(k==='FACT')return 'قلته أنت';
+    if(k==='INFERENCE')return 'استنتاج';
+    if(k==='HYPOTHESIS')return 'فكرة لم تثبت بعد';
+    return 'لا أعرف بعد';
+  }
+  /* One counter source for every screen: saved information is
+     live evidence that is not UNKNOWN. An unknown answer is
+     recorded as unknown, it is not information gained. */
+  function savedInfoCount(state){
+    return (state.evidence||[]).filter(function(e){
+      return e.status!=='deleted'&&!e.supersededBy
+        &&classifyEvidence(e)!=='UNKNOWN';}).length;
+  }
   function classifyEvidence(e){
     if(!e)return 'UNKNOWN';
-    if(e.epistemic&&EPISTEMIC_AR[e.epistemic])return e.epistemic;
     if(e.type==='hypothesis')return 'HYPOTHESIS';
     if(e.tags&&e.tags.indexOf('imported-question')>=0&&e.status!=='answered')return 'UNKNOWN';
+    /* imported material never wears FACT, whatever tag it carried */
+    if(e.source==='imported')
+      return e.epistemic==='UNKNOWN'?'UNKNOWN':'INFERENCE';
+    /* his own words: unknown/opinion wording wins over any
+       stored FACT tag, so old polluted records read honestly */
+    if(e.source==='user'&&e.body){
+      var info=statementInfo(e.body);
+      if(info.epistemic!=='FACT')return info.epistemic;
+    }
+    if(e.epistemic&&EPISTEMIC_AR[e.epistemic])return e.epistemic;
     if(e.source==='user')return 'FACT';
-    if(e.source==='imported')return 'INFERENCE';
     return 'UNKNOWN';
   }
   function supportLabel(supports,opposes,status){
@@ -160,7 +198,10 @@
       title:fields.title||body.slice(0,80),body:body,
       source:fields.source||'user',date:now,recordedAt:now,
       occurredAt:fields.occurredAt||null,validUntil:fields.validUntil||null,
-      epistemic:fields.epistemic||(fields.source==='imported'?'INFERENCE':'FACT'),
+      epistemic:fields.epistemic
+        ||(fields.source==='imported'?'INFERENCE'
+          :statementInfo(body).epistemic),
+      polarity:fields.polarity||statementInfo(body).polarity,
       confidence:fields.confidence, /* internal only, never displayed */
       status:fields.status||'active',domain:fields.domain||'thinking',
       tags:(fields.tags||['manual']).slice(),history:[]};
@@ -184,10 +225,10 @@
     if(!body)return null;
     if(CAPTURE_TYPES.indexOf(opts.type)>=0)
       return addEvidence(state,{type:opts.type,body:body,source:'user',
-        epistemic:'FACT',occurredAt:opts.occurredAt||null,
+        occurredAt:opts.occurredAt||null,
         domain:'thinking',tags:['manual']});
     return addEvidence(state,{type:'personal',body:body,source:'user',
-      epistemic:'FACT',occurredAt:opts.occurredAt||null,
+      occurredAt:opts.occurredAt||null,
       domain:'thinking',tags:['manual','inbox']});
   }
   function inboxItems(state){
@@ -1002,11 +1043,26 @@
     var now=new Date().toISOString();
     var prev=state.answers[q.id];
     var label=freeText?freeText:(option?option.label:'');
+    /* v52: repeating the same answer is not new evidence and
+       must not multiply values; an unknown free answer does
+       not answer the question at all. */
+    if(prev&&normalizeText(prev.label)===normalizeText(label)){
+      var dupEv=(state.evidence||[]).filter(function(e){
+        return e.questionId===q.id&&e.status!=='deleted';})[0]||null;
+      return {evidence:dupEv,record:prev,changed:false,duplicate:true};
+    }
+    if(freeText&&statementInfo(freeText).epistemic==='UNKNOWN'){
+      var unkEv=addEvidence(state,{type:'personal',title:q.text,
+        body:label,source:'user',epistemic:'UNKNOWN',
+        domain:q.domain,tags:['free-answer','unknown-answer']});
+      return {evidence:unkEv,record:prev||null,changed:false,
+        unknown:true};
+    }
     var rec={optionId:option?option.id:'free',label:label,ts:now,follow:(option&&option.follow)||[],
       history:prev?prev.history.concat([{optionId:prev.optionId,label:prev.label,ts:prev.ts}]):[]};
     state.answers[q.id]=rec;
     delete state.skipped[q.id];
-    var ev={id:uid('ev'),type:'personal',title:q.text,body:label,source:'user',date:now,recordedAt:now,occurredAt:null,validUntil:null,epistemic:'FACT',history:[],confidence:0.95,status:'active',
+    var ev={id:uid('ev'),type:'personal',title:q.text,body:label,source:'user',date:now,recordedAt:now,occurredAt:null,validUntil:null,epistemic:statementInfo(label).epistemic,polarity:statementInfo(label).polarity,history:[],confidence:0.95,status:'active',
       domain:q.domain,domains:q.domains.slice(),tags:option?(option.tags||[]).slice():['free-answer'],questionId:q.id};
     state.evidence.push(ev);
     var qNode=upsertNode(state,DOMAIN_AR[q.domain]||q.domain,'domain',q.domain,'system');
@@ -1304,7 +1360,9 @@
       instructions:'اقرأ الحزمة بثلاث طبقات: الأساس أولاً (قيمي وقراراتي المفتوحة وتجاربي الجارية ودروسي)، ثم آخر أسبوعين، ثم الأرشيف عند الحاجة للربط العميق. كل المعلومات موجودة كاملة كما هي، الطبقات ترتيب قراءة لا حذف. حلّل هذه الحزمة واكتشف روابط غير بديهية. أعد JSON فقط (يمكن داخل كتلة كود) بالشكل: {"discoveries":[{"title":"","idea":"","evidenceIds":[],"experiment":"","alternatives":[],"unknowns":[]}],"questions":[{"text":"","domain":"goals","options":["",""]}],"hypotheses":[{"text":"","supportLabel":"يحتاج إلى تحقق"}],"decisions":[{"title":"","options":["",""],"criteria":[""]}]}. القرارات المستوردة تبقى مفتوحة وأنا أختار، لا تحسمها عني. سألصق ردك كما هو في التطبيق. لا تخترع حقائق عني؛ كل اكتشاف مربوط بأدلة موجودة. حقل patternGate يقول حالة صدق الأنماط من أيام تسجيلي الحقيقية: إن كانت الحالة collecting فلا تسمِّ شيئاً نمطاً، وإن كانت early فهي إشارة أولى بحذر، والنمط يعني الحدوث معاً لا أن أحدهما يسبب الآخر. عناصر inbox أفكار التقطتها ولم أرتّبها بعد؛ عاملها ككلامي كما هو، لا كتصنيف نهائي لنوعها. عناصر scenarios سيناريوهات شرطية بافتراضات معلنة حفظتها بنفسي؛ ليست تنبؤات ولا احتمالات، والأثر فيها ارتباط بأدلة لا سببية مثبتة. عناصر unified خلاصة الدورة الموحدة والسياق المشترك وآراء المحركات المتعارضة بأدلتها، بلا قرار نيابة عني. عناصر proactive مبادرات من تغيّرات مسجلة بأدلتها وسبب ظهورها وحالتها بكلمتي؛ ليست تنبؤات ولا قرارات نيابة عني، وما رفضته منها لا تعده عليّ إلا بتغيّر سياق موثق.',
       coverage:cov,values:state.values,
       inbox:{count:inbox.length,items:inbox.map(function(e){
-        return {id:e.id,body:e.body,
+        return {id:e.id,body:e.body,epistemic:classifyEvidence(e),
+          polarity:e.polarity||statementInfo(e.body).polarity,
+          sourceLabel:sourceLabelOf(e),
           recordedAt:e.recordedAt||e.date||null};})},
       evidence:state.evidence.filter(function(e){return e.status!=='deleted';}),
       nodes:state.nodes,links:state.links,hypotheses:state.hypotheses,
@@ -3856,12 +3914,14 @@
     var text=String(input.text||'').trim();
     if(!text)return null;
     var type=input.type||'personal';
+    var info=statementInfo(text);
     var ev=addEvidence(state,{type:type,
       title:text.slice(0,80),body:text,source:'user',
-      epistemic:'FACT',domain:input.domain||'thinking',
+      epistemic:info.epistemic,polarity:info.polarity,
+      domain:input.domain||'thinking',
       tags:['dialogue',type]});
     addDialogueTurn(state,{role:'user',kind:type,text:text,
-      evidenceId:ev?ev.id:null,epistemic:'FACT'});
+      evidenceId:ev?ev.id:null,epistemic:info.epistemic});
     var file=reasoningFile(state,
       {kind:'decision',text:text,topic:input.topic});
     var question=file.unknown.length
@@ -3869,10 +3929,9 @@
       :'ما أصغر خطوة تستطيع تجربتها هذا الأسبوع؟';
     var reply=addDialogueTurn(state,{role:'system',kind:'reasoning',
       epistemic:'INFERENCE',
-      text:file.insufficient
-        ?'حفظته كحقيقة قلتها أنت. '+file.note+' سؤالي: '+question
-        :'حفظته وربطته بما أعرفه. أعرف '+file.known.length
-          +' من كلامك، وأستنتج بحذر، ولا أعرف بعد: '+question,
+      text:info.epistemic==='UNKNOWN'
+        ?'سجلت أنك لا تعرف بعد، ولم أغلق السؤال ولم أضف معلومة. سؤالي: '+question
+        :'حفظته كما قلته. '+file.note+' سؤالي: '+question,
       subject:{kind:'decision',text:text}});
     return {evidence:ev,reasoning:file,question:question,reply:reply};
   }
@@ -5100,7 +5159,7 @@
     var unknowns=[];
     if(!options.length)
       unknowns.push('لم تكتب خياراتك بعد — اكتبها بكلماتك '
-        +'وسأربط كل خيار بأدلتك.');
+        +'وسأعرض ما يؤيد كل خيار وما يعارضه من أدلتك المسجلة.');
     if(options.length&&!options.some(function(o){
         return o.goalsTouched.length;}))
       unknowns.push('لا هدف مسجل يمسه أي خيار بكلماته — '
@@ -10096,15 +10155,11 @@
   function isVagueAnswer(text){
     var n=normalizeText(text);
     if(!n)return true;
+    if(statementInfo(text).epistemic==='UNKNOWN')return true;
     return VAGUE_ANSWERS.some(function(v){
       return n===normalizeText(v);});
   }
-  function answerEpistemic(text){
-    var n=normalizeText(text);
-    var opinion=['اظن','اعتقد','ربما','يمكن','احس','أحس','يبدو']
-      .some(function(w){return n.indexOf(normalizeText(w))>=0;});
-    return opinion?'HYPOTHESIS':'FACT';
-  }
+  function answerEpistemic(text){return statementInfo(text).epistemic;}
   function adaptiveQuestions(state,questions,opts){
     opts=opts||{};questions=questions||[];
     var now=opts.nowIso?new Date(opts.nowIso).getTime():Date.now();
@@ -10585,6 +10640,19 @@
     if(!label)return null;
     var subject=candidate.subject||{};
     var ev=null,closed=null;
+    /* v52: «لا أعرف بعد» in any wording: recorded as UNKNOWN,
+       question and gap stay open, counter does not move. */
+    if((option&&option.id==='unknown')
+        ||(label&&statementInfo(label).epistemic==='UNKNOWN')){
+      var unk=addEvidence(state,{type:'personal',
+        title:candidate.text,body:label,source:'user',
+        epistemic:'UNKNOWN',domain:candidate.domain||'thinking',
+        tags:['adaptive-answer','unknown-answer',candidate.source]
+          .concat(candidate.gapId?['for-gap:'+candidate.gapId]:[])});
+      syncKnowledgeGaps(state,opts.nowIso);
+      return {evidence:unk,candidate:candidate,closed:null,
+        unknown:true,next:adaptiveQuestions(state,questions,opts)};
+    }
     /* v37: a vague free answer is not a confirmed fact and does
        not close the gap — it is saved as UNKNOWN with its source
        and date, and a clarification question is raised instead
@@ -10603,11 +10671,6 @@
         candidate.entityIds.forEach(function(eid){
           if(amb.entityIds.indexOf(eid)<0)amb.entityIds.push(eid);});
       }
-      recordQuestionPace(state,'answered',opts.nowIso);
-      var ambDay=questionDay(opts.nowIso);
-      var ambSess=state.questionSession||{};
-      state.questionSession={day:ambDay,
-        answered:(ambSess.day===ambDay?(ambSess.answered||0):0)+1};
       syncKnowledgeGaps(state,opts.nowIso);
       return {evidence:amb,candidate:candidate,
         closed:'needs-clarification',
@@ -14567,7 +14630,11 @@
   function captureExtraction49(text){
     var t=String(text||'').trim();if(!t)return [];
     var out=[];
-    var goalM=t.match(/(?:أريد|أبغى|هدفي|أتمنى)\s+([^،.؛]+)/);
+    var info=statementInfo(t);
+    /* a negated or unknown statement invents no goal/context */
+    if(info.epistemic==='UNKNOWN'||info.polarity==='negated')
+      return [];
+    var goalM=t.match(/(?:أريد|أبغى|بغيت|هدفي|أتمنى)\s+([^،.؛]+)/);
     if(goalM)out.push({kind:'goal',label:'هدف محتمل',
       text:goalM[1].trim(),verified:false,
       note:'استخراج من كلماتك، ليس حقيقة مؤكدة حتى تؤكده.'});
@@ -14654,9 +14721,15 @@
     var missing=[];
     prog.levels.forEach(function(l){
       if(!l.reached&&!missing.length)missing=l.missingItems;});
-    return {understood:ctx.text
-        ?'فهمت منك: «'+String(ctx.text).slice(0,90)+'» وحفظته وربطته بما عندي.'
-        :'حفظت جوابك وربطته بما جاء منه.',
+    var info=ctx.text?statementInfo(ctx.text):null;
+    var linkNote=(ctx.linkCount>0)
+      ?' وربطته بـ'+ctx.linkCount+' رابط مسجل.':'';
+    return {understood:info&&info.epistemic==='UNKNOWN'
+        ?'سجلت أنك لا تعرف بعد: «'+String(ctx.text).slice(0,90)
+          +'». لم أغلق السؤال ولم أضف معلومة.'
+        :ctx.text
+        ?'حفظت ما قلته: «'+String(ctx.text).slice(0,90)+'».'+linkNote
+        :'سجلت جوابك كما هو.'+linkNote,
       stillMissing:missing.length
         ?'أهم ما ينقصني الآن: '+missing[0]+'.'
         :'الصورة مكتملة بما يكفي للتحليل الحالي.',
@@ -14749,7 +14822,7 @@
     detectKnowledgeGaps:detectKnowledgeGaps,
     syncKnowledgeGaps:syncKnowledgeGaps,questionValue:questionValue,
     syncQuestionRecords:syncQuestionRecords,
-    isVagueAnswer:isVagueAnswer,answerEpistemic:answerEpistemic,validateStateShape:validateStateShape,quarantineExportText:quarantineExportText,SCHEMA_VERSION:SCHEMA_VERSION,
+    isVagueAnswer:isVagueAnswer,answerEpistemic:answerEpistemic,statementInfo:statementInfo,sourceLabelOf:sourceLabelOf,savedInfoCount:savedInfoCount,validateStateShape:validateStateShape,quarantineExportText:quarantineExportText,SCHEMA_VERSION:SCHEMA_VERSION,
     adaptiveQuestions:adaptiveQuestions,
     topAdaptiveQuestion:topAdaptiveQuestion,
     answerAdaptiveQuestion:answerAdaptiveQuestion,
