@@ -548,9 +548,11 @@ function saveCapture(type,txt,occurredAt){
     try{lastBenefit=C.interactionBenefit49(state,{text:txt});
       lastFollowup49=ev?C.followupAfterCapture49(state,ev):null;
       lastFeedback=null;}catch(e){}
-    toast(ev&&ev.tags&&ev.tags.indexOf('inbox')>=0
+    toast(ev&&C.classifyEvidence(ev)==='UNKNOWN'
+      ?'سجلت أنك لا تعرف بعد، ولم أضف معلومة.'
+      :ev&&ev.tags&&ev.tags.indexOf('inbox')>=0
       ?'حفظته كما هو. رتّبه متى شئت، أو اتركه.'
-      :ev&&C.classifyEvidence(ev)==='UNKNOWN'?'سجلت أنك لا تعرف بعد، ولم أضف معلومة.':'تم الحفظ في ذاكرتك.');
+      :'تم الحفظ في ذاكرتك.');
   }else{
     save();
     toast('هذا مسجل عندي أصلاً؛ التكرار لا يضيف دليلاً جديداً.');

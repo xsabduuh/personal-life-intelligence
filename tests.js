@@ -6134,6 +6134,23 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
       &&claimSrc.indexOf('سأربط')<0
       &&claimSrc.indexOf('حفظته وربطته')<0,
       'HON52-8 no false link/understanding claim family');
+    // HON52-9 free-capture UNKNOWN message: inbox tag is on
+    // every capture, so UNKNOWN must be checked first.
+    var capSeg=appSrc.slice(appSrc.indexOf('function saveCapture'),
+      appSrc.indexOf('function heroDiscoveryHTML'));
+    var capPass=0;
+    ['لا أعرف كم سأدفع هذا الشهر.','لم أقرر بعد.',
+     'مازال ما عرفتش.'].forEach(function(txt){
+      var st=C.emptyState();var ev=C.quickCapture(st,txt);
+      if(ev&&ev.tags.indexOf('inbox')>=0
+        &&C.classifyEvidence(ev)==='UNKNOWN'
+        &&C.savedInfoCount(st)===0)capPass++;
+    });
+    ok(capPass===3
+      &&capSeg.indexOf("classifyEvidence(ev)==='UNKNOWN'")
+        <capSeg.indexOf("indexOf('inbox')")
+      &&capSeg.indexOf('سجلت أنك لا تعرف بعد')>=0,
+      'HON52-9 free capture 2/6/8 unknown message first, counter fixed');
   })();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
