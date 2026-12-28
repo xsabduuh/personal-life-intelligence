@@ -3,11 +3,11 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v49'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v51'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null},revalidationStates:{},reconcileQueue:[],silentLinkStates:{},questionPace:[],insights:[],pipelineLog:[],knowledgeGaps:[],questionRecords:[],learningRecords:[],personalModelHistory:[],strategicReviews:[],resourceReviews:[],scenarios:[],proactiveInitiatives:[],unified:{version:1,lastRun:null,conflicts:[],mergedInsights:[]},interaction:{drafts:{},feedback:[],followups:[]},validation:{version:1,currentRuleVersion:'rules-v46.1',feedback:[],ruleHistory:[],learningQuality:[],acceptedBaseline:null}};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null},revalidationStates:{},reconcileQueue:[],silentLinkStates:{},questionPace:[],insights:[],pipelineLog:[],knowledgeGaps:[],questionRecords:[],learningRecords:[],personalModelHistory:[],strategicReviews:[],resourceReviews:[],scenarios:[],proactiveInitiatives:[],unified:{version:1,lastRun:null,conflicts:[],mergedInsights:[]},interaction:{drafts:{},feedback:[],followups:[]},weeklyReviewDoneAt:null,weeklyReviewSnoozedUntil:null,validation:{version:1,currentRuleVersion:'rules-v46.1',feedback:[],ruleHistory:[],learningQuality:[],acceptedBaseline:null}};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
@@ -264,8 +264,67 @@
   /* Additive, backward-compatible migration. Old states and old
      backups gain the new fields in place; nothing is dropped and
      no inference is promoted to fact. Safe to run repeatedly. */
+  var SCHEMA_VERSION=1;
+  /* row-zero: shape gate before any replace/load write.
+     Wrong schema or wrong field types are refused whole; the
+     caller must not touch stored data on !ok. */
+  function validateStateShape(obj){
+    var errors=[];
+    if(!obj||typeof obj!=='object'||Array.isArray(obj))
+      return {ok:false,errors:['ليست حالة صالحة']};
+    if(obj.version!==undefined
+      &&(typeof obj.version!=='number'||obj.version>SCHEMA_VERSION
+        ||obj.version<1))errors.push('إصدار مخطط غير معروف');
+    ['evidence','nodes','links','experiments','imported',
+     'inferences','entities','decisions','outcomes','dialogue',
+     'insights','knowledgeGaps','questionRecords'].forEach(function(k){
+      if(obj[k]!==undefined&&!Array.isArray(obj[k]))
+        errors.push(k+' ليست قائمة');});
+    ['answers','skipped','hypotheses','values','discoveries',
+     'questionStates','backupInfo'].forEach(function(k){
+      if(obj[k]!==undefined&&(typeof obj[k]!=='object'
+        ||obj[k]===null||Array.isArray(obj[k])))
+        errors.push(k+' ليست خريطة');});
+    ['evidence','nodes','links'].forEach(function(k){
+      if(Array.isArray(obj[k])&&obj[k].some(function(x){
+        return !x||typeof x!=='object'||Array.isArray(x);}))
+        errors.push(k+' فيها عنصر تالف');});
+    /* Instinct gap: {} / {foo:1} are valid JSON but not a state.
+       A legitimate state (empty app-created, or any old backup
+       since v1) always carries several essential collections;
+       absence of all of them is corruption, not emptiness. */
+    var essential=['answers','evidence','nodes','links',
+      'hypotheses','values','discoveries','experiments','imported'];
+    var present=essential.filter(function(k){
+      return obj[k]!==undefined;}).length;
+    if(present<3)errors.push('لا حقول جوهرية: ليست ذاكرة هذا التطبيق');
+    return {ok:!errors.length,errors:errors};}
+  /* row-zero: export text for a quarantined unreadable value.
+     Returns the raw stored text byte-for-byte; never parses the
+     state itself, so it works exactly when parsing failed. */
+  function quarantineExportText(wrapperRaw){
+    if(wrapperRaw===undefined||wrapperRaw===null)return null;
+    try{var w=JSON.parse(wrapperRaw);
+      if(w&&typeof w.raw==='string')return w.raw;}catch(e){}
+    return String(wrapperRaw);}
   function normalizeState(state){
+    if(!state||typeof state!=='object'||Array.isArray(state))
+      state={};
     var base=emptyState();
+    /* row-zero: partial corruption coerces to empty collections
+       instead of crashing migration; load/restore gates above
+       refuse such shapes before any write, so nothing stored
+       is silently replaced by this coercion. */
+    Object.keys(base).forEach(function(k){
+      var b=base[k];
+      if(Array.isArray(b)&&!Array.isArray(state[k]))state[k]=[];
+      else if(b&&typeof b==='object'&&!Array.isArray(b)
+        &&(typeof state[k]!=='object'||state[k]===null
+          ||Array.isArray(state[k])))state[k]=JSON.parse(JSON.stringify(b));});
+    ['evidence','nodes','links','experiments','imported',
+     'inferences','entities','decisions','outcomes'].forEach(function(k){
+      state[k]=state[k].filter(function(x){
+        return x&&typeof x==='object'&&!Array.isArray(x);});});
     Object.keys(base).forEach(function(k){
       if(state[k]===undefined)state[k]=base[k];});
     state.evidence.forEach(function(e){
@@ -486,6 +545,10 @@
       acceptedBaseline:(val.acceptedBaseline
         &&Array.isArray(val.acceptedBaseline.results))
         ?val.acceptedBaseline:null};
+    /* v51 additive: light weekly review stamps. Old states gain
+       nulls; garbage becomes null; nothing else is touched. */
+    state.weeklyReviewDoneAt=validIso(state.weeklyReviewDoneAt);
+    state.weeklyReviewSnoozedUntil=validIso(state.weeklyReviewSnoozedUntil);
     /* v36 audit: do NOT sync insights here. normalizeState has
        no question bank, so syncing here generated discoveries
        from an empty bank and left a stale extra record on every
@@ -1605,6 +1668,84 @@
     return added;
   }
 
+  /* ---- v50: exact import preview + undo (propose, review, undo) ----
+     Research this cycle: trust in an assistant that writes to your
+     data comes from seeing exactly what will change before it
+     changes, and a real undo in the same place afterwards — not
+     counts alone. importPreview dry-runs applyImport on a deep
+     clone, so what he reads (added / duplicate / waits-for-his-word,
+     with titles) is what confirming will actually do; his state is
+     never touched by the preview. The undo snapshot lives only in
+     memory on his phone and restores the pre-import state whole. */
+  function importPreview(state,obj){
+    var v=validateImport(obj);
+    var empty={discoveries:[],questions:[],hypotheses:[],
+      decisions:[],waiting:[]};
+    if(!v.ok)return {ok:false,errors:v.errors,counts:v.counts,
+      added:{discoveries:0,questions:0,hypotheses:0,decisions:0,
+        duplicates:0,reconcile:0},titles:empty,totalNew:0,lines:[]};
+    var clone=normalizeState(Object.assign(emptyState(),
+      JSON.parse(JSON.stringify(state))));
+    var beforeImp={},beforeEv={},beforeHyp={},beforeDec={},
+      beforeQueue={};
+    (state.imported||[]).forEach(function(x){beforeImp[x.id]=1;});
+    (state.evidence||[]).forEach(function(x){beforeEv[x.id]=1;});
+    Object.keys(state.hypotheses||{}).forEach(function(k){
+      beforeHyp[k]=1;});
+    (state.decisions||[]).forEach(function(x){beforeDec[x.id]=1;});
+    (state.reconcileQueue||[]).forEach(function(x){
+      beforeQueue[x.id]=1;});
+    var added=applyImport(clone,obj);
+    function cap(list){return list.slice(0,5);}
+    var titles={
+      discoveries:cap((clone.imported||[]).filter(function(x){
+        return x.kind==='discovery'&&!beforeImp[x.id];})
+        .map(function(x){return x.title;})),
+      questions:cap((clone.evidence||[]).filter(function(x){
+        return !beforeEv[x.id]&&x.tags
+          &&x.tags.indexOf('imported-question')>=0;})
+        .map(function(x){return x.body;})),
+      hypotheses:cap(Object.keys(clone.hypotheses||{})
+        .filter(function(k){return !beforeHyp[k];})
+        .map(function(k){return clone.hypotheses[k].text;})),
+      decisions:cap((clone.decisions||[]).filter(function(x){
+        return !beforeDec[x.id];})
+        .map(function(x){return x.title;})),
+      waiting:cap((clone.reconcileQueue||[]).filter(function(x){
+        return !beforeQueue[x.id];})
+        .map(function(x){return (x.incoming&&(x.incoming.title
+          ||x.incoming.text))||'';}).filter(Boolean))};
+    var totalNew=added.discoveries+added.questions
+      +added.hypotheses+added.decisions;
+    var lines=[];
+    if(totalNew)lines.push('سيدخل فعلاً: '+added.discoveries
+      +' اكتشافات، '+added.questions+' أسئلة، '
+      +added.hypotheses+' أفكار لم تثبت، '+added.decisions
+      +' قرارات مفتوحة تختار فيها أنت.');
+    if(added.reconcile)lines.push(added.reconcile
+      +' أشياء تشبه ما عندك: لن تدخل، ستنتظر كلمتك.');
+    if(added.duplicates)lines.push(added.duplicates
+      +' مكررة عندك أصلاً: سأتجاهلها.');
+    if(!totalNew&&!added.reconcile)
+      lines.push('لا شيء جديد هنا — كل هذا عندك أصلاً.');
+    return {ok:true,errors:[],counts:v.counts,added:added,
+      titles:titles,totalNew:totalNew,lines:lines};
+  }
+  function importUndoSnapshot(state){
+    return JSON.stringify({kind:'plis-import-undo',
+      createdAt:new Date().toISOString(),
+      state:JSON.parse(JSON.stringify(state))});
+  }
+  function restoreImportUndo(state,snapshot){
+    var obj;try{obj=JSON.parse(snapshot);}catch(e){return false;}
+    if(!obj||obj.kind!=='plis-import-undo'
+      ||!validateStateShape(obj.state).ok)return false;
+    var next=normalizeState(Object.assign(emptyState(),obj.state));
+    Object.keys(state).forEach(function(k){delete state[k];});
+    Object.keys(next).forEach(function(k){state[k]=next[k];});
+    return true;
+  }
+
   /* ---- Muse's questions actually reach him and get answered ----
      Imported questions live in evidence (tag 'imported-question',
      status 'unverified' = still waiting). Older imports have no
@@ -1767,6 +1908,113 @@
       topDomain:topDomain?{domain:topDomain,
         label:DOMAIN_AR[topDomain],count:topCount}:null,
       latestLesson:latestLesson,lines:lines.slice(0,3)};}
+
+  /* ---- v51: light weekly review from his own records ----
+     GTD/PKM lesson (ideas reimplemented, no code copied): a
+     review survives only when it is short — clear the inbox,
+     look at what is waiting and what is due, recall the last
+     lesson, end with ONE step for the week. A long ritual gets
+     skipped and then abandoned, so this gathers only what
+     already exists in his state: nothing invented, no
+     predictions, no percentages. Pure: reads, never mutates.
+     Shown at most once a week; «ليس هذا الأسبوع» postpones a
+     week with no penalty and no streak to break. */
+  function weeklyReview(state,now){
+    var ref=(now instanceof Date)?now.getTime()
+      :(typeof now==='number'?now:Date.parse(now));
+    if(isNaN(ref))ref=Date.now();
+    var WEEK=7*86400000;
+    var doneAt=validIso(state.weeklyReviewDoneAt);
+    var snoozedUntil=validIso(state.weeklyReviewSnoozedUntil);
+    var base=doneAt?Date.parse(doneAt)
+      :(validIso(state.createdAt)?Date.parse(state.createdAt):null);
+    var due=!(snoozedUntil&&Date.parse(snoozedUntil)>ref)
+      &&(base===null||ref-base>=WEEK);
+    var inbox=inboxItems(state);
+    var questions=Array.isArray(state.evidence)
+      ?pendingImportedQuestions(state):[];
+    var hyps=Object.keys(state.hypotheses||{}).map(function(id){
+        return state.hypotheses[id];})
+      .filter(function(h){return h&&h.text&&!h.supersededBy
+        &&h.inferenceStatus!=='INVALIDATED';})
+      .sort(function(a,b){return String(a.createdAt||'')
+        .localeCompare(String(b.createdAt||''));});
+    var dueExp=(state.experiments||[]).filter(function(x){
+      return experimentDue(x,new Date(ref).toISOString());})[0]||null;
+    var dueDec=dueDecisionReviews(state,new Date(ref).toISOString())[0]||null;
+    var lastLesson=null;
+    (state.outcomes||[]).filter(function(o){
+        return o&&o.status==='completed'&&o.lesson;})
+      .sort(function(a,b){return Date.parse(b.completedAt||0)
+        -Date.parse(a.completedAt||0);})
+      .forEach(function(o){if(!lastLesson)
+        lastLesson={title:o.title||'',lesson:o.lesson,
+          completedAt:o.completedAt||null};});
+    var hasAny=!!(inbox.length||questions.length||hyps.length
+      ||dueExp||dueDec||lastLesson);
+    /* one proposed step, declared priority: what is due first,
+       then clearing one unsorted thought, then the waiting
+       question, then checking an unproven idea, then reusing
+       his last lesson; an empty week honestly asks for one
+       small true thing. A suggestion from his records, never
+       a prediction and never done for him. */
+    var step;
+    if(dueExp)step='سجّل ماذا حدث في تجربتك «'+dueExp.title
+      +'» — مرّ أسبوعها.';
+    else if(dueDec)step='انظر في نتيجة قرارك «'+dueDec.title
+      +'» وسجّل ماذا حدث فعلاً.';
+    else if(inbox.length)step='رتّب فكرة واحدة لم ترتّبها بعد: «'
+      +String(inbox[0].body||'').slice(0,80)+'»';
+    else if(questions.length)step='أجب عن سؤال واحد ينتظرك: «'
+      +String(questions[0].body||'').slice(0,80)+'»';
+    else if(hyps.length)step='تحقق من فكرة لم تثبت بعد: «'
+      +String(hyps[0].text).slice(0,80)+'»';
+    else if(lastLesson)step='جرّب درسك الأخير في موقف واحد هذا الأسبوع: «'
+      +String(lastLesson.lesson).slice(0,80)+'»';
+    else step='اكتب شيئاً واحداً صغيراً وصحيحاً عن أسبوعك، ولو سطراً.';
+    var lines=[];
+    if(!hasAny){
+      lines.push('لا شيء ينتظر ترتيباً أو جواباً أو مراجعة هذا الأسبوع.');
+    }else{
+      var parts=[];
+      if(inbox.length)parts.push(inbox.length
+        +(inbox.length===1?' فكرة لم ترتّبها بعد':' أفكار لم ترتّبها بعد'));
+      if(questions.length)parts.push(questions.length
+        +(questions.length===1?' سؤال ينتظرك':' أسئلة تنتظرك'));
+      if(hyps.length)parts.push(hyps.length
+        +(hyps.length===1?' فكرة لم تثبت بعد':' أفكار لم تثبت بعد'));
+      if(parts.length)lines.push('ينتظرك: '+parts.join('، ')+'.');
+      if(dueExp)lines.push('تجربتك «'+dueExp.title+'» مرّ أسبوعها، وحان تسجيل ما حدث.');
+      else if(dueDec)lines.push('قرارك «'+dueDec.title+'» حان وقت النظر في نتيجته.');
+      else if(lastLesson)lines.push('آخر درس تعلمته: «'
+        +String(lastLesson.lesson).slice(0,100)+'»');
+    }
+    lines.push('خطوة هذا الأسبوع: '+step);
+    return {kind:'plis-weekly-review',version:1,due:due,
+      doneAt:doneAt,snoozedUntil:snoozedUntil,
+      inbox:{count:inbox.length,
+        oldest:inbox.length?String(inbox[0].body||''):null},
+      waitingQuestions:{count:questions.length,
+        first:questions.length?String(questions[0].body||''):null},
+      waitingHypotheses:{count:hyps.length,
+        first:hyps.length?String(hyps[0].text):null},
+      dueExperiment:dueExp?{id:dueExp.id,title:dueExp.title}:null,
+      dueDecision:dueDec?{id:dueDec.id,title:dueDec.title}:null,
+      lastLesson:lastLesson,hasAny:hasAny,
+      proposedStep:step,lines:lines.slice(0,3)};
+  }
+  /* His word closes the week: stamp only, no score, no streak. */
+  function markWeeklyReviewDone(state,nowIso){
+    var ts=validIso(nowIso)||new Date().toISOString();
+    state.weeklyReviewDoneAt=ts;
+    state.weeklyReviewSnoozedUntil=null;
+    return ts;}
+  /* «ليس هذا الأسبوع»: postpones a full week, no penalty. */
+  function snoozeWeeklyReview(state,nowIso){
+    var ref=validIso(nowIso)?Date.parse(nowIso):Date.now();
+    var until=new Date(ref+7*86400000).toISOString();
+    state.weeklyReviewSnoozedUntil=until;
+    return until;}
 
   /* ---- One deeper question from his own long free words ----
      A long free answer or manual note earns a single «لماذا؟».
@@ -14454,11 +14702,15 @@
     scoreQuestion:scoreQuestion,selectNextQuestion:selectNextQuestion,rankedQuestions:rankedQuestions,
     applyAnswer:applyAnswer,bayesianUpdate:bayesianUpdate,generateDiscoveries:generateDiscoveries,
     rankDiscovery:rankDiscovery,exportPackage:exportPackage,validateImport:validateImport,
-    applyImport:applyImport,pendingImportedQuestions:pendingImportedQuestions,
+    applyImport:applyImport,importPreview:importPreview,
+    importUndoSnapshot:importUndoSnapshot,restoreImportUndo:restoreImportUndo,
+    pendingImportedQuestions:pendingImportedQuestions,
     answerImportedQuestion:answerImportedQuestion,quote:quote,
     markBackup:markBackup,backupStatus:backupStatus,
     bridgeStatus:bridgeStatus,normalizeBackupInfo:normalizeBackupInfo,
-    weeklySummary:weeklySummary,readableArchive:readableArchive,
+    weeklySummary:weeklySummary,weeklyReview:weeklyReview,
+    markWeeklyReviewDone:markWeeklyReviewDone,
+    snoozeWeeklyReview:snoozeWeeklyReview,readableArchive:readableArchive,
     pendingFollowup:pendingFollowup,answerFollowup:answerFollowup,skipFollowup:skipFollowup,
     upsertNode:upsertNode,addLink:addLink,graphLayout:graphLayout,uid:uid,hash:hash,clamp:clamp,
     EPISTEMIC_AR:EPISTEMIC_AR,classifyEvidence:classifyEvidence,supportLabel:supportLabel,
@@ -14497,7 +14749,7 @@
     detectKnowledgeGaps:detectKnowledgeGaps,
     syncKnowledgeGaps:syncKnowledgeGaps,questionValue:questionValue,
     syncQuestionRecords:syncQuestionRecords,
-    isVagueAnswer:isVagueAnswer,answerEpistemic:answerEpistemic,
+    isVagueAnswer:isVagueAnswer,answerEpistemic:answerEpistemic,validateStateShape:validateStateShape,quarantineExportText:quarantineExportText,SCHEMA_VERSION:SCHEMA_VERSION,
     adaptiveQuestions:adaptiveQuestions,
     topAdaptiveQuestion:topAdaptiveQuestion,
     answerAdaptiveQuestion:answerAdaptiveQuestion,

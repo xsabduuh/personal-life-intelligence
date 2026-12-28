@@ -21,7 +21,52 @@ function idb(){return new Promise(function(res,rej){
   r.onupgradeneeded=function(){r.result.createObjectStore('kv');};
   r.onsuccess=function(){res(r.result);};r.onerror=function(){rej(r.error);};});}
 var pendingSaveSnapshot=null;
+/* row-zero: a failed read must never become an empty
+   overwrite. loadFailed blocks every save until he explicitly
+   restores a backup or resets; the unreadable raw copy is
+   quarantined under its own key first. */
+var loadFailed=false, staleTab=false;
+var tabId='tab-'+Math.random().toString(36).slice(2);
+var tabChannel=null;
+try{
+  tabChannel=new BroadcastChannel('plis-tabs');
+  tabChannel.onmessage=function(ev){
+    if(ev.data&&ev.data.tabId&&ev.data.tabId!==tabId
+      &&ev.data.kind==='saved'&&!staleTab){
+      staleTab=true;
+      render();
+      toast('ما قدرتش نحفظ هنا: نسخة أخرى حفظت بعد هذه. '
+        +'أغلق هذه النسخة وافتح التطبيق من جديد.');}};
+}catch(e){}
+function idbPut(key,value){return idb().then(function(db){
+  return new Promise(function(res,rej){
+    var tx=db.transaction('kv','readwrite');
+    tx.objectStore('kv').put(value,key);
+    tx.oncomplete=res;tx.onerror=function(){rej(tx.error);};});});}
+function idbGet(key){return idb().then(function(db){
+  return new Promise(function(res,rej){
+    var rq=db.transaction('kv').objectStore('kv').get(key);
+    rq.onsuccess=function(){res(rq.result);};
+    rq.onerror=function(){rej(rq.error);};});});}
+/* Rotating internal snapshot: before any whole-state replace,
+   the currently stored state is copied to state.bak. If the
+   snapshot cannot be written, the replace does not happen. */
+function snapshotBeforeReplace(label){
+  return idbGet('state').then(function(raw){
+    if(raw===undefined||raw===null)return true;
+    return idbPut('state.bak',JSON.stringify(
+      {at:new Date().toISOString(),label:label,raw:raw}))
+      .then(function(){return true;});});}
 function save(){
+  if(loadFailed){
+    toast('ما قدرتش نحفظ: لم أستطع قراءة ذاكرتك، فلم أكتب فوقها شيئاً. '
+      +'استرجع نسخة احتياطية من أدواتي، أو ابدأ من الصفر '
+      +'من هناك إن اخترت ذلك.');
+    return Promise.resolve({ok:false,loadFailed:true});}
+  if(staleTab){
+    toast('ما قدرتش نحفظ: هذه النسخة قديمة لأن نسخة أخرى حفظت بعدها. '
+      +'أغلقها وافتح التطبيق من جديد.');
+    return Promise.resolve({ok:false,staleTab:true});}
   var snapshot=pendingSaveSnapshot;pendingSaveSnapshot=null;
   var result=C.persistOrRollback(state,snapshot,function(){
     return idb().then(function(db){return new Promise(function(res,rej){
@@ -29,23 +74,66 @@ function save(){
       tx.objectStore('kv').put(JSON.stringify(state),'state');
       tx.oncomplete=res;tx.onerror=function(){rej(tx.error);};});});});
   return Promise.resolve(result).then(function(r){
-    if(!r.ok){toast('تعذر الحفظ الدائم، فأرجعت التغيير كما كان. '
+    if(!r.ok){toast('ما قدرتش نحفظ. تعذر الحفظ الدائم، فأرجعت التغيير كما كان. '
       +'لم يتقدم شيء عندك.');render();}
+    else if(tabChannel){try{tabChannel.postMessage(
+      {kind:'saved',tabId:tabId});}catch(e){}}
     return r;});}
-function load(){return idb().then(function(db){return new Promise(function(res){
-  var rq=db.transaction('kv').objectStore('kv').get('state');
-  rq.onsuccess=function(){if(rq.result){try{state=C.normalizeState(Object.assign(C.emptyState(),JSON.parse(rq.result)));}catch(e){}}res();};
-  rq.onerror=function(){res();};});}).catch(function(){});}
-
+function load(){
+  return idbGet('state').then(function(raw){
+    if(raw===undefined||raw===null)return {status:'first'};
+    var parsed;
+    try{parsed=JSON.parse(raw);}
+    catch(e){return quarantine(raw,'parse');}
+    var v=C.validateStateShape(parsed);
+    if(!v.ok)return quarantine(raw,'shape');
+    try{
+      state=C.normalizeState(Object.assign(C.emptyState(),parsed));
+    }catch(e){return quarantine(raw,'normalize');}
+    return {status:'ok'};
+  }).catch(function(){loadFailed=true;return {status:'failed'};});
+  function quarantine(raw,why){
+    loadFailed=true;
+    return idbPut('state.quarantine',JSON.stringify(
+      {at:new Date().toISOString(),why:why,raw:raw}))
+      .then(function(){return {status:'failed',why:why};},
+        function(){return {status:'failed',why:why};});}}
 /* ---------- helpers ---------- */
 function $(s){return document.querySelector(s);}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
-function toast(msg){var t=$('#toast');t.textContent=msg;t.classList.add('show');
+function writesBlocked(){return loadFailed||staleTab;}
+/* Instinct: no false state text over a failed read. An unread
+   memory is not an empty memory: badge, hero, map and counters
+   must say so, exactly as toasts must not claim success. */
+var LOAD_FAILED_TEXT='ما قدرتش نقرا ذاكرتك المحفوظة';
+function loadFailedHTML(title){
+  return screenHead('',title,LOAD_FAILED_TEXT+' — ليست فارغة، '
+    +'هي غير مقروءة الآن ولم أكتب فوقها شيئاً.',false)
+    +'<div class="card hero"><div class="step-label">ذاكرتك محجورة كما هي</div>'
+    +'<p class="step-title">'+LOAD_FAILED_TEXT+'</p>'
+    +'<p>ما عندك محفوظ ولم يُمحَ، لكن لا أستطيع قراءته الآن، '
+    +'فلن أعرض أرقاماً أو فراغاً كأنه الحقيقة. صدّر النص الخام '
+    +'المحجور من البطاقة أعلاه، أو استرجع نسخة احتياطية من أدواتي.</p>'
+    +'<button class="btn" id="lf-tools">اذهب إلى أدواتي للاسترجاع</button></div>';}
+function blockedSaveMsg(){return staleTab
+  ?'ما قدرتش نحفظ هنا: نسخة أخرى حفظت بعد هذه. أغلق هذه النسخة وافتح التطبيق من جديد.'
+  :'ما قدرتش نحفظ: لم أستطع قراءة ذاكرتك المحفوظة، فلم أكتب فوقها شيئاً. استرجع نسخة احتياطية من أدواتي.';}
+/* Instinct gap: a blocked save must never wear a success
+   message. While writes are blocked, any toast that is not an
+   explicit failure/export/restore message is replaced by the
+   failure message, so no caller can claim a save that did not
+   happen. */
+function toast(msg){
+  if(writesBlocked()&&!/^(ما قدرتش|لم أستطع|تعذر|صدّرت|رجعت بياناتك|بدأنا من الصفر|لا توجد قيمة|اكتب|اختر)/.test(String(msg)))
+    msg=blockedSaveMsg();
+  var t=$('#toast');t.textContent=msg;t.classList.add('show');
   clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('show');},3000);}
 /* v34: every change passes the central pipeline, which
    re-evaluates relations, inferences, signals and insights.
    The interface itself is unchanged. */
 function orchestrate(type,payload){
+  if(writesBlocked()){toast(blockedSaveMsg());
+    return {ok:false,blocked:true};}
   if(!pendingSaveSnapshot)pendingSaveSnapshot=JSON.stringify(state);
   var r=C.processEvent(state,{type:type,payload:payload||{},
     questions:QUESTIONS});
@@ -57,6 +145,8 @@ function orchestrate(type,payload){
    sync insights, and any stage failure rolls the write back
    whole. Callers save() only when r.ok. */
 function orchestrateApply(label,fn,text){
+  if(writesBlocked()){toast(blockedSaveMsg());
+    return {ok:false,blocked:true,value:undefined};}
   if(!pendingSaveSnapshot)pendingSaveSnapshot=JSON.stringify(state);
   var value;
   var r=C.processEvent(state,{type:'state.changed',
@@ -76,6 +166,17 @@ function firstSentences(text,n){
 function download(name,text){var a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));a.download=name;a.click();
   setTimeout(function(){URL.revokeObjectURL(a.href);},4000);}
+/* row-zero: export the quarantined raw text exactly as stored,
+   without parsing it; quarantine stays until he decides. */
+function exportQuarantineRaw(){
+  return idbGet('state.quarantine').then(function(wrapper){
+    var raw=C.quarantineExportText(wrapper);
+    if(raw===null){toast('لا توجد قيمة محجورة لتصديرها.');return false;}
+    download('plis-quarantine-raw.txt',raw);
+    toast('صدّرت النص الخام كما هو. القيمة المحجورة باقية حتى تقرر أنت.');
+    return true;}).catch(function(){
+    toast('تعذر قراءة القيمة المحجورة للتصدير. لم أمسح شيئاً.');
+    return false;});}
 function pickFile(cb){var i=document.createElement('input');i.type='file';i.accept='.json,application/json';
   i.onchange=function(){var f=i.files[0];if(!f)return;f.text().then(cb);};i.click();}
 function copyText(text,okMsg,onOk){
@@ -112,11 +213,48 @@ function show(sec){currentSec=sec;homeMode=null;discDetail=null;memDetail=null;
   document.querySelectorAll('.section').forEach(function(s){s.classList.remove('active');});
   $('#sec-'+sec).classList.add('active');render();window.scrollTo(0,0);}
 function render(){
-  if(currentSec==='now')renderNow();
+  if(loadFailed&&currentSec!=='tools'){
+    var titles={now:'يومي',discoveries:'اكتشافات',
+      decisions:'قراراتي وتجاربي',memory:'ذاكرتي'};
+    var host0=$('#sec-'+currentSec);
+    if(host0){host0.innerHTML=loadFailedHTML(titles[currentSec]||'يومي');
+      var lf=$('#lf-tools');
+      if(lf)lf.addEventListener('click',function(){show('tools');});}
+  }
+  else if(currentSec==='now')renderNow();
   else if(currentSec==='discoveries')renderDiscoveries();
   else if(currentSec==='decisions')renderDecisions();
   else if(currentSec==='tools')renderTools();
   else renderMemory();
+  if(staleTab){
+    var hostS=document.querySelector('.section.active')||$('#sec-now');
+    if(hostS&&!hostS.querySelector('#stale-tab-card')){
+      var cardS=document.createElement('div');
+      cardS.className='card';cardS.id='stale-tab-card';
+      cardS.innerHTML='<h2>ما قدرتش نحفظ في هذه النسخة</h2>'
+        +'<p>نسخة أخرى من التطبيق حفظت بعد هذه، فأوقفت الكتابة '
+        +'هنا حتى لا تدهس إحداهما الأخرى. أغلق هذه النسخة '
+        +'وافتح التطبيق من جديد، وكل ما حفظته النسخة الأخرى '
+        +'سيظهر لك.</p>'
+        +'<button class="btn" id="stale-reload">'
+        +'أعد فتح التطبيق الآن</button>';
+      hostS.insertBefore(cardS,hostS.firstChild);
+      cardS.querySelector('#stale-reload')
+        .addEventListener('click',function(){location.reload();});}}
+  if(loadFailed){
+    var host=document.querySelector('.section.active')||$('#sec-now');
+    if(host&&!host.querySelector('#quarantine-card')){
+      var card=document.createElement('div');
+      card.className='card';card.id='quarantine-card';
+      card.innerHTML='<h2>لم أستطع قراءة ذاكرتك المحفوظة</h2>'
+        +'<p>لم أكتب فوقها شيئاً ولم أمحها. صدّر النص الخام '
+        +'المحجور كما هو، أو استرجع نسخة احتياطية من أدواتي. '
+        +'القيمة المحجورة تبقى حتى تقرر أنت.</p>'
+        +'<button class="btn" id="export-quarantine">'
+        +'تصدير النص الخام المحجور</button>';
+      host.insertBefore(card,host.firstChild);
+      card.querySelector('#export-quarantine')
+        .addEventListener('click',exportQuarantineRaw);}}
 }
 
 /* ---------- ما هي الخطوة الآن؟ ---------- */
@@ -1469,8 +1607,9 @@ function renderNow(){
   var lastEv=state.evidence.filter(function(e){return e.status!=='deleted';}).slice(-1)[0];
   var lastDays=lastEv?Math.max(0,Math.floor((Date.now()
     -new Date(lastEv.recordedAt||lastEv.date).getTime())/86400000)):null;
-  h+='<div class="status-line"><span class="dot green"></span>'
-    +(savedCount
+  h+='<div class="status-line"><span class="dot '+(loadFailed?'amber':'green')+'"></span>'
+    +(loadFailed?'<span>'+LOAD_FAILED_TEXT+'</span>'
+      :savedCount
       ?'<span><b>'+savedCount+'</b> معلومة محفوظة</span>'
        +(aq.top?'<span>· سؤال ينتظرك</span>':'<span>· لا أسئلة تنتظرك</span>')
       :'<span>ذاكرتك فارغة بعد — أول خطوة تحتك مباشرة</span>')
@@ -1526,6 +1665,10 @@ function renderNow(){
   }else if(aq.top&&answered>0){
     h+='<div class="card"><div class="step-label">خطوتك الآن</div>'
       +adaptiveHTML(aq)+'</div>';
+  }else if(loadFailed){
+    h+='<div class="card hero"><div class="step-label">خطوتك الآن</div>'
+      +'<p class="step-title">'+LOAD_FAILED_TEXT+'</p>'
+      +'<p>ذاكرتك ليست فارغة، هي غير مقروءة الآن ومحجورة كما هي.</p></div>';
   }else if(answered===0&&sel){
     h+='<div class="card hero"><div class="step-label">خطوتك الآن</div>'
       +'<p class="step-title">أبدأ فارغة، وأسألك من الصفر</p>'
@@ -1583,8 +1726,39 @@ function renderNow(){
 
   h+=proactiveHomeHTML(savedCount);
 
-  /* أسبوعك باختصار: ثلاثة أسطر كحد أقصى */
+  /* v51: مراجعة أسبوعية خفيفة مرة في الأسبوع كحد أقصى، من
+     بياناته هو: ثلاثة أسطر، التفاصيل خلف زر، و«ليس هذا
+     الأسبوع» يؤجل بلا عقاب. عند ظهورها تحل محل «أسبوعك
+     باختصار» حتى لا تتكدس بطاقتان عن الأسبوع نفسه. */
+  var wrShown=false;
   if(savedCount>0){
+    try{
+      var wr=C.weeklyReview(state);
+      if(wr.due){
+        wrShown=true;
+        var wrDetails=[];
+        if(wr.inbox.count)wrDetails.push('أقدم فكرة لم ترتّبها: «'+wr.inbox.oldest+'»');
+        if(wr.waitingQuestions.count)wrDetails.push('سؤال ينتظرك: «'+wr.waitingQuestions.first+'»');
+        if(wr.waitingHypotheses.count)wrDetails.push('فكرة لم تثبت بعد: «'+wr.waitingHypotheses.first+'»');
+        if(wr.dueExperiment)wrDetails.push('تجربة حان تسجيل نتيجتها: «'+wr.dueExperiment.title+'»');
+        if(wr.dueDecision)wrDetails.push('قرار حان النظر في نتيجته: «'+wr.dueDecision.title+'»');
+        if(wr.lastLesson)wrDetails.push('آخر درس: «'+wr.lastLesson.lesson+'»');
+        h+='<div class="sec-label">مراجعتك الأسبوعية الخفيفة</div><div class="card">'
+          +wr.lines.slice(0,3).map(function(l){
+            return '<div class="kv"><span class="k">'+esc(l)+'</span></div>';}).join('')
+          +(wrDetails.length
+            ?'<details class="fold"><summary>أرني التفاصيل</summary><div class="fold-body">'
+              +wrDetails.map(function(d){
+                return '<div class="kv"><span class="k">'+esc(d)+'</span></div>';}).join('')
+              +'</div></details>':'')
+          +'<div class="btn-row"><button class="btn" id="wr-done">راجعتها، صافي</button>'
+          +'<button class="btn ghost" id="wr-snooze">ليس هذا الأسبوع</button></div>'
+          +'</div>';
+      }
+    }catch(e){}
+  }
+  /* أسبوعك باختصار: ثلاثة أسطر كحد أقصى */
+  if(savedCount>0&&!wrShown){
     try{
       var wk=C.weeklySummary(state);
       h+='<div class="sec-label">أسبوعك باختصار</div><div class="card">'
@@ -1663,8 +1837,8 @@ function renderNow(){
     .forEach(function(d){attn.push({dot:'warn',t:'معلومات متعارضة تحتاج حسماً',b:d.title,act:'disc'});});
   try{
     var bkNow=C.backupStatus(state);
-    if(bkNow.due&&attn.length<5)
-      attn.push({dot:'warn',t:'احفظ نسخة احتياطية',b:bkNow.reason,act:'backup'});
+    if(bkNow.due)
+      attn.unshift({dot:'warn',t:'احفظ نسخة احتياطية الآن',b:bkNow.reason,act:'backup'});
   }catch(e){}
   function attnItem(a){
     return '<button class="list-item" data-attn="'+a.act+'"><span class="dot '+a.dot+'"></span>'
@@ -1704,13 +1878,13 @@ function renderNow(){
   h+='<details class="fold"><summary>أرقامك وآخر ما كتبته</summary>'
     +'<div class="fold-body">'
     +'<div class="stats">'
-    +'<button class="stat" id="stat-mem"><div class="num">'+savedCount+'</div><div class="lbl">المعلومات المحفوظة</div></button>'
-    +'<button class="stat" id="stat-disc"><div class="num">'+allDisc.length+'</div><div class="lbl">الاكتشافات</div></button>'
-    +'<button class="stat" id="stat-q"><div class="num">'+openQuestions+'</div><div class="lbl">أسئلة تنتظرك</div></button>'
+    +'<button class="stat" id="stat-mem"><div class="num">'+(loadFailed?'؟':savedCount)+'</div><div class="lbl">المعلومات المحفوظة</div></button>'
+    +'<button class="stat" id="stat-disc"><div class="num">'+(loadFailed?'؟':allDisc.length)+'</div><div class="lbl">الاكتشافات</div></button>'
+    +'<button class="stat" id="stat-q"><div class="num">'+(loadFailed?'؟':openQuestions)+'</div><div class="lbl">أسئلة تنتظرك</div></button>'
     +'</div>'
     +'<div class="sec-label">آخر ما كتبته</div>';
   if(!recent.length){
-    h+='<p class="empty-line">لا بيانات بعد. أجب عن أول سؤال، أو اكتب شيئاً حدث في الأسفل.</p>';
+    h+='<p class="empty-line">'+(loadFailed?LOAD_FAILED_TEXT+' — ليست فارغة، هي غير مقروءة الآن.':'لا بيانات بعد. أجب عن أول سؤال، أو اكتب شيئاً حدث في الأسفل.')+'</p>';
   }else{
     recent.forEach(function(e){
       h+='<button class="list-item" data-recent="'+esc(e.id)+'"><span class="grow">'
@@ -1724,6 +1898,14 @@ function renderNow(){
   el.innerHTML=h;
   bindQuestions(el);bindDiscoveryActions(el,locals);bindImpQuestion(el);bindFollowup(el);bindAdaptive(el);bindBenefit(el);bindDecisionActions(el);bindProactiveActions(el);
   var bind=function(id,fn){var n=$(id);if(n)n.addEventListener('click',fn);};
+  bind('#wr-done',function(){
+    if(writesBlocked()){toast(blockedSaveMsg());render();return;}
+    C.markWeeklyReviewDone(state);save();
+    toast('صافي، راجعت أسبوعك. أراك في المراجعة القادمة بعد أسبوع.');render();});
+  bind('#wr-snooze',function(){
+    if(writesBlocked()){toast(blockedSaveMsg());render();return;}
+    C.snoozeWeeklyReview(state);save();
+    toast('حسناً، ليس هذا الأسبوع. بلا إزعاج، أذكّرك بعد أسبوع.');render();});
   bind('#go-settings',function(){show('tools');
     var t=document.getElementById('tools');if(t)t.scrollIntoView({behavior:'smooth'});});
   bind('#home-impq',function(){impqDismissed=false;homeMode='impq';render();});
@@ -2809,6 +2991,7 @@ function renderDiscoveries(){
 /* ---------- ذاكرتي: كل شيء هنا، ببساطة ---------- */
 var DOMAIN_COLORS={money:'#E8B66A',work:'#7FA8E5',learning:'#56C9A5',health:'#E58AA5',relationships:'#B79CFF',time:'#E5D07F',thinking:'#6FD3E7',goals:'#8B83FF',environment:'#9DB89A',opportunities:'#A5E58A'};
 function graphHTML(){
+  if(loadFailed)return '<div class="empty">'+LOAD_FAILED_TEXT+'.<br>الخريطة ليست فارغة، هي غير مقروءة الآن.</div>';
   if(!state.nodes.length)return '<div class="empty">الخريطة فارغة بعد.<br>كل جواب يضيف إليها.</div>';
   var cov=C.coverage(state,QUESTIONS);
   var h='<p class="muted">هذه خريطة حياتك، كل مجال في جهته ولونه. المس أي نقطة لترى اسمها وروابطها.</p>';
@@ -3837,7 +4020,8 @@ function bindValidation(el){
 function renderTools(){
   var el=$('#sec-tools');
   var bridgeSt=C.bridgeStatus(state),bkSt=bridgeSt.backup;
-  var deepStatus=bridgeSt.lastSessionAt
+  var deepStatus=loadFailed?LOAD_FAILED_TEXT+' — لا أعرض حالة من ذاكرة غير مقروءة'
+    :bridgeSt.lastSessionAt
     ?'آخر مرة تكلمت مع Muse: '+agoWord(bridgeSt.daysSinceSession)
     :(bridgeSt.pendingClaudeQuestions?'':'لم تتكلم مع Muse من هنا بعد');
   if(bridgeSt.pendingClaudeQuestions)
@@ -3849,11 +4033,12 @@ function renderTools(){
   h+='<div class="card"><h2>أرسل ما جمعته إلى Muse</h2>'
     +'<p class="muted">Muse ينظر بعمق في كلامك ويربط أشياء قد لا تراها. '
     +'بياناتك لا تخرج من هاتفك إلا إذا نسختها أنت وأرسلتها.</p>'
-    +'<div class="bridge-state"><span class="dot green"></span>'
+    +'<div class="bridge-state"><span class="dot '+(loadFailed?'warn':'green')+'"></span>'
     +'<span id="deep-status">'+esc(deepStatus||'الحزمة تُجهز من بياناتك عند النسخ')+'</span></div>'
     +'<p class="muted">ما سترسله:</p>'
-    +C.sessionLayers(state).lines.map(function(l){
-        return '<p class="muted">'+esc(l)+'</p>';}).join('')
+    +(loadFailed?'<p class="muted">'+LOAD_FAILED_TEXT+' — لن أجهز حزمة من ذاكرة غير مقروءة.</p>'
+      :C.sessionLayers(state).lines.map(function(l){
+        return '<p class="muted">'+esc(l)+'</p>';}).join(''))
     +'<div class="stepper">'
     +'<div class="st"><span class="n">١</span>انسخ النص</div>'
     +'<div class="st"><span class="n">٢</span>الصقه عند Muse</div>'
@@ -3873,7 +4058,8 @@ function renderTools(){
   h+='<div class="sec-label">نسخة من بياناتك</div>';
   h+='<div class="card"><h2>نسخة احتياطية من بياناتي</h2>'
     +'<p class="muted" id="bk-status">'
-    +(bkSt.lastBackupAt?'آخر نسخة حفظتها: '+agoWord(bkSt.daysSinceBackup)
+    +(loadFailed?LOAD_FAILED_TEXT+' — لا أعرف آخر نسخة من ذاكرة غير مقروءة'
+      :bkSt.lastBackupAt?'آخر نسخة حفظتها: '+agoWord(bkSt.daysSinceBackup)
       :'لم تحفظ نسخة بعد')+'</p>'
     +(bkSt.due?'<p class="muted" id="bk-warn" style="color:var(--warn)">'
       +esc(bkSt.reason)+'</p>':'')
@@ -3909,6 +4095,27 @@ function renderTools(){
   var sd=$('#set-disc');if(sd)sd.addEventListener('click',function(){show('discoveries');});
   bindTools(el);bindReconcile(el);bindValidation(el);
 }
+function showImportUndo(snapshot){
+  var bar=document.getElementById('undo-bar');
+  if(!bar)return;
+  bar.innerHTML='<span class="grow">دخل رد Muse. '
+    +'إذا لم يعجبك، ارجع كما كنت.</span>'
+    +'<button type="button" id="undo-import">تراجع</button>'
+    +'<button type="button" id="undo-close" aria-label="إغلاق">×</button>';
+  bar.hidden=false;
+  document.getElementById('undo-close').addEventListener('click',
+    function(){bar.hidden=true;bar.innerHTML='';});
+  document.getElementById('undo-import').addEventListener('click',
+    function(){
+      snapshotBeforeReplace('before-undo-import').then(function(){
+        var r=orchestrateApply('undo-import',function(st){
+          return C.restoreImportUndo(st,snapshot);});
+        if(!r.ok||!r.value){toast('تعذر التراجع.');return;}
+        bar.hidden=true;bar.innerHTML='';
+        save();toast('رجعت ذاكرتك كما كانت قبل الإدخال.');
+        render();},function(){
+        toast('تعذر حفظ لقطة أمان، فلم أتراجع. ذاكرتك كما هي.');});});
+}
 function bindTools(el){
   /* refresh the bridge/backup status lines in place after marking,
      without re-rendering (a pasted reply must not be wiped) */
@@ -3935,20 +4142,34 @@ function bindTools(el){
     if(!v.ok){toast('لا أستطيع إدخال هذا الرد: '+v.errors.join('؛ '));return;}
     if(!v.counts.discoveries&&!v.counts.questions&&!v.counts.hypotheses&&!v.counts.decisions){
       toast('هذا الرد فارغ، لا اكتشاف ولا سؤال فيه.');return;}
-    /* v24 معاينة قبل تغيير الذاكرة: ترى ما سيدخل، وتؤكد أو تلغي */
+    /* v50 معاينة دقيقة: تجربة جافة على نسخة، ترى ما سيدخل فعلاً
+       بالعناوين، وما هو مكرر، وما سينتظر كلمتك — قبل أي تغيير */
     pendingImport=obj;
     var pv=document.getElementById('deep-preview');
     if(pv){
+      var pr=C.importPreview(state,obj);
+      function titleList(label,list,total){
+        if(!list.length)return '';
+        return '<p class="muted">'+label+'</p><ul class="preview-list">'
+          +list.map(function(t){return '<li>'+esc(t)+'</li>';}).join('')
+          +(total>list.length?'<li>و'+(total-list.length)+' أخرى…</li>':'')
+          +'</ul>';}
+      var nothingNew=!pr.totalNew&&!pr.added.reconcile;
       pv.innerHTML='<div class="preview-box"><div class="step-label green">انظر أولاً — لم يتغير شيء بعد</div>'
-        +'<p>سيدخل إلى ذاكرتك: '+v.counts.discoveries+' اكتشافات، '
-        +v.counts.questions+' أسئلة، '+v.counts.hypotheses+' أفكار لم تثبت، '
-        +v.counts.decisions+' قرارات مفتوحة تختار فيها أنت. '
-        +'المكرر يُتجاهل تلقائياً، وما يشبه ما عندك سينتظر كلمتك '
-        +'ولن يدخل حتى تقرر أنت.</p>'
-        +'<div class="btn-row"><button class="btn" id="deep-confirm">أدخله</button>'
-        +'<button class="btn ghost" id="deep-cancel">إلغاء</button></div></div>';
+        +pr.lines.map(function(l){return '<p>'+esc(l)+'</p>';}).join('')
+        +titleList('الاكتشافات:',pr.titles.discoveries,pr.added.discoveries)
+        +titleList('الأسئلة:',pr.titles.questions,pr.added.questions)
+        +titleList('أفكار لم تثبت:',pr.titles.hypotheses,pr.added.hypotheses)
+        +titleList('قرارات مفتوحة:',pr.titles.decisions,pr.added.decisions)
+        +titleList('ينتظر كلمتك:',pr.titles.waiting,pr.added.reconcile)
+        +(nothingNew
+          ?'<div class="btn-row"><button class="btn ghost" id="deep-cancel">إغلاق</button></div>'
+          :'<div class="btn-row"><button class="btn" id="deep-confirm">أدخله</button>'
+            +'<button class="btn ghost" id="deep-cancel">إلغاء</button></div>')
+        +'</div>';
       pv.scrollIntoView({behavior:'smooth',block:'center'});
-      document.getElementById('deep-confirm').addEventListener('click',function(){
+      var confirmBtn=document.getElementById('deep-confirm');
+      if(confirmBtn)confirmBtn.addEventListener('click',function(){
         var o=pendingImport;pendingImport=null;pv.innerHTML='';
         if(o)applyImportNow(o);});
       document.getElementById('deep-cancel').addEventListener('click',function(){
@@ -3959,6 +4180,7 @@ function bindTools(el){
     applyImportNow(obj);
   }
   function applyImportNow(obj){
+    var undoSnap=C.importUndoSnapshot(state);
     var r=orchestrateApply('import',function(st){
       var a=C.applyImport(st,obj);
       if(a.discoveries+a.questions+a.hypotheses+a.decisions
@@ -3975,6 +4197,9 @@ function bindTools(el){
       msg+=' و'+added.reconcile+' أشياء تشبه ما عندك تحتاج كلمتك — '
         +'لم أضفها بعد، انظر تحت «أشياء تحتاج كلمتك».';
     toast(msg);
+    if(added.discoveries+added.questions+added.hypotheses
+        +added.decisions+(added.reconcile||0)>0)
+      showImportUndo(undoSnap);
     if(added.reconcile){show('tools');
       var rc=document.getElementById('reconcile');
       if(rc)rc.scrollIntoView({behavior:'smooth'});}
@@ -4019,30 +4244,50 @@ function bindTools(el){
     pickFile(function(text){
       var obj;try{obj=JSON.parse(text);}catch(e){toast('هذا الملف غير صالح.');return;}
       if(obj.kind==='plis-backup'&&obj.state){
+        if(obj.version!==undefined&&obj.version>1){
+          toast('هذه النسخة من إصدار أحدث لا أفهمه. لم ألمس بياناتك.');return;}
+        var vchk=C.validateStateShape(obj.state);
+        if(!vchk.ok){
+          toast('هذا الملف تالف أو ليس نسخة صالحة: '
+            +vchk.errors.join('؛ ')+'. لم ألمس بياناتك.');return;}
         if(!confirm('أستبدل بياناتك الحالية بهذه النسخة؟'))return;
-        var next=C.normalizeState(Object.assign(C.emptyState(),obj.state));
-        var r=orchestrateApply('restore-backup',function(st){
-          return replaceStateContents(st,next);});
-        if(!r.ok)return;
-        save();toast('رجعت بياناتك.');show('now');
-      }else if(obj.kind==='plis-backup-encrypted'){
-        var pass=prompt('كلمة سر هذه النسخة:');if(!pass)return;
-        decryptBackup(obj,pass).then(function(restored){
-          if(!confirm('أستبدل بياناتك الحالية بهذه النسخة؟'))return;
-          var next=C.normalizeState(Object.assign(C.emptyState(),restored));
+        snapshotBeforeReplace('before-restore').then(function(){
+          var next=C.normalizeState(Object.assign(C.emptyState(),obj.state));
           var r=orchestrateApply('restore-backup',function(st){
             return replaceStateContents(st,next);});
           if(!r.ok)return;
-          save();toast('رجعت بياناتك.');show('now');})
+          loadFailed=false;staleTab=false;
+          save();toast('رجعت بياناتك.');show('now');},function(){
+          toast('تعذر حفظ لقطة أمان، فلم أستبدل شيئاً.');});
+      }else if(obj.kind==='plis-backup-encrypted'){
+        var pass=prompt('كلمة سر هذه النسخة:');if(!pass)return;
+        decryptBackup(obj,pass).then(function(restored){
+          var vchk2=C.validateStateShape(restored);
+          if(!vchk2.ok){
+            toast('النسخة المقفلة تالفة الشكل. لم ألمس بياناتك.');return;}
+          if(!confirm('أستبدل بياناتك الحالية بهذه النسخة؟'))return;
+          snapshotBeforeReplace('before-restore-encrypted')
+            .then(function(){
+              var next=C.normalizeState(
+                Object.assign(C.emptyState(),restored));
+              var r=orchestrateApply('restore-backup',function(st){
+                return replaceStateContents(st,next);});
+              if(!r.ok)return;
+              loadFailed=false;staleTab=false;
+              save();toast('رجعت بياناتك.');show('now');},function(){
+              toast('تعذر حفظ لقطة أمان، فلم أستبدل شيئاً.');});})
         .catch(function(){toast('كلمة السر خاطئة، أو الملف تالف.');});
       }else toast('هذا ليس ملف نسخة من هذا التطبيق.');});});
   $('#reset-all').addEventListener('click',function(){
     if(!confirm('أمحو كل شيء نهائياً؟ لا رجعة.'))return;
     if(!confirm('متأكد تماماً؟ كل ما قلته لي سيُمحى.'))return;
-    var r=orchestrateApply('reset-all',function(st){
-      return replaceStateContents(st,C.emptyState());});
-    if(!r.ok)return;
-    save();toast('بدأنا من الصفر.');show('now');});
+    snapshotBeforeReplace('before-reset').then(function(){
+      var r=orchestrateApply('reset-all',function(st){
+        return replaceStateContents(st,C.emptyState());});
+      if(!r.ok)return;
+      loadFailed=false;staleTab=false;
+      save();toast('بدأنا من الصفر.');show('now');},function(){
+      toast('تعذر حفظ لقطة أمان، فلم أمحُ شيئاً.');});});
 }
 
 function renderMemory(){
@@ -4365,7 +4610,12 @@ document.querySelectorAll('.ctype').forEach(function(b){
 })();
 
 /* ---------- boot ---------- */
-load().then(function(){
+load().then(function(boot){
+  if(boot&&boot.status==='failed'){
+    render();
+    toast('لم أستطع قراءة ذاكرتك المحفوظة، فلم أكتب فوقها '
+      +'شيئاً ولم أمحها. استرجع نسخة احتياطية من أدواتي.');
+    return;}
   var r=orchestrate('reanalyze',{});
   if(r.ok)save();
   render();

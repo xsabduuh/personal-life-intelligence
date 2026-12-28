@@ -5535,8 +5535,8 @@ ok(ui47App.includes('bridge-state')&&ui47App.includes('set-group')
 ok(ui47App.includes('orchestrateApply')&&ui47App.includes('orchestrate(')
   &&!ui47App.includes('localStorage.setItem'),
   'UI47-9 writes still via orchestration, no parallel storage');
-ok(C.APP_VERSION==='v49'&&ui47Idx.includes('>v49<'),
-  'UI47-10 version badge matches core (v49)');
+ok(C.APP_VERSION==='v51'&&ui47Idx.includes('>v51<'),
+  'UI47-10 version badge matches core (v51)');
 
 // ---- v48 comfort pass: defects from the user's own v47 screenshots ----
 // Screenshot ground truth: giant fixed composer with always-visible wrapped
@@ -5719,6 +5719,285 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
   ok(appSrc.includes('data-aq-multi')&&appSrc.includes('هل ساعدك هذا؟')
     &&appSrc.includes('ما أصبحت أفهمه عنك'),
     'HC49-28 UI: multi-choice, feedback, understanding levels wired');
+})();
+
+
+// ---- v50: exact import preview + undo (propose, review, undo) ----
+(function(){
+  function fresh50(){return C.normalizeState(C.emptyState());}
+  var reply={discoveries:[{title:'وقتك أضيق من مالك',idea:'ساعات العمل تترك وقتاً قليلاً لأي مشروع جانبي'}],
+    questions:[{text:'كم ساعة حرة عندك في الأسبوع فعلاً؟'}],
+    hypotheses:[{text:'مشروع صغير بجانب العمل يزيد الدخل'}],
+    decisions:[{title:'هل تبدأ مشروعاً جانبياً؟',options:[{label:'نعم'},{label:'لا'}]}]};
+  var st=fresh50();
+  C.quickCapture(st,'أعمل باريستا في مراكش وأريد زيادة دخلي',{type:'goal'});
+  var beforeJson=JSON.stringify(st);
+  var pr=C.importPreview(st,reply);
+  ok(pr.ok&&pr.totalNew===4&&pr.added.duplicates===0&&pr.added.reconcile===0,
+    'IMP50-1 preview counts what will really enter');
+  ok(pr.titles.discoveries[0]==='وقتك أضيق من مالك'
+    &&pr.titles.questions.length===1&&pr.titles.decisions.length===1,
+    'IMP50-2 preview shows actual titles, not counts alone');
+  ok(JSON.stringify(st)===beforeJson,
+    'IMP50-3 preview never touches his state');
+  // confirming does exactly what the preview said
+  var snap=C.importUndoSnapshot(st);
+  var added=C.applyImport(st,reply);
+  ok(added.discoveries===pr.added.discoveries
+    &&added.questions===pr.added.questions
+    &&added.hypotheses===pr.added.hypotheses
+    &&added.decisions===pr.added.decisions,
+    'IMP50-4 apply matches preview exactly');
+  // second preview of same reply: all duplicate, nothing new
+  var pr2=C.importPreview(st,reply);
+  ok(pr2.totalNew===0&&pr2.added.duplicates===4
+    &&/لا شيء جديد/.test(pr2.lines.join(' ')),
+    'IMP50-5 re-import preview says honestly: nothing new');
+  // undo restores pre-import state whole
+  ok(C.restoreImportUndo(st,snap)===true
+    &&JSON.stringify(st)===beforeJson,
+    'IMP50-6 undo restores the exact pre-import state');
+  ok(C.restoreImportUndo(st,'not json')===false
+    &&C.restoreImportUndo(st,JSON.stringify({kind:'other',state:{}}))===false
+    &&JSON.stringify(st)===beforeJson,
+    'IMP50-7 bad undo snapshot refused, state untouched');
+  // invalid reply preview fails cleanly
+  var bad=C.importPreview(st,{discoveries:[{title:'بلا فكرة'}]});
+  ok(!bad.ok&&bad.totalNew===0&&JSON.stringify(st)===beforeJson,
+    'IMP50-8 invalid reply preview rejected without touching state');
+  // realistic state: 60 answers + running experiment survive preview/undo
+  var stR=fresh50();
+  for(var i=0;i<60;i++)C.quickCapture(stR,'معلومة رقم '+i+' عن عملي ووقتي ودخلي',{});
+  var beforeR=JSON.stringify(stR);
+  var prR=C.importPreview(stR,reply);
+  var snapR=C.importUndoSnapshot(stR);
+  C.applyImport(stR,reply);
+  ok(prR.ok&&C.restoreImportUndo(stR,snapR)
+    &&JSON.stringify(stR)===beforeR,
+    'IMP50-9 realistic state: preview+import+undo lossless');
+  var appSrc50=require('fs').readFileSync(__dirname+'/app.js','utf8');
+  var idxSrc50=require('fs').readFileSync(__dirname+'/index.html','utf8');
+  ok(appSrc50.includes('importPreview')&&appSrc50.includes('showImportUndo')
+    &&appSrc50.includes('تراجع')&&idxSrc50.includes('id="undo-bar"'),
+    'IMP50-10 UI: exact preview titles + undo bar wired');
+})();
+
+// ---- v51: light weekly review from his own records ----
+(function(){
+  var DAY=86400000, NOW=Date.parse('2026-12-28T10:00:00.000Z');
+  function fresh51(){var st=C.normalizeState(C.emptyState());
+    st.createdAt=new Date(NOW-30*DAY).toISOString();return st;}
+  // aggregation: inbox + waiting question/hypothesis + due
+  // experiment + last lesson, three lines, one step, pure
+  var st=fresh51();
+  C.quickCapture(st,'فكرة أولى لم أرتبها',{});
+  C.quickCapture(st,'فكرة ثانية لم أرتبها',{});
+  st.evidence.push({id:'ev-q1',type:'personal',title:'سؤال',body:'كم ساعة حرة عندك؟',
+    source:'imported',status:'unverified',tags:['imported-question'],
+    recordedAt:new Date(NOW-2*DAY).toISOString(),history:[]});
+  st.hypotheses['h1']={id:'h1',text:'النوم المبكر يحسن تركيزي',
+    evidence:[],inferenceStatus:'NEEDS_REVIEW',
+    createdAt:new Date(NOW-5*DAY).toISOString()};
+  var exp=C.createExperiment(st,{title:'أسبوع بلا سهر'});
+  exp.date=new Date(NOW-8*DAY).toISOString();
+  st.outcomes.push({id:'out-old',kind:'experiment',sourceId:'x',
+    title:'تجربة قديمة',status:'completed',lesson:'خطوة صغيرة كل يوم تنجح',
+    completedAt:new Date(NOW-3*DAY).toISOString()});
+  var beforeJson=JSON.stringify(st);
+  var wr=C.weeklyReview(st,NOW);
+  ok(wr.due&&wr.inbox.count===2&&wr.waitingQuestions.count===1
+    &&wr.waitingHypotheses.count===1&&wr.dueExperiment
+    &&wr.dueExperiment.title==='أسبوع بلا سهر'
+    &&wr.lastLesson.lesson==='خطوة صغيرة كل يوم تنجح'
+    &&wr.lines.length<=3&&/أسبوع بلا سهر/.test(wr.proposedStep),
+    'WR51-1 aggregates inbox/waiting/due/lesson, one step, <=3 lines');
+  ok(JSON.stringify(st)===beforeJson,
+    'WR51-2 weeklyReview is pure, never touches his state');
+  // empty week is honest, invents nothing, still one small step
+  var empty=C.weeklyReview(fresh51(),NOW);
+  ok(!empty.hasAny&&empty.inbox.count===0&&!empty.dueExperiment
+    &&/لا شيء ينتظر/.test(empty.lines[0])
+    &&/شيئاً واحداً صغيراً/.test(empty.proposedStep)
+    &&!/%/.test(empty.lines.join(' ')),
+    'WR51-3 empty week honest, no invented activity, no percentages');
+  // once a week at most: done today -> quiet, due again after 7d
+  var stD=fresh51();
+  C.markWeeklyReviewDone(stD,new Date(NOW).toISOString());
+  ok(!C.weeklyReview(stD,NOW+DAY).due
+    &&!C.weeklyReview(stD,NOW+6*DAY).due
+    &&C.weeklyReview(stD,NOW+8*DAY).due,
+    'WR51-4 done review does not repeat inside the week');
+  // «ليس هذا الأسبوع» postpones a week, no penalty recorded
+  var stS=fresh51();
+  C.snoozeWeeklyReview(stS,new Date(NOW).toISOString());
+  ok(!C.weeklyReview(stS,NOW+3*DAY).due
+    &&C.weeklyReview(stS,NOW+8*DAY).due
+    &&stS.weeklyReviewDoneAt===null,
+    'WR51-5 snooze postpones a week with no penalty');
+  // a brand-new user is not nagged in his first week
+  var stNew=C.normalizeState(C.emptyState());
+  stNew.createdAt=new Date(NOW).toISOString();
+  ok(!C.weeklyReview(stNew,NOW+DAY).due
+    &&C.weeklyReview(stNew,NOW+8*DAY).due,
+    'WR51-6 first review only after his first week');
+  // step priority: due decision beats inbox; inbox beats waiting
+  var stP=fresh51();
+  C.quickCapture(stP,'فكرة تنتظر الترتيب',{});
+  stP.decisions.push({id:'d1',title:'هل أغير عملي؟',status:'decided',
+    options:[],criteria:[],reviewAt:new Date(NOW-DAY).toISOString()});
+  ok(/هل أغير عملي/.test(C.weeklyReview(stP,NOW).proposedStep),
+    'WR51-7 due decision is the proposed step before inbox');
+  stP.decisions[0].reviewAt=new Date(NOW+7*DAY).toISOString();
+  ok(/رتّب فكرة واحدة/.test(C.weeklyReview(stP,NOW).proposedStep),
+    'WR51-8 otherwise sorting one inbox thought is the step');
+  // old v50 state without the fields loads lossless; garbage -> null
+  var old=fresh51();
+  C.quickCapture(old,'معلومة من النسخة السابقة',{type:'goal'});
+  delete old.weeklyReviewDoneAt;delete old.weeklyReviewSnoozedUntil;
+  var evCount=old.evidence.length;
+  C.normalizeState(old);
+  ok(old.weeklyReviewDoneAt===null&&old.weeklyReviewSnoozedUntil===null
+    &&old.evidence.length===evCount&&C.weeklyReview(old,NOW).due,
+    'WR51-9 old state without fields reads lossless');
+  old.weeklyReviewDoneAt='garbage';C.normalizeState(old);
+  ok(old.weeklyReviewDoneAt===null,
+    'WR51-10 garbage stamp becomes null, nothing else touched');
+  // realistic state: 60 answers + inbox + running experiment,
+  // save/restore round-trip keeps everything and review reads it
+  var stR=fresh51();
+  for(var i=0;i<60;i++)
+    C.quickCapture(stR,'معلومة رقم '+i+' عن عملي ووقتي ودخلي',{type:'knowledge'});
+  C.quickCapture(stR,'فكرة أخيرة بلا ترتيب',{});
+  var expR=C.createExperiment(stR,{title:'تجربة جارية'});
+  expR.date=new Date(NOW-8*DAY).toISOString();
+  var restored=C.normalizeState(Object.assign(C.emptyState(),
+    JSON.parse(JSON.stringify(stR))));
+  var wrR=C.weeklyReview(restored,NOW);
+  ok(restored.evidence.length===stR.evidence.length
+    &&restored.experiments.length===1&&wrR.inbox.count===1
+    &&wrR.dueExperiment&&wrR.dueExperiment.title==='تجربة جارية',
+    'WR51-11 realistic 60-answer state lossless through save/restore');
+  var appSrc51=require('fs').readFileSync(__dirname+'/app.js','utf8');
+  var idxSrc51=require('fs').readFileSync(__dirname+'/index.html','utf8');
+  var swSrc51=require('fs').readFileSync(__dirname+'/sw.js','utf8');
+  ok(appSrc51.includes('weeklyReview')&&appSrc51.includes('مراجعتك الأسبوعية الخفيفة')
+    &&appSrc51.includes('ليس هذا الأسبوع')&&appSrc51.includes('أرني التفاصيل')
+    &&idxSrc51.includes('>v51</span>')&&swSrc51.includes("'pli-v51'"),
+    'WR51-12 UI card wired, badge v51, cache pli-v51');
+})();
+
+
+/* Row-zero step 1 only: memory is never erased by a failed
+   read. No new version, no publish in this step. */
+(function(){
+  var appSrc=require('fs').readFileSync(__dirname+'/app.js','utf8');
+  // MEM-1 first time vs failed read are distinct statuses
+  ok(appSrc.includes("return {status:'first'}")
+    &&appSrc.includes("return {status:'failed'}")
+    &&appSrc.includes("boot.status==='failed'"),
+    'MEM-1 load distinguishes first time from failed read');
+  // MEM-2 failed read: boot writes nothing, save is blocked
+  ok(appSrc.includes('loadFailed=true')
+    &&appSrc.includes('if(loadFailed){')
+    &&/boot\.status==='failed'\)\{\s*render\(\);/.test(appSrc),
+    'MEM-2 failed read blocks save and boot writes nothing');
+  // MEM-3 corrupt raw is quarantined, never overwritten
+  ok(appSrc.includes("'state.quarantine'")
+    &&appSrc.includes('validateStateShape(parsed)'),
+    'MEM-3 corrupt value quarantined under its own key');
+  // MEM-4 user sees failure + backup path in plain words
+  ok(appSrc.includes('لم أستطع قراءة ذاكرتك المحفوظة')
+    &&appSrc.includes('استرجع نسخة احتياطية من أدواتي'),
+    'MEM-4 failure shown plainly with backup path');
+  // MEM-5 shape gate rejects wrong schema/types whole
+  ok(!C.validateStateShape({version:99}).ok
+    &&!C.validateStateShape({evidence:'x'}).ok
+    &&!C.validateStateShape({nodes:{a:1}}).ok
+    &&!C.validateStateShape({evidence:[1]}).ok
+    &&!C.validateStateShape(null).ok
+    &&C.validateStateShape(C.emptyState()).ok,
+    'MEM-5 schema/shape gate rejects incompatible state');
+  // MEM-6 partial corruption no longer crashes migration
+  var crashed=false;
+  try{C.normalizeState({evidence:'x',nodes:{},links:5,
+    hypotheses:[],values:'x'});}catch(e){crashed=true;}
+  ok(!crashed,'MEM-6 partial corruption does not crash migration');
+  // MEM-7 snapshot before every whole-state replace
+  ok(appSrc.includes("snapshotBeforeReplace('before-restore')")
+    &&appSrc.includes("snapshotBeforeReplace('before-reset')")
+    &&appSrc.includes("snapshotBeforeReplace('before-undo-import')")
+    &&appSrc.includes("'state.bak'"),
+    'MEM-7 internal snapshot before restore/reset/undo');
+  // MEM-8 incompatible import refused with message, data intact
+  ok(appSrc.includes('obj.version>1')
+    &&appSrc.includes('لم ألمس بياناتك'),
+    'MEM-8 incompatible backup refused, current data untouched');
+  // MEM-9 two tabs: other tab save marks this one stale, blocked
+  ok(appSrc.includes("BroadcastChannel('plis-tabs')")
+    &&appSrc.includes('staleTab=true')
+    &&appSrc.includes('if(staleTab){'),
+    'MEM-9 second tab save blocks stale tab from overwriting');
+  // MEM-10 realistic 60 answers survive shape gate + round-trip
+  var stM=C.normalizeState(C.emptyState());
+  QUESTIONS.slice(0,60).forEach(function(q){
+    C.applyAnswer(stM,q,q.options[0],null);});
+  var round=JSON.parse(JSON.stringify(stM));
+  ok(C.validateStateShape(round).ok
+    &&C.normalizeState(Object.assign(C.emptyState(),round))
+      .evidence.length===stM.evidence.length
+    &&Object.keys(round.answers).length===60,
+    'MEM-10 60-answer state passes gate and round-trips lossless');
+  // MEM-11 corrupt value -> quarantine -> export is byte-identical
+  var corrupt='{corrupt!! ما عنديش فلوس ###';
+  var wrapper=JSON.stringify({at:'2026-12-28T00:00:00Z',why:'parse',raw:corrupt});
+  var appSrc2=require('fs').readFileSync(__dirname+'/app.js','utf8');
+  ok(C.quarantineExportText(wrapper)===corrupt
+    &&C.quarantineExportText('not-json-at-all')==='not-json-at-all'
+    &&C.quarantineExportText(null)===null
+    &&appSrc2.includes("idbGet('state.quarantine')")
+    &&appSrc2.includes('export-quarantine')
+    &&!appSrc2.includes("delete('state.quarantine')")
+    &&appSrc2.includes('attn.unshift'),
+    'MEM-11 quarantine export returns raw byte-identical, never deletes, backup reminder first');
+  // MEM-12 blocked write: no mutation, no success message (Instinct a)
+  ok(appSrc.includes('function writesBlocked()')
+    &&appSrc.includes("return {ok:false,blocked:true};")
+    &&appSrc.includes("return {ok:false,blocked:true,value:undefined};")
+    &&appSrc.includes('ما قدرتش نحفظ')
+    &&appSrc.includes('msg=blockedSaveMsg()')
+    &&appSrc.includes("if(writesBlocked()){toast(blockedSaveMsg());render();return;}"),
+    'MEM-12 blocked save mutates nothing and never wears success wording');
+  // MEM-13 {} and {foo:1} refused; legitimate empty/legacy accepted (Instinct b)
+  var legacyV1={version:1,createdAt:'2026-12-23T00:00:00Z',answers:{},
+    skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},
+    discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[]};
+  ok(!C.validateStateShape({}).ok
+    &&!C.validateStateShape({foo:1}).ok
+    &&!C.validateStateShape({version:1}).ok
+    &&!C.validateStateShape({version:1,foo:1,bar:2}).ok
+    &&C.validateStateShape(C.emptyState()).ok
+    &&C.validateStateShape(legacyV1).ok
+    &&C.validateStateShape(JSON.parse(JSON.stringify(legacyV1))).ok,
+    'MEM-13 empty/unknown objects refused, app-empty and legacy v1 states accepted');
+  // MEM-14 stale-tab warning is a persistent card, not a 3s toast (Instinct c)
+  ok(appSrc.includes("cardS.id='stale-tab-card'")
+    &&appSrc.includes('أعد فتح التطبيق الآن')
+    &&appSrc.includes("card.id='quarantine-card'"),
+    'MEM-14 blocked-write warnings persist as cards until reopen');
+  // MEM-15 unread memory never wears empty-state wording (Instinct)
+  ok(appSrc.includes("var LOAD_FAILED_TEXT='ما قدرتش نقرا ذاكرتك المحفوظة'")
+    &&appSrc.includes("if(loadFailed&&currentSec!=='tools')")
+    &&appSrc.includes('loadFailedHTML(titles[currentSec]')
+    &&appSrc.includes("loadFailed?'<span>'+LOAD_FAILED_TEXT+'</span>'")
+    &&appSrc.includes('}else if(loadFailed){')
+    &&appSrc.includes("if(loadFailed)return '<div class=\"empty\">'+LOAD_FAILED_TEXT")
+    &&appSrc.includes("(loadFailed?'؟':savedCount)")
+    &&appSrc.includes('لن أجهز حزمة من ذاكرة غير مقروءة'),
+    'MEM-15 loadFailed badge/hero/map/counters say unread, never empty');
+  // MEM-16 tools dot is warn, never green, beside unread-memory text (Instinct)
+  ok(appSrc.includes("'<div class=\"bridge-state\"><span class=\"dot '+(loadFailed?'warn':'green')+'\"></span>'")
+    &&!appSrc.includes('bridge-state"><span class="dot green"'),
+    'MEM-16 renderTools dot warn under loadFailed, green only when readable');
 })();
 
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
