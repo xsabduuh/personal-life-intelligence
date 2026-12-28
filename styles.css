@@ -305,3 +305,8 @@ details summary::-webkit-details-marker{display:none}
   *,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important}
   html{scroll-behavior:auto}
 }
+
+/* v49 interaction */
+.opt.selected{border-color:var(--violet);background:rgba(165,138,255,.14)}
+.benefit{border-color:rgba(66,201,138,.35)}
+input{font-size:16px}

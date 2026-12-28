@@ -12,7 +12,8 @@ var graphZoom=1, graphPanX=0, graphPanY=0; /* v47 عرض الخريطة فقط *
 var discFilter='all', memFilter='all', discDetail=null, memDetail=null, composerType=''; /* v34: الالتقاط كما هو أولاً، الترتيب لاحقاً أو أبداً */
 var homeMode=null; /* null | 'question' | 'capture' | 'impq' | 'followup' */
 var impqDismissed=false; /* «ليس الآن» لهذه الجلسة فقط، يعود عند الفتح القادم */
-var followupDismissed=false; /* نفس الشيء لسؤال «لماذا؟» الأعمق */
+var followupDismissed=false;
+var lastBenefit=null,lastFeedback=null,lastFollowup49=null; /* v49 */ /* نفس الشيء لسؤال «لماذا؟» الأعمق */
 
 /* ---------- IndexedDB (نفس v1 تماماً) ---------- */
 function idb(){return new Promise(function(res,rej){
@@ -384,6 +385,16 @@ function captureHTML(){
     +'<label>متى حدث؟ (إن كان في يوم آخر)</label>'
     +'<input type="date" id="cap-date">'
     +'</div></details>'
+    +'<details class="fold"><summary>هدف جديد؟ املأ ما تعرفه فقط</summary>'
+    +'<div class="fold-body">'
+    +'<label>الهدف</label><input id="gb-goal" placeholder="مثال: أتعلم الإنجليزية">'
+    +'<label>النتيجة التي تريدها (اختياري)</label><input id="gb-result">'
+    +'<label>متى تقريباً؟ (اختياري)</label><input id="gb-when">'
+    +'<label>ما عندك يساعدك؟ (اختياري)</label><input id="gb-resources">'
+    +'<label>ما قد يعيقك؟ (اختياري)</label><input id="gb-constraints">'
+    +'<label>أول خطوة صغيرة (اختياري)</label><input id="gb-step">'
+    +'<button class="btn" id="gb-save">احفظ الهدف</button>'
+    +'</div></details>'
     +'<button class="btn ghost" id="cap-back">رجوع</button>';
 }
 function saveCapture(type,txt,occurredAt){
@@ -395,6 +406,9 @@ function saveCapture(type,txt,occurredAt){
   var ev=r.value;
   if(state.evidence.length>before){
     save();
+    try{lastBenefit=C.interactionBenefit49(state,{text:txt});
+      lastFollowup49=ev?C.followupAfterCapture49(state,ev):null;
+      lastFeedback=null;}catch(e){}
     toast(ev&&ev.tags&&ev.tags.indexOf('inbox')>=0
       ?'حفظته كما هو. رتّبه متى شئت، أو اتركه.'
       :'تم الحفظ في ذاكرتك. سأربطه بما أعرفه.');
@@ -1180,7 +1194,14 @@ function bindDialogue(el){
    One prominent question, why it is asked in one simple line,
    studied options, free answer, skip that defers without
    punishment. Inside الآن والحوار، no new section. */
-function adaptiveState(){try{return C.adaptiveQuestions(state,QUESTIONS);}
+function adaptiveState(){try{
+    var plan=C.interactionPlan(state,QUESTIONS,{context:'entry'});
+    var items=plan.items.map(function(it){
+      it.candidate._gate=it.gate;it.candidate._options=it.options;
+      return it.candidate;});
+    return {candidates:items,top:items[0]||null,note:plan.note,
+      session:plan.session,pace:C.burdenBudget(state),
+      effort:plan.effort,capReached:plan.session.remaining<=0};}
   catch(e){return {candidates:[],top:null,note:'لا أسئلة مهمة الآن.',
     session:{answered:0,cap:3,remaining:3},capReached:false};}}
 function adaptiveHTML(aq){
@@ -1197,12 +1218,33 @@ function adaptiveHTML(aq){
       +'.</p>':'')
     +'<p class="muted">بجوابك: '+esc(c.effect)
     +' أجب برقاقة، أو اكتب، أو تخطَّ — التخطي يؤجله بلا عقاب.</p></details>';
-  c.options.forEach(function(o){
-    h+='<button class="opt" data-aq-answer="'+esc(c.id)
-      +'" data-opt-id="'+esc(o.id)+'">'+esc(o.label)+'</button>';});
-  h+='<details'+(c.options.length?'':' open')
+  var gate=c._gate||{},opts49=c._options||c.options;
+  if(gate.typeLabel)h+='<p class="muted">'+esc(gate.typeLabel)
+    +' · '+esc(gate.easiest||'')+'</p>';
+  if(gate.inferablePart)h+='<p class="muted">'+esc(gate.inferablePart)+'</p>';
+  if(gate.smartDefault&&gate.smartDefault.note)
+    h+='<p class="muted">'+esc(gate.smartDefault.note)+'</p>'
+      +(gate.smartDefault.label
+        ?'<button class="btn ghost" data-aq-default="'+esc(c.id)
+          +'" data-label="'+esc(gate.smartDefault.label)
+          +'">أكّد جوابي السابق</button>':'');
+  opts49.forEach(function(o){
+    h+=gate.multi
+      ?'<button class="opt" data-aq-multi-opt="'+esc(o.id)
+        +'" aria-pressed="false">'+esc(o.label)+'</button>'
+      :'<button class="opt" data-aq-answer="'+esc(c.id)
+        +'" data-opt-id="'+esc(o.id)+'">'+esc(o.label)+'</button>';});
+  if(gate.multi)h+='<button class="opt" data-aq-multi-opt="other" aria-pressed="false">شيء آخر — أكتبه أسفل</button>'
+    +'<button class="btn" data-aq-multi="'+esc(c.id)+'">أكّد اختياراتي</button>';
+  if(gate.type==='comparison')
+    h+='<button class="btn ghost" data-aq-skip="'+esc(c.id)+'">غير واضح لي بعد</button>';
+  var draft49=C.questionDraft49(state,c.id);
+  h+='<details'+(opts49.length&&gate.type!=='open'?'':' open')
     +'><summary>أكتب جوابي بنفسي</summary>'
-    +'<textarea id="aq-free" placeholder="جوابك بكلماتك…"></textarea>'
+    +(gate.type==='open'?'<p class="muted">مثال يساعدك: جملة واحدة عن وضعك الآن تكفي، بلا تفاصيل كثيرة.</p>':'')
+    +'<textarea id="aq-free" placeholder="جوابك بكلماتك…">'
+    +esc(draft49?draft49.text:'')+'</textarea>'
+    +(draft49?'<p class="muted">مسودتك محفوظة كما تركتها.</p>':'')
     +'<button class="btn" data-aq-free="'+esc(c.id)
     +'">إرسال جوابي</button></details>';
   h+='<div class="btn-row">'
@@ -1221,7 +1263,12 @@ function adaptiveHTML(aq){
 function bindAdaptive(root){
   function done(r){
     var out=r&&r.ok?r.value:null;
-    homeMode=null;if(r&&r.ok)save();
+    homeMode=null;if(r&&r.ok){save();
+      try{lastBenefit=C.interactionBenefit49(state,
+        {text:out&&out.evidence?out.evidence.body:''});
+        lastFeedback=out&&out.candidate
+          ?{id:out.candidate.id,source:out.candidate.source,
+            title:out.candidate.text}:null;}catch(e){}}
     toast(out&&out.closed==='needs-clarification'
       ?'سجلت جوابك كما هو، لكنه غامض — سأسألك توضيحه بدل تخمين قصدك.'
       :out?'سجلت جوابك وربطته بما جاء منه. شكراً.'
@@ -1239,6 +1286,35 @@ function bindAdaptive(root){
       done(orchestrateApply('answer-adaptive',function(st){
         return C.answerAdaptiveQuestion(st,b.dataset.aqFree,
           {freeText:txt},QUESTIONS);},txt));});});
+  root.querySelectorAll('[data-aq-multi-opt]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var on=b.classList.toggle('selected');
+      b.setAttribute('aria-pressed',on?'true':'false');});});
+  root.querySelectorAll('[data-aq-multi]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var labels=[];
+      root.querySelectorAll('[data-aq-multi-opt].selected')
+        .forEach(function(x){if(x.dataset.aqMultiOpt!=='other')
+          labels.push(x.textContent.trim());});
+      var freeEl=$('#aq-free');
+      if(freeEl&&freeEl.value.trim())labels.push(freeEl.value.trim());
+      if(!labels.length){toast('اختر واحداً على الأقل، أو اكتب بنفسك');return;}
+      done(orchestrateApply('answer-adaptive',function(st){
+        return C.answerAdaptiveQuestion(st,b.dataset.aqMulti,
+          {freeText:labels.join('، ')},QUESTIONS);},
+        labels.join('، ')));});});
+  root.querySelectorAll('[data-aq-default]').forEach(function(b){
+    b.addEventListener('click',function(){
+      done(orchestrateApply('answer-adaptive',function(st){
+        return C.answerAdaptiveQuestion(st,b.dataset.aqDefault,
+          {freeText:b.dataset.label},QUESTIONS);},b.dataset.label));});});
+  var aqFree=$('#aq-free');
+  if(aqFree)aqFree.addEventListener('change',function(){
+    var top=adaptiveState().top;if(!top)return;
+    var r=orchestrateApply('question-draft',function(st){
+      return C.saveQuestionDraft49(st,top.id,
+        {text:aqFree.value});});
+    if(r.ok)save();});
   root.querySelectorAll('[data-aq-skip]').forEach(function(b){
     b.addEventListener('click',function(){
       var r=orchestrateApply('skip-adaptive',function(st){
@@ -1316,6 +1392,61 @@ function bindStale(root){
       save();
       toast('حسناً، بعد شهر.');render();});});
 }
+
+function benefitHTML(){
+  var h='';
+  if(lastBenefit)h+='<div class="card benefit"><div class="step-label green">ماذا تغيّر بجوابك؟</div>'
+    +'<p>'+esc(lastBenefit.understood)+'</p>'
+    +'<p class="muted">'+esc(lastBenefit.stillMissing)+'</p>'
+    +'<p class="muted">'+esc(lastBenefit.nextStep)+'</p>'
+    +(lastFeedback?'<p class="muted">هل ساعدك هذا؟</p><div class="link-row">'
+      +[['helpful','نعم، مفيد'],['partial','مفيد جزئياً'],
+        ['not-helpful','غير مفيد'],['not-applicable','لا ينطبق على وضعي']]
+        .map(function(f){return '<button class="link-btn" data-ifb="'+f[0]+'">'+f[1]+'</button>';}).join('')
+      +'</div>':'')
+    +'</div>';
+  if(lastFollowup49)h+='<div class="card"><div class="step-label">سؤال متابعة واحد</div>'
+    +'<p class="step-title">'+esc(lastFollowup49.text)+'</p>'
+    +'<p class="muted">'+esc(lastFollowup49.why)+'</p>'
+    +'<textarea id="fu49-text" placeholder="بكلماتك، جملة واحدة تكفي…"></textarea>'
+    +'<button class="btn" id="fu49-send">إرسال</button>'
+    +'<button class="btn ghost" id="fu49-later">ليس الآن</button></div>';
+  return h;}
+function bindBenefit(root){
+  root.querySelectorAll('[data-ifb]').forEach(function(b){
+    b.addEventListener('click',function(){
+      if(!lastFeedback)return;
+      var r=orchestrateApply('interaction-feedback',function(st){
+        return C.recordInteractionFeedback49(st,
+          {targetId:lastFeedback.id,source:lastFeedback.source,
+           targetTitle:lastFeedback.title,rating:b.dataset.ifb});});
+      if(!r.ok)return;save();lastFeedback=null;
+      toast('شكراً — أستعمله لتحسين أسئلتي، لا لإثبات شيء عنك.');
+      render();});});
+  var fs=$('#fu49-send');
+  if(fs)fs.addEventListener('click',function(){
+    var txt=$('#fu49-text').value.trim();
+    if(!txt){toast('اكتب جملة واحدة أولاً');return;}
+    lastFollowup49=null;saveCapture('',txt);render();});
+  var fl=$('#fu49-later');
+  if(fl)fl.addEventListener('click',function(){
+    lastFollowup49=null;render();});}
+function understandingHTML(){
+  var prog;try{prog=C.progressiveUnderstanding(state);}
+  catch(e){return '';}
+  var h='<div class="sec-label">ما أصبحت أفهمه عنك</div>'
+    +'<div class="card"><p class="b">'+esc(prog.currentLabel)+'</p>'
+    +'<p class="muted">'+esc(prog.note)+'</p>';
+  prog.levels.forEach(function(l){
+    h+='<details class="fold"><summary>'+esc(l.label)
+      +(l.reached?' · وصلنا إليه':'')+'</summary>'
+      +'<div class="fold-body">'
+      +(l.knownItems.length?'<p class="muted">أعرفه: '
+        +esc(l.knownItems.join('، '))+'</p>':'')
+      +(l.missingItems.length?'<p class="muted">ما زلت أحتاج فهمه: '
+        +esc(l.missingItems.join('، '))+'</p>':'')
+      +'</div></details>';});
+  return h+'</div>';}
 function renderNow(){
   var el=$('#sec-now');
   var answered=Object.keys(state.answers).length;
@@ -1435,6 +1566,7 @@ function renderNow(){
       +'<button class="link-btn" id="home-disc">الاكتشافات</button>';
     h+='<div class="link-row">'+extraChips+'</div>';
   }
+  h+=benefitHTML();
   h+=bannerHTML;
 
   /* سؤال اليوم: واحد فقط، إن لم يكن هو الخطوة نفسها */
@@ -1590,7 +1722,7 @@ function renderNow(){
   }
   h+='</div></details>';
   el.innerHTML=h;
-  bindQuestions(el);bindDiscoveryActions(el,locals);bindImpQuestion(el);bindFollowup(el);bindAdaptive(el);bindDecisionActions(el);bindProactiveActions(el);
+  bindQuestions(el);bindDiscoveryActions(el,locals);bindImpQuestion(el);bindFollowup(el);bindAdaptive(el);bindBenefit(el);bindDecisionActions(el);bindProactiveActions(el);
   var bind=function(id,fn){var n=$(id);if(n)n.addEventListener('click',fn);};
   bind('#go-settings',function(){show('tools');
     var t=document.getElementById('tools');if(t)t.scrollIntoView({behavior:'smooth'});});
@@ -1625,6 +1757,20 @@ function renderNow(){
   bind('#go-deep',function(){show('tools');
     var t=document.getElementById('tools');if(t)t.scrollIntoView({behavior:'smooth'});});
   bind('#cap-back',function(){homeMode=null;render();});
+  bind('#gb-save',function(){
+    var fields={goal:$('#gb-goal').value,result:$('#gb-result').value,
+      when:$('#gb-when').value,resources:$('#gb-resources').value,
+      constraints:$('#gb-constraints').value,
+      'first-step':$('#gb-step').value};
+    if(!fields.goal.trim()){toast('اكتب الهدف أولاً');return;}
+    var r=orchestrateApply('goal-batch',function(st){
+      return C.batchGoalCapture49(st,fields);},fields.goal);
+    if(!r.ok)return;save();
+    try{lastBenefit=r.value.benefit;
+      lastFollowup49=C.followupAfterCapture49(state,
+        r.value.created[0]);}catch(e){}
+    homeMode=null;toast('حفظت هدفك وربطته بمواردك وقيودك.');
+    render();});
   bind('#cap-add',function(){
     var txt=$('#cap-text').value.trim();if(!txt){toast('اكتب شيئاً أولاً');return;}
     saveCapture($('#cap-type').value,txt,$('#cap-date').value||null);homeMode=null;render();});
@@ -4012,7 +4158,7 @@ function renderMemory(){
         +'<span class="chev">'+ICON.chev+'</span></button>';});
   }
 
-  if(!memSearch)h+=personalModelHTML();
+  if(!memSearch)h+=understandingHTML()+personalModelHTML();
   h+='<div class="sec-label">خريطة علاقاتي</div>'
     +'<p class="muted">ترى هنا كيف ترتبط الأشياء في حياتك ببعضها. '
     +'اضغط أي شيء لترى ما يرتبط به، أو اختر شيئين لترى الطريق بينهما.</p>'

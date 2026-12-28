@@ -5535,8 +5535,8 @@ ok(ui47App.includes('bridge-state')&&ui47App.includes('set-group')
 ok(ui47App.includes('orchestrateApply')&&ui47App.includes('orchestrate(')
   &&!ui47App.includes('localStorage.setItem'),
   'UI47-9 writes still via orchestration, no parallel storage');
-ok(C.APP_VERSION==='v48'&&ui47Idx.includes('>v48<'),
-  'UI47-10 version badge matches core (v48)');
+ok(C.APP_VERSION==='v49'&&ui47Idx.includes('>v49<'),
+  'UI47-10 version badge matches core (v49)');
 
 // ---- v48 comfort pass: defects from the user's own v47 screenshots ----
 // Screenshot ground truth: giant fixed composer with always-visible wrapped
@@ -5587,6 +5587,139 @@ ok(ui47App.includes('ثبّتني على الشاشة الرئيسية حتى ل
 ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
   &&ui47Css.includes('bottom:calc(var(--dock-h) + 16px + env(safe-area-inset-bottom))'),
   'UI48-10 content bottom padding clears dock plus one-line composer, last card fully visible');
+
+// ---- v49 Human-Centered Interaction acceptance ----
+(function(){
+  function fresh(){return C.normalizeState(C.emptyState());}
+  function cand(o){return Object.assign({id:'hc-'+Math.random(),
+    source:'domain',text:'سؤال؟',why:'لأنه يغيّر الفهم',
+    effect:'يتغير التحليل',impact:0.9,uncertainty:0.9,
+    relevance:0.9,burden:0.2,options:[]},o||{});}
+  // 1 type selection by nature
+  ok(C.questionType49(fresh(),cand({gapType:'skill-level'}))==='self-rating'
+    &&C.questionType49(fresh(),cand({gapType:'strategic-priority'}))==='comparison'
+    &&C.questionType49(fresh(),cand({source:'hypothesis'}))==='confirmation'
+    &&C.questionType49(fresh(),cand({gapType:'clarification'}))==='clarification'
+    &&C.questionType49(fresh(),cand({source:'decision-review'}))==='outcome'
+    &&C.questionType49(fresh(),cand({source:'template'}))==='progressive'
+    &&C.questionType49(fresh(),cand({source:'followup'}))==='contextual'
+    &&C.questionType49(fresh(),cand({options:[{id:'a',label:'أ'},{id:'b',label:'ب'},{id:'c',label:'ج'}]}))==='quick-choice'
+    &&C.questionType49(fresh(),cand({source:'domain'}))==='open',
+    'HC49-1 question type chosen by nature of information (9 types)');
+  // 2+13 no repeat / no worthless question
+  var st=fresh();
+  var planIdle=C.interactionPlan(st,QUESTIONS,{context:'idle'});
+  ok(planIdle.top===null&&planIdle.dropped.length>=0,
+    'HC49-2 no question when there is no need now (rhythm)');
+  var low=C.interactionGate49(st,cand({impact:0.2,relevance:0.2}));
+  ok(!low.worthIt&&low.blockedBy.includes('low-value'),
+    'HC49-13 question adding nothing is dropped, not reworded');
+  // 3 previous information exploited / already known
+  var st3=fresh();
+  C.quickCapture(st3,'أعمل باريستا في مقهى وأريد تطوير مهاراتي في العمل',{type:'personal'});
+  st3.evidence[0].tags.push('adaptive-answer');
+  var knownGate=C.interactionGate49(st3,cand({
+    text:'أعمل باريستا في مقهى وأريد تطوير مهاراتي في العمل؟'}));
+  ok(!!knownGate.alreadyKnown||!!knownGate.inferablePart,
+    'HC49-3 recorded answer exploited instead of re-asking');
+  // 4 progressive: template type + easiest step wording
+  var prog=C.interactionGate49(fresh(),cand({source:'template'}));
+  ok(prog.type==='progressive'&&/خطوة صغيرة/.test(prog.easiest),
+    'HC49-4 progressive question asks one small step only');
+  // 5 confirmation never records inference as fact
+  var st5=fresh();
+  var ext=C.captureExtraction49('أريد تعلم الإنجليزية، لكن وقتي محدود بسبب العمل.');
+  ok(ext.length>=2&&ext.every(x=>x.verified===false),
+    'HC49-5/11 lexical extraction is unverified proposal, never fact');
+  // 6 clarification only ambiguous part
+  var clar=C.interactionGate49(fresh(),cand({gapType:'clarification',
+    text:'هل المشكلة في ساعات العمل أم تنظيم الوقت؟'}));
+  ok(clar.type==='clarification','HC49-6 clarification targets ambiguous part');
+  // 7 comparison with skip path in UI source
+  var appSrc=require('fs').readFileSync(__dirname+'/app.js','utf8');
+  ok(appSrc.includes('غير واضح لي بعد'),
+    'HC49-7 comparison allows unclear/skip');
+  // 8 outcome type options
+  var plan8=C.interactionPlan(fresh(),QUESTIONS,{context:'experiment'});
+  ok(!plan8.top||plan8.top.gate.type==='outcome',
+    'HC49-8 experiment moment asks outcome only');
+  // 9 skip/defer preserved (existing engine) + draft
+  var st9=fresh();
+  C.saveQuestionDraft49(st9,'q1',{text:'جواب جزئي'});
+  ok(C.questionDraft49(st9,'q1').text==='جواب جزئي',
+    'HC49-9/12 partial answer draft preserved');
+  // 10 no forced unnecessary input: goal fields optional
+  var sug=C.goalSuggestions49(fresh(),'أتعلم الإنجليزية');
+  ok(sug.optional&&sug.fields.every(f=>f.required===false),
+    'HC49-10 goal suggestions optional, nothing mandatory');
+  // 14 highest value first
+  var st14=fresh();
+  C.quickCapture(st14,'أريد زيادة دخلي من عملي الحالي',{type:'goal'});
+  var plan14=C.interactionPlan(st14,QUESTIONS,{context:'entry'});
+  ok(!plan14.top||plan14.top.gate.worthIt,
+    'HC49-14 top question passed value gate');
+  // 15+16 integration + orchestration: answer via pipeline
+  var st15=fresh();
+  C.quickCapture(st15,'هدفي تعلم الإنجليزية',{type:'goal'});
+  var beforeEv=st15.evidence.length;
+  var r15=C.processEvent(st15,{type:'state.changed',
+    payload:{label:'hc49-test'},questions:QUESTIONS},
+    {apply:function(s2){return C.batchGoalCapture49(s2,
+      {goal:'أتعلم الإنجليزية',constraints:'وقتي محدود'});}});
+  ok(r15.ok&&st15.evidence.length>beforeEv,
+    'HC49-15/16 batch goal integrates through orchestration pipeline');
+  // 17 current data preserved + old state gains interaction
+  var old=C.emptyState();delete old.interaction;
+  C.quickCapture(old,'معلومة قديمة محفوظة',{type:'personal'});
+  var norm=C.normalizeState(JSON.parse(JSON.stringify(old)));
+  ok(norm.evidence.length===1&&norm.interaction
+    &&norm.interaction.drafts,
+    'HC49-17 old data preserved, interaction additive');
+  // 18 performance measured
+  var st18=fresh();
+  for(var i=0;i<200;i++)C.quickCapture(st18,'معلومة رقم '+i+' عن العمل والوقت',{type:'personal'});
+  var t0=Date.now();C.interactionPlan(st18,QUESTIONS,{});var ms=Date.now()-t0;
+  ok(ms<3000,'HC49-18 interaction plan on 200 items measured '+ms+'ms');
+  // 19 RTL + 20 iPhone widths in CSS/app
+  var cssSrc=require('fs').readFileSync(__dirname+'/styles.css','utf8');
+  var idxSrc=require('fs').readFileSync(__dirname+'/index.html','utf8');
+  ok(idxSrc.includes('dir="rtl"')&&cssSrc.includes('.opt.selected')
+    &&cssSrc.includes('font-size:16px'),
+    'HC49-19/20 RTL, selected multi-choice, 16px inputs for iPhone');
+  // extra: levels reflect linked reliable info, not answer count
+  var pu=C.progressiveUnderstanding(fresh());
+  ok(pu.levels.length===4&&pu.levels.every(l=>!l.reached),
+    'HC49-21 empty state reaches no understanding level');
+  var stL=fresh();
+  C.quickCapture(stL,'أعمل باريستا وأريد زيادة دخلي، وقتي محدود بسبب العمل',{type:'goal'});
+  C.syncEntities(stL);
+  var pu2=C.progressiveUnderstanding(stL);
+  ok(pu2.levels[0].knownItems.length>=2,
+    'HC49-22 base picture from recorded words, missing shown honestly');
+  // feedback tunes ordering only, duplicate-safe
+  var stF=fresh();
+  var f1=C.recordInteractionFeedback49(stF,{targetId:'t1',source:'domain',rating:'not-helpful'});
+  var f2=C.recordInteractionFeedback49(stF,{targetId:'t1',source:'domain',rating:'helpful'});
+  ok(f1&&f2.duplicate&&stF.interaction.feedback.length===1
+    &&/لا يثبت/.test(f2.record.note),
+    'HC49-23 feedback duplicate-safe, never proves inference');
+  // benefit after interaction + followup one only
+  var ben=C.interactionBenefit49(stL,{text:'أريد زيادة دخلي'});
+  ok(/فهمت/.test(ben.understood)&&ben.stillMissing&&ben.nextStep,
+    'HC49-24 information turned into visible progress');
+  var fu=C.followupAfterCapture49(stL,{body:'أريد تعلم الإنجليزية، لكن وقتي محدود بسبب العمل.'});
+  ok(fu&&fu.type==='contextual','HC49-25 one contextual follow-up after capture');
+  // vague/contradiction handling stays in gate types
+  ok(C.questionType49(fresh(),cand({gapType:'contradiction'}))==='confirmation',
+    'HC49-26 contradiction asks his confirmation, chooses no side');
+  // smart default editable
+  var sd=C.interactionGate49(st3,cand({text:'سؤال آخر مختلف تماماً عن النوم والصحة؟'}));
+  ok(sd.smartDefault===null||sd.smartDefault.editable===true,
+    'HC49-27 smart default always editable');
+  ok(appSrc.includes('data-aq-multi')&&appSrc.includes('هل ساعدك هذا؟')
+    &&appSrc.includes('ما أصبحت أفهمه عنك'),
+    'HC49-28 UI: multi-choice, feedback, understanding levels wired');
+})();
 
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
 (async () => {

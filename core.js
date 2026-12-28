@@ -3,11 +3,11 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v48'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v49'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
-  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null},revalidationStates:{},reconcileQueue:[],silentLinkStates:{},questionPace:[],insights:[],pipelineLog:[],knowledgeGaps:[],questionRecords:[],learningRecords:[],personalModelHistory:[],strategicReviews:[],resourceReviews:[],scenarios:[],proactiveInitiatives:[],unified:{version:1,lastRun:null,conflicts:[],mergedInsights:[]},validation:{version:1,currentRuleVersion:'rules-v46.1',feedback:[],ruleHistory:[],learningQuality:[],acceptedBaseline:null}};}
+  function emptyState(){return {version:1,createdAt:new Date().toISOString(),answers:{},skipped:{},evidence:[],nodes:[],links:[],hypotheses:{},values:{},discoveries:{dismissed:{},accepted:{}},experiments:[],imported:[],inferences:[],followupSkipped:{},entities:[],entityMergeRejections:{},linkRejections:{},signalStates:{},dialogue:[],questionStates:{},questionSession:{},opportunityStates:{},decisions:[],outcomes:[],backupInfo:{lastBackupAt:null,lastSessionAt:null,lastImportAt:null},revalidationStates:{},reconcileQueue:[],silentLinkStates:{},questionPace:[],insights:[],pipelineLog:[],knowledgeGaps:[],questionRecords:[],learningRecords:[],personalModelHistory:[],strategicReviews:[],resourceReviews:[],scenarios:[],proactiveInitiatives:[],unified:{version:1,lastRun:null,conflicts:[],mergedInsights:[]},interaction:{drafts:{},feedback:[],followups:[]},validation:{version:1,currentRuleVersion:'rules-v46.1',feedback:[],ruleHistory:[],learningQuality:[],acceptedBaseline:null}};}
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
@@ -314,6 +314,10 @@
     state.questionStates=state.questionStates||{};
     state.questionSession=state.questionSession||{};
     state.questionPace=Array.isArray(state.questionPace)?state.questionPace:[];
+    state.interaction=(state.interaction&&typeof state.interaction==='object')?state.interaction:{drafts:{},feedback:[],followups:[]};
+    if(!state.interaction.drafts||typeof state.interaction.drafts!=='object')state.interaction.drafts={};
+    if(!Array.isArray(state.interaction.feedback))state.interaction.feedback=[];
+    if(!Array.isArray(state.interaction.followups))state.interaction.followups=[];
     state.opportunityStates=state.opportunityStates||{};
     state.decisions=Array.isArray(state.decisions)?state.decisions:[];
     state.decisions.forEach(function(d){
@@ -14002,6 +14006,449 @@
           +' إشارة مرتبطة بقواعد وسجلات.']};
   }
 
+  /* ---- v49: Human-Centered Intelligence & Adaptive Interaction ----
+     A layer ABOVE the existing engines (v37 questions, v40
+     learning, v38 decisions, v39 opportunities, v41 strategic,
+     v42 resources, v43 scenarios, v44 proactive, v45 unified,
+     v46 validation), never beside them: candidates still come
+     from adaptiveQuestions, answers still travel
+     answerAdaptiveQuestion inside the orchestration pipeline.
+     What this layer adds: before any question is shown it
+     declares what information is needed, why, whether recorded
+     words already answer it or part can be inferred, whether
+     it is needed now, the easiest way to get it, and whether
+     it is worth his effort. Question TYPE is chosen by the
+     nature of the information (quick choice / progressive /
+     self-rating / open / confirmation / clarification /
+     comparison / contextual / outcome). Effort is measured
+     from his real pace (consecutive, skipped, answered,
+     similar repeats, new information per question); a question
+     that adds nothing is demoted or dropped, never reworded
+     and re-asked. Understanding grows in four declared levels
+     reflecting reliable, linked, usable information — never a
+     count of answered questions, never a personality class.
+     Lexical extraction from quick capture stays an unverified
+     proposal until he confirms; satisfaction feedback tunes
+     ordering/presentation only and never proves an inference. */
+  var INTERACTION_TYPE_AR={'quick-choice':'اختيار سريع',
+    progressive:'خطوة بعد خطوة','self-rating':'تقييمك بنفسك',
+    open:'بكلماتك',confirmation:'تأكيد منك',
+    clarification:'توضيح صغير',comparison:'أيّهما أهم؟',
+    contextual:'من كلامك السابق',outcome:'ماذا حدث فعلاً؟'};
+  var FEEDBACK49_AR={helpful:'نعم، مفيد',partial:'مفيد جزئياً',
+    'not-helpful':'غير مفيد','not-applicable':'لا ينطبق على وضعي'};
+  function interactionState(state){
+    if(!state.interaction||typeof state.interaction!=='object')
+      state.interaction={drafts:{},feedback:[],followups:[]};
+    var it=state.interaction;
+    if(!it.drafts||typeof it.drafts!=='object')it.drafts={};
+    if(!Array.isArray(it.feedback))it.feedback=[];
+    if(!Array.isArray(it.followups))it.followups=[];
+    return it;}
+  function liveFacts49(state){
+    return (state.evidence||[]).filter(function(e){
+      return e&&e.status!=='deleted'&&!e.supersededBy;});}
+  /* Type by nature of the information needed, declared rules. */
+  function questionType49(state,c){
+    if(!c)return 'open';
+    var gt=c.gapType||'',src=c.source||'';
+    if(gt==='clarification'||src==='reasoning-gap'
+      &&/هل|أي/.test(c.text||''))return 'clarification';
+    if(gt==='strategic-priority')return 'comparison';
+    if(src==='decision-review'||src==='learning'
+      ||src==='lesson')return 'outcome';
+    if(gt==='skill-level')return 'self-rating';
+    if(src==='hypothesis'||src==='signal'
+      ||gt==='contradiction')return 'confirmation';
+    if(src==='template')return 'progressive';
+    if(src==='followup'||src==='entity'
+      ||src==='blind-spot')return 'contextual';
+    if((c.options||[]).length>=3)return 'quick-choice';
+    if(src==='domain'||src==='bank'||src==='imported')
+      return (c.options||[]).length>=2?'quick-choice':'open';
+    return (c.options||[]).length?'quick-choice':'open';}
+  function typeOptions49(c,type){
+    var opts=(c.options||[]).slice();
+    if(type==='confirmation'){
+      var base=[{id:'yes',label:'نعم',tags:['confirm-yes']},
+        {id:'no',label:'لا',tags:['confirm-no']},
+        {id:'partial',label:'جزئياً',tags:['confirm-partial']},
+        {id:'changed',label:'تغيّر الأمر',tags:['confirm-changed']}];
+      /* keep engine options that carry relations (hypothesis
+         test / signal status) — his word must still close the
+         loop it came from; confirmation wording only when the
+         engine gave no closing option */
+      var closing=opts.some(function(o){
+        return o.relation||o.signalStatus;});
+      return closing?opts:base;}
+    if(type==='self-rating')
+      return ['مبتدئ','متوسط','جيد','متقدم'].map(function(l,i){
+        return {id:'rate-'+(i+1),label:l,
+          tags:['self-rating','skill-level']};});
+    if(type==='outcome'&&!opts.length)
+      return [{id:'done-full',label:'نفذتها بالكامل',tags:['outcome']},
+        {id:'done-part',label:'نفذت جزءاً منها',tags:['outcome']},
+        {id:'done-none',label:'لم أنفذها',tags:['outcome']}];
+    if(type==='comparison'&&opts.length<2){
+      var parts=String(c.text||'').split(/أم| أو /)
+        .map(function(x){return x.trim();}).filter(Boolean);
+      if(parts.length>=2)return parts.slice(0,2).map(function(p,i){
+        return {id:'cmp-'+i,label:p.slice(0,60),tags:['priority']};});}
+    return opts;}
+  /* Does recorded information already answer this, wholly or
+     in part? Declared lexical check over his live words: a
+     strong keyword overlap with a FACT answer means asking
+     again would waste his effort. */
+  function alreadyKnown49(state,c){
+    var kw=keywordsOf(c.text||'').filter(function(k){
+      return k.length>=4;});
+    if(kw.length<3)return {known:false,partial:null};
+    var best=null,bestShared=0;
+    liveFacts49(state).forEach(function(e){
+      if(classifyEvidence(e)!=='FACT')return;
+      if((e.tags||[]).indexOf('adaptive-answer')<0
+        &&e.type!=='goal'&&e.type!=='personal')return;
+      var shared=kw.filter(function(k){
+        return normalizeText(e.body||'').indexOf(
+          normalizeText(k))>=0;}).length;
+      if(shared>bestShared){bestShared=shared;best=e;}});
+    var ratio=bestShared/kw.length;
+    if(best&&ratio>=0.75)
+      return {known:true,evidenceId:best.id,
+        note:'عندك جواب مسجل عن هذا أصلاً: «'
+          +String(best.body).slice(0,80)+'»'};
+    if(best&&ratio>=0.45)
+      return {known:false,partial:{evidenceId:best.id,
+        note:'جزء من الجواب عندي من كلامك: «'
+          +String(best.body).slice(0,80)
+          +'» — أسألك عن الباقي فقط.'}};
+    return {known:false,partial:null};}
+  function smartDefault49(state,c){
+    var known=alreadyKnown49(state,c);
+    if(known.partial)return {label:null,
+      note:known.partial.note,editable:true};
+    var prev=liveFacts49(state).filter(function(e){
+      return (e.tags||[]).indexOf('adaptive-answer')>=0
+        &&normalizeText(e.title||'')===normalizeText(c.text||'');})
+      .slice(-1)[0];
+    if(prev)return {label:prev.body,editable:true,
+      note:'جوابك السابق: «'+String(prev.body).slice(0,80)
+        +'» — عدّله إن تغيّر، أو أكّده كما هو.'};
+    return null;}
+  function effortProfile49(state,nowIso){
+    var now=nowIso?new Date(nowIso).getTime():Date.now();
+    var pace=state.questionPace||[];
+    var consecutive=0;
+    for(var i=pace.length-1;i>=0;i--){
+      if(pace[i].kind==='answered')consecutive++;
+      else break;}
+    var week=now-7*86400000,answered=0,skipped=0;
+    pace.forEach(function(p){
+      var t=new Date(p.at).getTime();
+      if(isNaN(t)||t<week||t>now)return;
+      if(p.kind==='answered')answered++;
+      else if(p.kind==='skipped'||p.kind==='silenced')skipped++;});
+    var session=questionSession(state,nowIso);
+    var fb=interactionState(state).feedback;
+    var notHelpful=fb.filter(function(f){
+      return f.rating==='not-helpful'
+        ||f.rating==='not-applicable';}).length;
+    return {consecutiveAnswered:consecutive,
+      answeredLastWeek:answered,skippedLastWeek:skipped,
+      sessionAnswered:session.answered,sessionCap:session.cap,
+      sessionRemaining:session.remaining,
+      quiet:burdenBudget(state,nowIso).quiet,
+      notHelpfulFeedback:notHelpful,
+      note:session.remaining<=0
+        ?'أجبت عن أسئلة اليوم؛ أتركك ليومك.'
+        :skipped>=3&&skipped>answered
+          ?'لاحظت أن الأسئلة كثرت عليك، فلا أعرض إلا ما يغيّر شيئاً فعلاً.'
+          :'أسأل فقط ما يغيّر فهمي أو قراراً عندك.'};}
+  /* The pre-question gate: need / why / importance / already
+     known / inferable part / needed now / easiest way / worth
+     the effort. A candidate failing the gate is not shown. */
+  function interactionGate49(state,c,opts){
+    opts=opts||{};
+    var type=questionType49(state,c);
+    var known=alreadyKnown49(state,c);
+    var impact=c.impact!=null?c.impact:0.6;
+    var relevance=c.relevance!=null?c.relevance:0.7;
+    var burden=c.burden!=null?c.burden:0.2;
+    var effort=effortProfile49(state,opts.nowIso);
+    var reasons=[];
+    if(known.known)reasons.push('already-known');
+    if(impact<0.45&&relevance<0.5)reasons.push('low-value');
+    if(effort.sessionRemaining<=0)reasons.push('daily-cap');
+    if(effort.quiet&&impact<0.85)reasons.push('quiet-pace');
+    var ctx=opts.context||'entry';
+    if(ctx==='idle')reasons.push('no-need-now');
+    if(ctx==='contradiction'&&type!=='clarification'
+      &&type!=='confirmation')reasons.push('wrong-moment');
+    if(ctx==='experiment'&&type!=='outcome')
+      reasons.push('wrong-moment');
+    var worth=reasons.length===0;
+    return {type:type,typeLabel:INTERACTION_TYPE_AR[type],
+      need:(c.gap&&c.gap.unknown)||c.text,
+      why:c.why||'جوابه يغيّر ما أفهمه عنك.',
+      importance:impact>=0.85?'عالية: قد يغيّر قراراً أو فهماً أساسياً'
+        :impact>=0.65?'متوسطة: يوضّح شيئاً يؤثر في تحليلي'
+        :'خفيفة: يكمّل الصورة فقط',
+      alreadyKnown:known.known?known.note:null,
+      inferablePart:known.partial?known.partial.note:null,
+      neededNow:worth,
+      easiest:type==='open'?'اكتب بكلماتك، جملة واحدة تكفي'
+        :type==='self-rating'?'لمسة واحدة على مستواك'
+        :type==='progressive'?'خطوة صغيرة واحدة الآن، والتفصيل لاحقاً إن أضاف قيمة'
+        :'لمسة واحدة على اختيار، أو اكتب بنفسك',
+      effortWord:burden<=0.2?'جهد صغير جداً'
+        :burden<=0.35?'جهد صغير':'يحتاج تفكيراً قصيراً',
+      worthIt:worth,blockedBy:reasons,
+      multi:type==='quick-choice'
+        &&(c.gapType==='decision-alternatives'
+          ||/أكثر شيء|ما الذي يعيق/.test(c.text||'')),
+      smartDefault:smartDefault49(state,c)};}
+  function similarQuestion49(a,b){
+    var ka=keywordsOf(a.text||'').filter(function(k){
+      return k.length>=4;});
+    var kb=keywordsOf(b.text||'').filter(function(k){
+      return k.length>=4;});
+    if(ka.length<3||kb.length<3)return false;
+    var shared=ka.filter(function(k){return kb.indexOf(k)>=0;}).length;
+    return shared/Math.min(ka.length,kb.length)>=0.7;}
+  /* One plan: gated, typed, deduplicated by meaning (not only
+     wording), ordered by declared value with feedback demotion
+     for sources he marked not helpful. Internal order only. */
+  function interactionPlan(state,questions,opts){
+    opts=opts||{};
+    var aq=adaptiveQuestions(state,questions||[],opts);
+    var fb=interactionState(state).feedback;
+    var demotedSources={};
+    fb.forEach(function(f){
+      if((f.rating==='not-helpful'
+        ||f.rating==='not-applicable')&&f.source)
+        demotedSources[f.source]=(demotedSources[f.source]||0)+1;});
+    var kept=[],dropped=[];
+    (aq.candidates||[]).forEach(function(c){
+      var gate=interactionGate49(state,c,opts);
+      var item={candidate:c,gate:gate,
+        options:typeOptions49(c,gate.type)};
+      if(!gate.worthIt){dropped.push({id:c.id,
+        blockedBy:gate.blockedBy});return;}
+      if(kept.some(function(k){
+        return similarQuestion49(k.candidate,c);})){
+        dropped.push({id:c.id,blockedBy:['similar-repeat']});
+        return;}
+      kept.push(item);});
+    kept.sort(function(a,b){
+      var sa=(a.candidate.voi?a.candidate.voi.score:0)
+        -(demotedSources[a.candidate.source]||0)*0.15;
+      var sb=(b.candidate.voi?b.candidate.voi.score:0)
+        -(demotedSources[b.candidate.source]||0)*0.15;
+      return sb-sa;});
+    var effort=effortProfile49(state,opts.nowIso);
+    return {top:kept[0]||null,items:kept,dropped:dropped,
+      effort:effort,session:aq.session,note:kept.length
+        ?'سؤال واحد فقط، اخترته لأنه الأعلى قيمة بأقل جهد.'
+        :'لا سؤال يستحق وقتك الآن — ما عندي يكفي، أو الباقي لا يغيّر شيئاً.'};}
+  /* Four levels of understanding from reliable, linked, usable
+     information. Declared criteria per level; a level is
+     reached only when its information exists AND is connected
+     (entities/links/outcomes), never by answering N questions. */
+  function progressiveUnderstanding(state,nowIso){
+    var facts=liveFacts49(state).filter(function(e){
+      return classifyEvidence(e)==='FACT';});
+    function has(words,types,domains){
+      return facts.some(function(e){
+        if(types&&types.indexOf(e.type)>=0)return true;
+        if(domains&&domains.indexOf(e.domain)>=0
+          &&words.some(function(w){
+            return normalizeText(e.body||'').indexOf(
+              normalizeText(w))>=0;}))return true;
+        return words.some(function(w){
+          return normalizeText(e.body||'').indexOf(
+            normalizeText(w))>=0;});});}
+    var goals=facts.filter(function(e){return e.type==='goal';});
+    var outcomes=(state.outcomes||[]).filter(function(o){
+      return o&&o.actual;});
+    var linked=facts.filter(function(e){
+      return (e.entityIds||[]).length;}).length;
+    var levels=[
+      {key:'base',label:'الصورة الأساسية',items:[
+        {label:'عملك أو دراستك',known:has(['عمل','وظيفة','دراسة','أدرس','أعمل'],null,['work'])},
+        {label:'هدفك الحالي',known:goals.length>0},
+        {label:'ما يهمك',known:has(['أريد','يهمني','أحب','اهتمام'],null,['goals','thinking'])},
+        {label:'مواردك المتاحة',known:has(['دخل','راتب','مال','مهارة','وقت متاح'],null,['money'])},
+        {label:'أهم قيد عندك',known:has(['لا أستطيع','يمنعني','محدود','قيد','صعب'],null,['environment','time'])}]},
+      {key:'circumstances',label:'فهم ظروفك',items:[
+        {label:'وقتك المتاح فعلاً',known:has(['ساعة','وقتي','يومياً','أسبوعياً'],null,['time'])},
+        {label:'وضع كل هدف الآن',known:goals.length>0&&has(['بدأت','وصلت','الآن','حالياً'],null,['goals'])},
+        {label:'تحدٍّ يتكرر عندك',known:has(['كل مرة','دائماً','يتكرر','مرة أخرى'],null,null)},
+        {label:'مهاراتك ومستواها',known:has(['أجيد','مستواي','أتقن','مهارة'],null,['learning','work'])},
+        {label:'ما يساعدك أو يعيقك',known:has(['يساعدني','يعيقني','يدعمني','يمنعني'],null,null)}]},
+      {key:'patterns',label:'فهم أنماطك',items:[
+        {label:'طريقتك في القرار',known:(state.decisions||[]).length>0},
+        {label:'استمرارك وتوقفك المسجل',known:outcomes.length>=2},
+        {label:'نتائج تجاربك السابقة',known:outcomes.length>=1},
+        {label:'ظروف نجاحك أو فشلك',known:(state.learningRecords||[]).some(function(r){
+          return r.status==='SUPPORTED'||r.status==='CANDIDATE';})},
+        {label:'تناقضات أهدافك ومواردك',known:goals.length>0&&linked>0}]},
+      {key:'strategic',label:'الذكاء الاستراتيجي',items:[
+        {label:'علاقات أهدافك ببعضها',known:goals.length>=2&&linked>=2},
+        {label:'أولويات متعارضة',known:(state.strategicReviews||[]).length>0
+          ||has(['أهم','أولوية'],null,['goals'])},
+        {label:'اختناق يوقف تقدمك',known:has(['يعيقني','يوقفني','عائق'],null,null)&&goals.length>0},
+        {label:'فرص ممكنة من مواردك',known:(state.insights||[]).some(function(i){
+          return i.category==='opportunity';})},
+        {label:'مسارات وسيناريوهات شرطية',known:(state.scenarios||[]).length>0}]}];
+    levels.forEach(function(l){
+      l.knownItems=l.items.filter(function(i){return i.known;})
+        .map(function(i){return i.label;});
+      l.missingItems=l.items.filter(function(i){return !i.known;})
+        .map(function(i){return i.label;});
+      l.reached=l.knownItems.length>=Math.ceil(l.items.length*0.6)
+        &&linked>0;});
+    var current=null;
+    levels.forEach(function(l){if(l.reached)current=l;});
+    return {levels:levels,
+      currentLabel:current?current.label:'نبدأ بالصورة الأساسية',
+      linkedFacts:linked,
+      note:'المستوى يعكس معلومات موثوقة مرتبطة أستطيع استعمالها، '
+        +'لا عدد أسئلة أجبت عنها، ولا تصنيفاً لشخصيتك.'};}
+  /* Quick-capture lexical extraction: proposals only, each
+     marked unverified until he confirms. No language claim. */
+  function captureExtraction49(text){
+    var t=String(text||'').trim();if(!t)return [];
+    var out=[];
+    var goalM=t.match(/(?:أريد|أبغى|هدفي|أتمنى)\s+([^،.؛]+)/);
+    if(goalM)out.push({kind:'goal',label:'هدف محتمل',
+      text:goalM[1].trim(),verified:false,
+      note:'استخراج من كلماتك، ليس حقيقة مؤكدة حتى تؤكده.'});
+    var consM=t.match(/(?:لكن|غير أن)\s+([^.؛]+)/);
+    if(consM&&/وقت|مال|عمل|صعب|محدود|لا أستطيع/.test(consM[1]))
+      out.push({kind:'constraint',label:'قيد محتمل',
+        text:consM[1].trim(),verified:false,
+        note:'استخراج من كلماتك، ليس حقيقة مؤكدة حتى تؤكده.'});
+    if(/عمل|وظيفة|دوام/.test(t))out.push({kind:'context',
+      label:'سياق محتمل',text:'العمل',verified:false,
+      note:'ذكرت العمل في كلامك.'});
+    return out;}
+  function followupAfterCapture49(state,evidence){
+    if(!evidence)return null;
+    var ext=captureExtraction49(evidence.body);
+    var goal=ext.filter(function(x){return x.kind==='goal';})[0];
+    var cons=ext.filter(function(x){
+      return x.kind==='constraint';})[0];
+    if(goal&&cons)return {text:'هدفك «'+goal.text
+        +'» وقيدك «'+cons.text
+        +'» — ما أصغر خطوة ممكنة رغم هذا القيد؟',
+      why:'سؤال متابعة واحد فقط، لأنه يحوّل كلامك إلى خطوة.',
+      type:'contextual',verified:false};
+    if(goal)return {text:'هل تريد «'+goal.text
+        +'» من وضعك الحالي أم بتغييره؟',
+      why:'سؤال متابعة واحد فقط، لأن جوابه يغيّر الطريق.',
+      type:'contextual',verified:false};
+    return null;}
+  /* Contextual suggestions for a new goal: optional fields,
+     smart defaults from recorded words, nothing mandatory. */
+  function goalSuggestions49(state,goalText){
+    var facts=liveFacts49(state);
+    function find(words){
+      var e=facts.filter(function(x){
+        return words.some(function(w){
+          return normalizeText(x.body||'').indexOf(
+            normalizeText(w))>=0;});}).slice(-1)[0];
+      return e?e.body:null;}
+    return {goal:goalText||'',optional:true,fields:[
+      {key:'result',label:'النتيجة التي تريدها',required:false,
+        suggestion:null},
+      {key:'when',label:'متى تريدها تقريباً؟',required:false,
+        suggestion:null},
+      {key:'resources',label:'ما عندك يساعدك؟',required:false,
+        suggestion:find(['مهارة','دخل','وقت متاح'])},
+      {key:'constraints',label:'ما قد يعيقك؟',required:false,
+        suggestion:find(['يمنعني','محدود','لا أستطيع'])},
+      {key:'first-step',label:'أول خطوة صغيرة',required:false,
+        suggestion:null}],
+      note:'كلها اختيارية — املأ ما تعرفه فقط، والباقي أسألك عنه '
+        +'عندما يغيّر شيئاً.'};}
+  /* Batch input for related goal fields in one simple pass.
+     Each filled field becomes its own classified evidence via
+     the existing capture path; empty fields are skipped, never
+     invented. Caller wraps in orchestration. */
+  function batchGoalCapture49(state,fields){
+    fields=fields||{};
+    var created=[];
+    var goal=String(fields.goal||'').trim();
+    if(!goal)return {created:[],note:'اكتب الهدف أولاً.'};
+    var g=quickCapture(state,goal,{type:'goal'});
+    if(g)created.push(g);
+    [['result','النتيجة المطلوبة: '],['when','الموعد المتوقع: '],
+     ['resources','موارد تساعد: '],['constraints','قيود: '],
+     ['first-step','أول خطوة: ']].forEach(function(pair){
+      var v=String(fields[pair[0]]||'').trim();
+      if(!v)return;
+      var ev=addEvidence(state,{type:'personal',
+        title:goal.slice(0,80),body:pair[1]+v,source:'user',
+        epistemic:answerEpistemic(v),domain:'goals',
+        tags:['goal-batch','goal-'+pair[0]]});
+      if(ev)created.push(ev);});
+    return {created:created,
+      benefit:interactionBenefit49(state,{kind:'goal',
+        text:goal})};}
+
+  /* Information into progress: after an important interaction,
+     say plainly what was understood, what important thing is
+     still missing, and one realistic next step. */
+  function interactionBenefit49(state,ctx){
+    ctx=ctx||{};
+    var plan=interactionPlan(state,[],{context:'entry'});
+    var prog=progressiveUnderstanding(state);
+    var missing=[];
+    prog.levels.forEach(function(l){
+      if(!l.reached&&!missing.length)missing=l.missingItems;});
+    return {understood:ctx.text
+        ?'فهمت منك: «'+String(ctx.text).slice(0,90)+'» وحفظته وربطته بما عندي.'
+        :'حفظت جوابك وربطته بما جاء منه.',
+      stillMissing:missing.length
+        ?'أهم ما ينقصني الآن: '+missing[0]+'.'
+        :'الصورة مكتملة بما يكفي للتحليل الحالي.',
+      nextStep:plan.top
+        ?'خطوتك التالية: '+plan.top.candidate.text
+        :'لا خطوة مطلوبة منك الآن — أكمل يومك.',
+      level:prog.currentLabel};}
+  function recordInteractionFeedback49(state,input){
+    input=input||{};
+    if(!FEEDBACK49_AR[input.rating])return null;
+    var it=interactionState(state);
+    var targetId=input.targetId||'general';
+    var existing=it.feedback.filter(function(f){
+      return f.targetId===targetId;})[0];
+    if(existing){existing.rating=input.rating;
+      existing.at=new Date().toISOString();
+      return {record:existing,duplicate:true};}
+    var rec={id:uid('ifb'),targetId:targetId,
+      targetTitle:input.targetTitle||'',
+      source:input.source||null,rating:input.rating,
+      ratingLabel:FEEDBACK49_AR[input.rating],
+      at:new Date().toISOString(),
+      note:'يُستعمل لتحسين ترتيب الأسئلة وطريقة العرض فقط، '
+        +'ولا يثبت صحة أي استنتاج.'};
+    it.feedback.push(rec);
+    if(it.feedback.length>100)it.feedback=it.feedback.slice(-100);
+    return {record:rec,duplicate:false};}
+  function saveQuestionDraft49(state,questionId,draft){
+    if(!questionId)return null;
+    var it=interactionState(state);
+    var text=String((draft&&draft.text)||'').trim();
+    var selected=(draft&&draft.selected)||[];
+    if(!text&&!selected.length){delete it.drafts[questionId];
+      return null;}
+    it.drafts[questionId]={text:text,selected:selected.slice(),
+      at:new Date().toISOString()};
+    return it.drafts[questionId];}
+  function questionDraft49(state,questionId){
+    return interactionState(state).drafts[questionId]||null;}
+
   var api={APP_VERSION:APP_VERSION,DOMAINS:DOMAINS,DOMAIN_AR:DOMAIN_AR,emptyState:emptyState,coverage:coverage,
     parseImportText:parseImportText,experimentDays:experimentDays,experimentDue:experimentDue,
     scoreQuestion:scoreQuestion,selectNextQuestion:selectNextQuestion,rankedQuestions:rankedQuestions,
@@ -14184,7 +14631,22 @@
     restoreRuleVersion:restoreRuleVersion,
     compareRuleVersions:compareRuleVersions,
     explainInference:explainInference,
-    validationSummary:validationSummary};
+    validationSummary:validationSummary,
+    INTERACTION_TYPE_AR:INTERACTION_TYPE_AR,
+    FEEDBACK49_AR:FEEDBACK49_AR,
+    questionType49:questionType49,
+    interactionGate49:interactionGate49,
+    interactionPlan:interactionPlan,
+    effortProfile49:effortProfile49,
+    progressiveUnderstanding:progressiveUnderstanding,
+    captureExtraction49:captureExtraction49,
+    followupAfterCapture49:followupAfterCapture49,
+    goalSuggestions49:goalSuggestions49,
+    batchGoalCapture49:batchGoalCapture49,
+    interactionBenefit49:interactionBenefit49,
+    recordInteractionFeedback49:recordInteractionFeedback49,
+    saveQuestionDraft49:saveQuestionDraft49,
+    questionDraft49:questionDraft49};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.PLISCore=api;
 })(typeof window!=='undefined'?window:globalThis);
