@@ -4033,7 +4033,7 @@ function renderTools(){
   h+='<div class="card"><h2>أرسل ما جمعته إلى Muse</h2>'
     +'<p class="muted">Muse ينظر بعمق في كلامك ويربط أشياء قد لا تراها. '
     +'بياناتك لا تخرج من هاتفك إلا إذا نسختها أنت وأرسلتها.</p>'
-    +'<div class="bridge-state"><span class="dot green"></span>'
+    +'<div class="bridge-state"><span class="dot '+(loadFailed?'warn':'green')+'"></span>'
     +'<span id="deep-status">'+esc(deepStatus||'الحزمة تُجهز من بياناتك عند النسخ')+'</span></div>'
     +'<p class="muted">ما سترسله:</p>'
     +(loadFailed?'<p class="muted">'+LOAD_FAILED_TEXT+' — لن أجهز حزمة من ذاكرة غير مقروءة.</p>'

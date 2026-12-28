@@ -5994,6 +5994,10 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
     &&appSrc.includes("(loadFailed?'؟':savedCount)")
     &&appSrc.includes('لن أجهز حزمة من ذاكرة غير مقروءة'),
     'MEM-15 loadFailed badge/hero/map/counters say unread, never empty');
+  // MEM-16 tools dot is warn, never green, beside unread-memory text (Instinct)
+  ok(appSrc.includes("'<div class=\"bridge-state\"><span class=\"dot '+(loadFailed?'warn':'green')+'\"></span>'")
+    &&!appSrc.includes('bridge-state"><span class="dot green"'),
+    'MEM-16 renderTools dot warn under loadFailed, green only when readable');
 })();
 
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
