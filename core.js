@@ -3914,12 +3914,14 @@
     var text=String(input.text||'').trim();
     if(!text)return null;
     var type=input.type||'personal';
+    var info=statementInfo(text);
     var ev=addEvidence(state,{type:type,
       title:text.slice(0,80),body:text,source:'user',
-      epistemic:'FACT',domain:input.domain||'thinking',
+      epistemic:info.epistemic,polarity:info.polarity,
+      domain:input.domain||'thinking',
       tags:['dialogue',type]});
     addDialogueTurn(state,{role:'user',kind:type,text:text,
-      evidenceId:ev?ev.id:null,epistemic:'FACT'});
+      evidenceId:ev?ev.id:null,epistemic:info.epistemic});
     var file=reasoningFile(state,
       {kind:'decision',text:text,topic:input.topic});
     var question=file.unknown.length
@@ -3927,10 +3929,9 @@
       :'ما أصغر خطوة تستطيع تجربتها هذا الأسبوع؟';
     var reply=addDialogueTurn(state,{role:'system',kind:'reasoning',
       epistemic:'INFERENCE',
-      text:file.insufficient
-        ?'حفظته كحقيقة قلتها أنت. '+file.note+' سؤالي: '+question
-        :'حفظته وربطته بما أعرفه. أعرف '+file.known.length
-          +' من كلامك، وأستنتج بحذر، ولا أعرف بعد: '+question,
+      text:info.epistemic==='UNKNOWN'
+        ?'سجلت أنك لا تعرف بعد، ولم أغلق السؤال ولم أضف معلومة. سؤالي: '+question
+        :'حفظته كما قلته. '+file.note+' سؤالي: '+question,
       subject:{kind:'decision',text:text}});
     return {evidence:ev,reasoning:file,question:question,reply:reply};
   }
@@ -5158,7 +5159,7 @@
     var unknowns=[];
     if(!options.length)
       unknowns.push('لم تكتب خياراتك بعد — اكتبها بكلماتك '
-        +'وسأربط كل خيار بأدلتك.');
+        +'وسأعرض ما يؤيد كل خيار وما يعارضه من أدلتك المسجلة.');
     if(options.length&&!options.some(function(o){
         return o.goalsTouched.length;}))
       unknowns.push('لا هدف مسجل يمسه أي خيار بكلماته — '
@@ -14720,9 +14721,15 @@
     var missing=[];
     prog.levels.forEach(function(l){
       if(!l.reached&&!missing.length)missing=l.missingItems;});
-    return {understood:ctx.text
-        ?'فهمت منك: «'+String(ctx.text).slice(0,90)+'» وحفظته وربطته بما عندي.'
-        :'حفظت جوابك وربطته بما جاء منه.',
+    var info=ctx.text?statementInfo(ctx.text):null;
+    var linkNote=(ctx.linkCount>0)
+      ?' وربطته بـ'+ctx.linkCount+' رابط مسجل.':'';
+    return {understood:info&&info.epistemic==='UNKNOWN'
+        ?'سجلت أنك لا تعرف بعد: «'+String(ctx.text).slice(0,90)
+          +'». لم أغلق السؤال ولم أضف معلومة.'
+        :ctx.text
+        ?'حفظت ما قلته: «'+String(ctx.text).slice(0,90)+'».'+linkNote
+        :'سجلت جوابك كما هو.'+linkNote,
       stillMissing:missing.length
         ?'أهم ما ينقصني الآن: '+missing[0]+'.'
         :'الصورة مكتملة بما يكفي للتحليل الحالي.',

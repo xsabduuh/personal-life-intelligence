@@ -5705,7 +5705,7 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
     'HC49-23 feedback duplicate-safe, never proves inference');
   // benefit after interaction + followup one only
   var ben=C.interactionBenefit49(stL,{text:'أريد زيادة دخلي'});
-  ok(/فهمت/.test(ben.understood)&&ben.stillMissing&&ben.nextStep,
+  ok(/حفظت ما قلته/.test(ben.understood)&&ben.stillMissing&&ben.nextStep,
     'HC49-24 information turned into visible progress');
   var fu=C.followupAfterCapture49(stL,{body:'أريد تعلم الإنجليزية، لكن وقتي محدود بسبب العمل.'});
   ok(fu&&fu.type==='contextual','HC49-25 one contextual follow-up after capture');
@@ -6077,6 +6077,63 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
     ok(appSrc.includes('C.savedInfoCount(state)')
       &&appSrc.includes('C.sourceLabelOf(e)'),
       'HON52-6 screens read one counter and one source field');
+    // HON52-7 answer pattern, each sentence from its own empty
+    // state (Instinct: property, not one lucky case): 2/6/8
+    // unknown closes nothing, 11 negated fact, no job search.
+    var ansRows=[
+      ['لا أعرف كم سأدفع هذا الشهر.','UNKNOWN'],
+      ['لم أقرر بعد.','UNKNOWN'],
+      ['مازال ما عرفتش.','UNKNOWN'],
+      ['ما بغيتش نبدل الخدمة دابا.','FACT']];
+    var ansPass=0;
+    ansRows.forEach(function(row){
+      var st=C.emptyState();
+      var cand=C.adaptiveQuestions(st,QUESTIONS).candidates
+        .filter(function(c){return c.source==='bank';})[0];
+      var before=C.savedInfoCount(st);
+      var out=cand&&C.answerAdaptiveQuestion(st,cand.id,
+        {freeText:row[0]},QUESTIONS);
+      var noSearch=JSON.stringify(st.hypotheses).indexOf('بحث')<0
+        &&JSON.stringify(st.inferences||[]).indexOf('بحث')<0
+        &&C.captureExtraction49(row[0]).length===0;
+      if(row[1]==='UNKNOWN'){
+        if(out&&out.unknown&&out.closed===null
+          &&Object.keys(st.answers).length===0
+          &&C.savedInfoCount(st)===before
+          &&C.classifyEvidence(out.evidence)==='UNKNOWN'
+          &&out.next.candidates.some(function(c){
+            return c.id===cand.id;})&&noSearch)ansPass++;
+      }else if(out&&out.closed==='bank-answer'
+        &&C.classifyEvidence(out.evidence)==='FACT'
+        &&out.evidence.polarity==='negated'
+        &&C.savedInfoCount(st)===before+1&&noSearch)ansPass++;
+    });
+    ok(ansPass===4,'HON52-7 answer pattern 2/6/8/11 each from empty state ('+ansPass+'/4)');
+    // HON52-8 no screen sentence claims a link/understanding
+    // that did not happen; UNKNOWN is never فهمت/معلومة.
+    var benU=C.interactionBenefit49(C.emptyState(),
+      {text:'ليس لديّ سيارة.'});
+    var benK=C.interactionBenefit49(C.emptyState(),
+      {text:'لا أعرف كم سأدفع هذا الشهر.'});
+    var dlgS=C.emptyState();
+    var dlg=C.dialogueTurn(dlgS,{text:'ليس لديّ سيارة.'});
+    var dlgU=C.dialogueTurn(C.emptyState(),
+      {text:'مازال ما عرفتش.'});
+    var claimSrc=appSrc+require('fs').readFileSync(
+      __dirname+'/core.js','utf8');
+    ok(benU.understood.indexOf('حفظت ما قلته')===0
+      &&benU.understood.indexOf('ربطته')<0
+      &&benU.understood.indexOf('فهمت')<0
+      &&benK.understood.indexOf('لا تعرف بعد')>=0
+      &&benK.understood.indexOf('فهمت')<0
+      &&dlg.reply.text.indexOf('ربطته')<0
+      &&dlgU.reply.text.indexOf('لا تعرف بعد')>=0
+      &&C.classifyEvidence(dlgU.evidence)==='UNKNOWN'
+      &&claimSrc.indexOf('فهمت منك')<0
+      &&claimSrc.indexOf('وربطته بما عندي')<0
+      &&claimSrc.indexOf('سأربط')<0
+      &&claimSrc.indexOf('حفظته وربطته')<0,
+      'HON52-8 no false link/understanding claim family');
   })();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

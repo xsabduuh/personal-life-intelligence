@@ -510,7 +510,7 @@ function screenHead(kicker,title,desc,withSettings){
    والنوع والتاريخ تفاصيل اختيارية مطوية لا تعترض الفكرة. */
 function captureHTML(){
   return '<p class="step-title">ماذا حدث؟</p>'
-    +'<p class="muted">اكتبه بكلماتك كما هو، وأنا أربطه بما أعرفه. '
+    +'<p class="muted">اكتبه بكلماتك كما هو، وأحفظه كما هو. '
     +'الترتيب لاحقاً، أو أبداً.</p>'
     +'<textarea id="cap-text" placeholder="ماذا حدث أو خطر ببالك؟"></textarea>'
     +'<button class="btn" id="cap-add">احفظه الآن</button>'
@@ -550,7 +550,7 @@ function saveCapture(type,txt,occurredAt){
       lastFeedback=null;}catch(e){}
     toast(ev&&ev.tags&&ev.tags.indexOf('inbox')>=0
       ?'حفظته كما هو. رتّبه متى شئت، أو اتركه.'
-      :'تم الحفظ في ذاكرتك. سأربطه بما أعرفه.');
+      :ev&&C.classifyEvidence(ev)==='UNKNOWN'?'سجلت أنك لا تعرف بعد، ولم أضف معلومة.':'تم الحفظ في ذاكرتك.');
   }else{
     save();
     toast('هذا مسجل عندي أصلاً؛ التكرار لا يضيف دليلاً جديداً.');
@@ -711,7 +711,7 @@ function contextHTML(){
           +'">افتح ملف القرار</button></div>';});
     }
     h+='<div class="card"><p class="step-title">احفظه كقرار بخياراتك</p>'
-      +'<p class="muted">اكتب خياراتك بكلماتك، وسأربط كل خيار '
+      +'<p class="muted">اكتب خياراتك بكلماتك، وسأعرض بجانب كل خيار '
       +'بأدلتك المؤيدة والمعارضة وما لا نعرفه عنه، بلا حكم من عندي. '
       +'وعندما تقرر، أراجع معك ما حدث فعلاً بعد أسبوعين.</p>'
       +'<button class="btn" id="ctx-save-decision">'
@@ -753,11 +753,11 @@ function bindContext(el){
       var txt=$('#ctx-gap-'+i).value.trim();
       if(!txt){toast('اكتب جوابك أولاً');return;}
       var r=orchestrate('evidence.added',{fields:{type:'personal',
-        title:gap.question,body:txt,source:'user',epistemic:'FACT',
+        title:gap.question,body:txt,source:'user',epistemic:C.answerEpistemic(txt),
         domain:CTX_DOMAIN[ctxTopic]||'thinking',
         tags:['context-gap',gap.facet]}});
       if(!r.ok)return;
-      save();toast('حفظته. صار جزءاً من ما حول قرارك.');
+      save();toast(C.answerEpistemic(txt)==='UNKNOWN'?'سجلت أنك لا تعرف بعد، ولم أضف معلومة.':'حفظته.');
       ctxResult=C.buildContext(state,{text:ctxText,topic:ctxTopic});
       render();});});
   var copy=$('#ctx-copy');
@@ -964,7 +964,7 @@ function decisionHTML(d){
   h+=unifiedDecisionHTML(d);
   if(!file.options.length)
     h+='<div class="card"><div class="empty">لا خيارات مكتوبة بعد.<br>'
-      +'اكتب خياراتك بكلماتك أسفله، وسأربط كل خيار بأدلتك.</div></div>';
+      +'اكتب خياراتك بكلماتك أسفله.</div></div>';
   file.options.forEach(function(o){
     h+='<div class="card"><div class="step-label">خيار'
       +(o.chosen?' · اخترته':'')+'</div>'
@@ -1124,7 +1124,7 @@ function bindDecisionActions(root){
     var r=orchestrateApply('decision-option',function(st){
       return C.addDecisionOption(st,ctxDecisionId,txt);},txt);
     if(!r.ok)return;
-    save();toast('أضفت الخيار وربطته بأدلتك.');render();});
+    save();toast('أضفت الخيار.');render();});
   var addCrit=root.querySelector('[data-dec-add-criterion]');
   if(addCrit)addCrit.addEventListener('click',function(){
     var txt=$('#dec-new-criterion').value.trim();
@@ -1240,7 +1240,7 @@ var dlgType='personal';
 function dialogueHTML(){
   var turns=(state.dialogue||[]).slice(-30);
   var h='<div class="card hero"><div class="step-label">نتكلم معاً</div>'
-    +'<p class="step-title">نتكلم، وأربط، ونسأل ما ينقص</p>'
+    +'<p class="step-title">نتكلم ونسأل ما ينقص</p>'
     +'<p class="muted">اكتب معلومة أو قراراً، أو انظر إلى اكتشاف أو تنبيه، '
     +'أو رد على فجوة. كل كلمة منك تُحفظ دليلاً مصنفاً بمصدره، '
     +'وردّي ظن مني، ليس حقيقة جديدة.</p>'
@@ -1267,7 +1267,7 @@ function dialogueHTML(){
       return '<button class="chip'+(dlgType===t[0]?' active':'')
         +'" data-dlg-type="'+t[0]+'">'+t[1]+'</button>';}).join('')+'</div>'
     +'<textarea id="dlg-text" placeholder="اكتب بكلماتك…"></textarea>'
-    +'<button class="btn" id="dlg-send">أرسل واربطه بما تعرفه</button>'
+    +'<button class="btn" id="dlg-send">أرسل</button>'
     +'<button class="btn ghost" id="dlg-copy">انسخ ملخص الحوار لـ Muse</button>'
     +'<button class="btn ghost" id="dlg-back">رجوع</button></div>';
   return h;
@@ -1287,7 +1287,7 @@ function bindDialogue(el){
     if(!r.ok)return;
     var out=r.value;
     save();
-    toast(out&&out.evidence?'حفظته وربطته.':'هذا مسجل عندي أصلاً؛ التكرار لا يضيف دليلاً.');
+    toast(out&&out.evidence&&C.classifyEvidence(out.evidence)==='UNKNOWN'?'سجلت أنك لا تعرف بعد، ولم أضف معلومة.':out&&out.evidence?'حفظته كما قلته.':'هذا مسجل عندي أصلاً؛ التكرار لا يضيف دليلاً.');
     render();window.scrollTo(0,document.body.scrollHeight);});
   var copy=$('#dlg-copy');
   if(copy)copy.addEventListener('click',function(){
@@ -1410,7 +1410,7 @@ function bindAdaptive(root){
             title:out.candidate.text}:null;}catch(e){}}
     toast(out&&out.closed==='needs-clarification'
       ?'سجلت جوابك كما هو، لكنه غامض — سأسألك توضيحه بدل تخمين قصدك.'
-      :out?'سجلت جوابك وربطته بما جاء منه. شكراً.'
+      :out&&out.unknown?'سجلت أنك لا تعرف بعد، والسؤال ما زال مفتوحاً.':out?'سجلت جوابك. شكراً.'
       :'تعذر تسجيل الجواب، لم يتغير شيء.');
     render();}
   root.querySelectorAll('[data-aq-answer]').forEach(function(b){
@@ -1674,7 +1674,7 @@ function renderNow(){
     h+='<div class="card hero"><div class="step-label">خطوتك الآن</div>'
       +'<p class="step-title">أبدأ فارغة، وأسألك من الصفر</p>'
       +'<p>لا أعرف عنك شيئاً بعد، ولن أخترع. أجب عن أسئلتي، '
-      +'وسأربط أجوبتك لأريك ما لم تره مرتبطاً.</p>'
+      +'ولن أدّعي رابطاً لم يحدث.</p>'
       +'<div class="next-line">خطوتك: أجب عن هذا السؤال الأول.</div>'
       +adaptiveHTML(aq)+'</div>';
   }else if(aq.top){
@@ -1848,7 +1848,7 @@ function renderNow(){
       +'<span class="chev">'+ICON.chev+'</span></button>';}
   h+='<div class="sec-label">ينتظر انتباهك</div>';
   if(!attn.length){
-    h+='<p class="empty-line">لا شيء ينتظر انتباهك الآن. أكمل يومك، والعين تراقب وتربط.</p>';
+    h+='<p class="empty-line">لا شيء ينتظر انتباهك الآن. أكمل يومك.</p>';
   }else{
     attn.slice(0,3).forEach(function(a){h+=attnItem(a);});
     if(attn.length>3)
@@ -1952,7 +1952,7 @@ function renderNow(){
     try{lastBenefit=r.value.benefit;
       lastFollowup49=C.followupAfterCapture49(state,
         r.value.created[0]);}catch(e){}
-    homeMode=null;toast('حفظت هدفك وربطته بمواردك وقيودك.');
+    homeMode=null;toast('حفظت هدفك وما كتبته معه.');
     render();});
   bind('#cap-add',function(){
     var txt=$('#cap-text').value.trim();if(!txt){toast('اكتب شيئاً أولاً');return;}
@@ -2620,7 +2620,7 @@ function analysisHTML(){
   h+='<div class="sec-label">فرص وأشياء قد لا تراها</div>';
   if(!ob.opportunities.length&&!ob.blindSpots.length)
     h+='<p class="empty-line">لا فرص ولا أشياء خفية ظاهرة الآن. '
-      +'كلما سجلت موارد وأهدافاً، ربطت بينها هنا.</p>';
+      +'الروابط المؤكدة فقط تظهر هنا.</p>';
   ob.opportunities.forEach(function(item){
     h+=opportunityCardHTML(item);});
   ob.blindSpots.forEach(function(item){
@@ -2819,7 +2819,7 @@ function unifiedHTML(){
     +' أعرض '+ins.items.length+' من '+ins.total+'.</p>';
   if(!ins.items.length)
     h+='<p class="empty-line">لا اكتشافات قائمة الآن. '
-      +'كلما سجلت أكثر، ربطت بين كلامك هنا بدليله.</p>';
+      +'ما يظهر هنا له دليله.</p>';
   ins.items.forEach(function(i){
     h+='<div class="disc-card"><div class="disc-type violet">'
       +esc(i.categoryLabel)+' · '+esc(i.statusLabel)+'</div>'
@@ -2918,7 +2918,7 @@ function renderDiscoveries(){
   var filters=[['all','الكل'],['opportunity','الفرص'],['blind','أشياء قد لا تراها'],
     ['contradiction','التناقضات'],['risk','المخاطر'],['pattern','الأنماط'],
     ['questions','أسئلة تنتظرك'],['analysis','جودة الاكتشافات']];
-  var h=screenHead('','اكتشافات','أشياء ربطتها من كلامك. كل واحد مع دليله.',false);
+  var h=screenHead('','اكتشافات','أشياء من كلامك، كل واحد مع دليله.',false);
   var obCount=currentOpportunities();
   function catN(c){return all.filter(function(x){return x.cat===c;}).length;}
   h+='<div class="metric-grid">'
@@ -3390,7 +3390,7 @@ function strategicHTML(){
   if(!analysis.goals.length)
     return h+'<p class="empty-line">لا أهداف مسجلة بعد. اكتب '
       +'هدفاً من شريط الإضافة في الأسفل واختر نوعه «هدف»، '
-      +'وسأربطه بمواردك وقراراتك ودروسك.</p>';
+      +'وما تسجله معه يظهر هنا بدليله.</p>';
   h+='<p class="muted">'+esc(analysis.priorityNote)+' '
     +esc(analysis.note)+'</p>';
   analysis.goals.slice(0,6).forEach(function(g){
@@ -3555,7 +3555,7 @@ function resourcesHTML(){
   if(!a.resources.length&&!a.feasibility.length)
     return h+'<p class="empty-line">لا موارد ولا أهداف مسجلة '
       +'بعد. كلما سجلت وقتك ومالك ومهاراتك وأدواتك بكلماتك، '
-      +'ربطتها بأهدافك هنا بلا تخمين.</p>';
+      +'وما يرتبط بها بدليل مسجل يظهر هنا بلا تخمين.</p>';
   h+='<p class="muted">'+esc(a.note)+'</p>';
   a.feasibility.slice(0,6).forEach(function(f){
     var exec=a.execution.filter(function(x){
