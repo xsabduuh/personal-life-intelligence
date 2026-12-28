@@ -5535,8 +5535,8 @@ ok(ui47App.includes('bridge-state')&&ui47App.includes('set-group')
 ok(ui47App.includes('orchestrateApply')&&ui47App.includes('orchestrate(')
   &&!ui47App.includes('localStorage.setItem'),
   'UI47-9 writes still via orchestration, no parallel storage');
-ok(C.APP_VERSION==='v51'&&ui47Idx.includes('>v51<'),
-  'UI47-10 version badge matches core (v51)');
+ok(C.APP_VERSION==='v52'&&ui47Idx.includes('>v52<'),
+  'UI47-10 version badge matches core (v52)');
 
 // ---- v48 comfort pass: defects from the user's own v47 screenshots ----
 // Screenshot ground truth: giant fixed composer with always-visible wrapped
@@ -5882,8 +5882,8 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
   var swSrc51=require('fs').readFileSync(__dirname+'/sw.js','utf8');
   ok(appSrc51.includes('weeklyReview')&&appSrc51.includes('مراجعتك الأسبوعية الخفيفة')
     &&appSrc51.includes('ليس هذا الأسبوع')&&appSrc51.includes('أرني التفاصيل')
-    &&idxSrc51.includes('>v51</span>')&&swSrc51.includes("'pli-v51'"),
-    'WR51-12 UI card wired, badge v51, cache pli-v51');
+    &&idxSrc51.includes('>v52</span>')&&swSrc51.includes("'pli-v52'"),
+    'WR51-12 UI card wired, badge v52, cache pli-v52');
 })();
 
 
@@ -6025,6 +6025,59 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
   ok(swSrc.includes("'pli-"+C.APP_VERSION+"'"),'sw cache matches APP_VERSION');
   const idxSrc=require('fs').readFileSync(__dirname+'/index.html','utf8');
   ok(idxSrc.includes('id="app-version"'),'version badge in topbar');
+  // HON52 negation kit (Instinct): 6 fusha + 6 darija, must/must-never
+  (function(){
+    var kit=[
+      ['لم أعمل في هذا المجال من قبل.','FACT','negated'],
+      ['لا أعرف كم سأدفع هذا الشهر.','UNKNOWN','unknown'],
+      ['لن أحضر غداً.','FACT','negated'],
+      ['ليس لديّ سيارة.','FACT','negated'],
+      ['لم يتصل بي أحد.','FACT','negated'],
+      ['لم أقرر بعد.','UNKNOWN','unknown'],
+      ['ما عنديش الخبرة فهاد المجال.','FACT','negated'],
+      ['مازال ما عرفتش.','UNKNOWN','unknown'],
+      ['عمري ما مشيت لتما.','FACT','negated'],
+      ['حتى واحد ما عيط ليا.','FACT','negated'],
+      ['ما بغيتش نبدل الخدمة دابا.','FACT','negated'],
+      ['والو جديد.','FACT','negated']];
+    var kitPass=0;
+    kit.forEach(function(row){
+      var st=C.emptyState();var ev=C.quickCapture(st,row[0]);
+      var exp=C.exportPackage(st,QUESTIONS);
+      var inExp=(exp.evidence||[]).some(function(e){
+        return e.body===row[0]&&e.epistemic===row[1]
+          &&e.polarity===row[2];});
+      if(C.classifyEvidence(ev)===row[1]&&ev.polarity===row[2]
+        &&C.captureExtraction49(row[0]).length===0&&inExp
+        &&(row[1]!=='UNKNOWN'||C.savedInfoCount(st)===0))kitPass++;
+    });
+    ok(kitPass===12,'HON52-1 negation kit 12/12 fusha+darija, export same field ('+kitPass+'/12)');
+    ok(C.statementInfo('ليس لديّ خبرة').epistemic
+        ===C.statementInfo('ما عنديش الخبرة').epistemic
+      &&C.statementInfo('ليس لديّ خبرة').polarity
+        ===C.statementInfo('ما عنديش الخبرة').polarity,
+      'HON52-2 same sentence fusha/darija same tag');
+    var su=C.emptyState();
+    var ru=C.applyAnswer(su,QUESTIONS[0],null,'لا أعرف بعد');
+    ok(ru.unknown&&!su.answers[QUESTIONS[0].id]
+      &&C.savedInfoCount(su)===0,
+      'HON52-3 unknown closes no question and moves no counter');
+    var sd=C.emptyState();var qd=QUESTIONS[0];
+    C.applyAnswer(sd,qd,qd.options[0],null);
+    var v1=JSON.stringify(sd.values);
+    C.applyAnswer(sd,qd,qd.options[0],null);
+    C.applyAnswer(sd,qd,qd.options[0],null);
+    ok(sd.evidence.length===1&&JSON.stringify(sd.values)===v1,
+      'HON52-4 repeated answer one evidence, values not multiplied');
+    ok(C.classifyEvidence({source:'imported',epistemic:'FACT',body:'x'})==='INFERENCE'
+      &&C.answerEpistemic('أظن أنني متعب')==='HYPOTHESIS'
+      &&C.classifyEvidence({source:'user',epistemic:'FACT',body:'لا أعرف بعد'})==='UNKNOWN',
+      'HON52-5 FACT gates closed: imported, opinion, stored unknown');
+    var appSrc=require('fs').readFileSync(__dirname+'/app.js','utf8');
+    ok(appSrc.includes('C.savedInfoCount(state)')
+      &&appSrc.includes('C.sourceLabelOf(e)'),
+      'HON52-6 screens read one counter and one source field');
+  })();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })();

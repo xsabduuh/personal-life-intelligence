@@ -483,7 +483,8 @@ function typeLabel(t){return TYPE_AR[t]||'معلومة';}
 function sourceLabel(e){
   if(e.tags&&e.tags.indexOf('imported-question')>=0)
     return e.status==='answered'?'سؤال من Muse، أجبت عنه':'سؤال من Muse ينتظر جوابك';
-  return e.source==='imported'?'جاء من كلام مع Muse':'قلته أنت';}
+  /* v52: screen reads the one source field, never writes it */
+  return C.sourceLabelOf(e);}
 var ICON={
   settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
   chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
@@ -1597,7 +1598,7 @@ function renderNow(){
   var showImpq=impq.length&&!impqDismissed;
   var fu=C.pendingFollowup(state);
   var showFu=!!fu&&!followupDismissed;
-  var savedCount=state.evidence.filter(function(e){return e.status!=='deleted';}).length;
+  var savedCount=C.savedInfoCount(state); /* v52 one counter source */
   var aq=adaptiveState();
   var openQuestions=aq.candidates.length;
   var dueDec=C.dueDecisionReviews(state)[0]||null;
