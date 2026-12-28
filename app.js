@@ -102,6 +102,19 @@ function load(){
 function $(s){return document.querySelector(s);}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function writesBlocked(){return loadFailed||staleTab;}
+/* Instinct: no false state text over a failed read. An unread
+   memory is not an empty memory: badge, hero, map and counters
+   must say so, exactly as toasts must not claim success. */
+var LOAD_FAILED_TEXT='ما قدرتش نقرا ذاكرتك المحفوظة';
+function loadFailedHTML(title){
+  return screenHead('',title,LOAD_FAILED_TEXT+' — ليست فارغة، '
+    +'هي غير مقروءة الآن ولم أكتب فوقها شيئاً.',false)
+    +'<div class="card hero"><div class="step-label">ذاكرتك محجورة كما هي</div>'
+    +'<p class="step-title">'+LOAD_FAILED_TEXT+'</p>'
+    +'<p>ما عندك محفوظ ولم يُمحَ، لكن لا أستطيع قراءته الآن، '
+    +'فلن أعرض أرقاماً أو فراغاً كأنه الحقيقة. صدّر النص الخام '
+    +'المحجور من البطاقة أعلاه، أو استرجع نسخة احتياطية من أدواتي.</p>'
+    +'<button class="btn" id="lf-tools">اذهب إلى أدواتي للاسترجاع</button></div>';}
 function blockedSaveMsg(){return staleTab
   ?'ما قدرتش نحفظ هنا: نسخة أخرى حفظت بعد هذه. أغلق هذه النسخة وافتح التطبيق من جديد.'
   :'ما قدرتش نحفظ: لم أستطع قراءة ذاكرتك المحفوظة، فلم أكتب فوقها شيئاً. استرجع نسخة احتياطية من أدواتي.';}
@@ -200,7 +213,15 @@ function show(sec){currentSec=sec;homeMode=null;discDetail=null;memDetail=null;
   document.querySelectorAll('.section').forEach(function(s){s.classList.remove('active');});
   $('#sec-'+sec).classList.add('active');render();window.scrollTo(0,0);}
 function render(){
-  if(currentSec==='now')renderNow();
+  if(loadFailed&&currentSec!=='tools'){
+    var titles={now:'يومي',discoveries:'اكتشافات',
+      decisions:'قراراتي وتجاربي',memory:'ذاكرتي'};
+    var host0=$('#sec-'+currentSec);
+    if(host0){host0.innerHTML=loadFailedHTML(titles[currentSec]||'يومي');
+      var lf=$('#lf-tools');
+      if(lf)lf.addEventListener('click',function(){show('tools');});}
+  }
+  else if(currentSec==='now')renderNow();
   else if(currentSec==='discoveries')renderDiscoveries();
   else if(currentSec==='decisions')renderDecisions();
   else if(currentSec==='tools')renderTools();
@@ -1586,8 +1607,9 @@ function renderNow(){
   var lastEv=state.evidence.filter(function(e){return e.status!=='deleted';}).slice(-1)[0];
   var lastDays=lastEv?Math.max(0,Math.floor((Date.now()
     -new Date(lastEv.recordedAt||lastEv.date).getTime())/86400000)):null;
-  h+='<div class="status-line"><span class="dot green"></span>'
-    +(savedCount
+  h+='<div class="status-line"><span class="dot '+(loadFailed?'amber':'green')+'"></span>'
+    +(loadFailed?'<span>'+LOAD_FAILED_TEXT+'</span>'
+      :savedCount
       ?'<span><b>'+savedCount+'</b> معلومة محفوظة</span>'
        +(aq.top?'<span>· سؤال ينتظرك</span>':'<span>· لا أسئلة تنتظرك</span>')
       :'<span>ذاكرتك فارغة بعد — أول خطوة تحتك مباشرة</span>')
@@ -1643,6 +1665,10 @@ function renderNow(){
   }else if(aq.top&&answered>0){
     h+='<div class="card"><div class="step-label">خطوتك الآن</div>'
       +adaptiveHTML(aq)+'</div>';
+  }else if(loadFailed){
+    h+='<div class="card hero"><div class="step-label">خطوتك الآن</div>'
+      +'<p class="step-title">'+LOAD_FAILED_TEXT+'</p>'
+      +'<p>ذاكرتك ليست فارغة، هي غير مقروءة الآن ومحجورة كما هي.</p></div>';
   }else if(answered===0&&sel){
     h+='<div class="card hero"><div class="step-label">خطوتك الآن</div>'
       +'<p class="step-title">أبدأ فارغة، وأسألك من الصفر</p>'
@@ -1852,13 +1878,13 @@ function renderNow(){
   h+='<details class="fold"><summary>أرقامك وآخر ما كتبته</summary>'
     +'<div class="fold-body">'
     +'<div class="stats">'
-    +'<button class="stat" id="stat-mem"><div class="num">'+savedCount+'</div><div class="lbl">المعلومات المحفوظة</div></button>'
-    +'<button class="stat" id="stat-disc"><div class="num">'+allDisc.length+'</div><div class="lbl">الاكتشافات</div></button>'
-    +'<button class="stat" id="stat-q"><div class="num">'+openQuestions+'</div><div class="lbl">أسئلة تنتظرك</div></button>'
+    +'<button class="stat" id="stat-mem"><div class="num">'+(loadFailed?'؟':savedCount)+'</div><div class="lbl">المعلومات المحفوظة</div></button>'
+    +'<button class="stat" id="stat-disc"><div class="num">'+(loadFailed?'؟':allDisc.length)+'</div><div class="lbl">الاكتشافات</div></button>'
+    +'<button class="stat" id="stat-q"><div class="num">'+(loadFailed?'؟':openQuestions)+'</div><div class="lbl">أسئلة تنتظرك</div></button>'
     +'</div>'
     +'<div class="sec-label">آخر ما كتبته</div>';
   if(!recent.length){
-    h+='<p class="empty-line">لا بيانات بعد. أجب عن أول سؤال، أو اكتب شيئاً حدث في الأسفل.</p>';
+    h+='<p class="empty-line">'+(loadFailed?LOAD_FAILED_TEXT+' — ليست فارغة، هي غير مقروءة الآن.':'لا بيانات بعد. أجب عن أول سؤال، أو اكتب شيئاً حدث في الأسفل.')+'</p>';
   }else{
     recent.forEach(function(e){
       h+='<button class="list-item" data-recent="'+esc(e.id)+'"><span class="grow">'
@@ -2965,6 +2991,7 @@ function renderDiscoveries(){
 /* ---------- ذاكرتي: كل شيء هنا، ببساطة ---------- */
 var DOMAIN_COLORS={money:'#E8B66A',work:'#7FA8E5',learning:'#56C9A5',health:'#E58AA5',relationships:'#B79CFF',time:'#E5D07F',thinking:'#6FD3E7',goals:'#8B83FF',environment:'#9DB89A',opportunities:'#A5E58A'};
 function graphHTML(){
+  if(loadFailed)return '<div class="empty">'+LOAD_FAILED_TEXT+'.<br>الخريطة ليست فارغة، هي غير مقروءة الآن.</div>';
   if(!state.nodes.length)return '<div class="empty">الخريطة فارغة بعد.<br>كل جواب يضيف إليها.</div>';
   var cov=C.coverage(state,QUESTIONS);
   var h='<p class="muted">هذه خريطة حياتك، كل مجال في جهته ولونه. المس أي نقطة لترى اسمها وروابطها.</p>';
@@ -3993,7 +4020,8 @@ function bindValidation(el){
 function renderTools(){
   var el=$('#sec-tools');
   var bridgeSt=C.bridgeStatus(state),bkSt=bridgeSt.backup;
-  var deepStatus=bridgeSt.lastSessionAt
+  var deepStatus=loadFailed?LOAD_FAILED_TEXT+' — لا أعرض حالة من ذاكرة غير مقروءة'
+    :bridgeSt.lastSessionAt
     ?'آخر مرة تكلمت مع Muse: '+agoWord(bridgeSt.daysSinceSession)
     :(bridgeSt.pendingClaudeQuestions?'':'لم تتكلم مع Muse من هنا بعد');
   if(bridgeSt.pendingClaudeQuestions)
@@ -4008,8 +4036,9 @@ function renderTools(){
     +'<div class="bridge-state"><span class="dot green"></span>'
     +'<span id="deep-status">'+esc(deepStatus||'الحزمة تُجهز من بياناتك عند النسخ')+'</span></div>'
     +'<p class="muted">ما سترسله:</p>'
-    +C.sessionLayers(state).lines.map(function(l){
-        return '<p class="muted">'+esc(l)+'</p>';}).join('')
+    +(loadFailed?'<p class="muted">'+LOAD_FAILED_TEXT+' — لن أجهز حزمة من ذاكرة غير مقروءة.</p>'
+      :C.sessionLayers(state).lines.map(function(l){
+        return '<p class="muted">'+esc(l)+'</p>';}).join(''))
     +'<div class="stepper">'
     +'<div class="st"><span class="n">١</span>انسخ النص</div>'
     +'<div class="st"><span class="n">٢</span>الصقه عند Muse</div>'
@@ -4029,7 +4058,8 @@ function renderTools(){
   h+='<div class="sec-label">نسخة من بياناتك</div>';
   h+='<div class="card"><h2>نسخة احتياطية من بياناتي</h2>'
     +'<p class="muted" id="bk-status">'
-    +(bkSt.lastBackupAt?'آخر نسخة حفظتها: '+agoWord(bkSt.daysSinceBackup)
+    +(loadFailed?LOAD_FAILED_TEXT+' — لا أعرف آخر نسخة من ذاكرة غير مقروءة'
+      :bkSt.lastBackupAt?'آخر نسخة حفظتها: '+agoWord(bkSt.daysSinceBackup)
       :'لم تحفظ نسخة بعد')+'</p>'
     +(bkSt.due?'<p class="muted" id="bk-warn" style="color:var(--warn)">'
       +esc(bkSt.reason)+'</p>':'')

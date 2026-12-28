@@ -5984,6 +5984,16 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
     &&appSrc.includes('أعد فتح التطبيق الآن')
     &&appSrc.includes("card.id='quarantine-card'"),
     'MEM-14 blocked-write warnings persist as cards until reopen');
+  // MEM-15 unread memory never wears empty-state wording (Instinct)
+  ok(appSrc.includes("var LOAD_FAILED_TEXT='ما قدرتش نقرا ذاكرتك المحفوظة'")
+    &&appSrc.includes("if(loadFailed&&currentSec!=='tools')")
+    &&appSrc.includes('loadFailedHTML(titles[currentSec]')
+    &&appSrc.includes("loadFailed?'<span>'+LOAD_FAILED_TEXT+'</span>'")
+    &&appSrc.includes('}else if(loadFailed){')
+    &&appSrc.includes("if(loadFailed)return '<div class=\"empty\">'+LOAD_FAILED_TEXT")
+    &&appSrc.includes("(loadFailed?'؟':savedCount)")
+    &&appSrc.includes('لن أجهز حزمة من ذاكرة غير مقروءة'),
+    'MEM-15 loadFailed badge/hero/map/counters say unread, never empty');
 })();
 
 // Encrypted backup round-trip via WebCrypto (Node >= 19 global crypto)
