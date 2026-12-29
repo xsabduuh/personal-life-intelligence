@@ -1695,10 +1695,10 @@ ok(appSrc24.includes('الكلام مع Muse')&&appSrc24.includes('نسخة اح
   &&appSrc24.includes('deep-preview')&&appSrc24.includes('انظر أولاً — لم يتغير شيء بعد')
   &&appSrc24.includes('deep-confirm')&&appSrc24.includes('deep-cancel'),
   'UI25 tools section: Muse talk with preview, backup, reset');
-ok(appSrc24.includes('status-line')&&appSrc24.includes('معلومة محفوظة')
+ok(appSrc24.includes('waiting-line')&&appSrc24.includes('معلومة محفوظة')
   &&appSrc24.includes('خطوتك الآن')&&appSrc24.includes('سؤال اليوم')
   &&appSrc24.includes('أسبوعك باختصار')&&appSrc24.includes('ينتظر انتباهك'),
-  'UI25 my day: status, one step, one question, week, attention');
+  'UI25 my day: question, waiting line, week, attention');
 ok(['عندي قرار','نتكلم معاً','نظرة أعمق','فرص وأشياء قد لا تراها',
     'خريطة علاقاتي','اكتب شيئاً حدث في يوم آخر','سؤال من Muse',
     'سؤال عن السبب','أفكار أظنها ولم تثبت بعد','كلام متعارض',
@@ -2831,7 +2831,7 @@ ok(!/%|احتمال \d/.test(JSON.stringify(o6.insights)),
     &&appSrc34.includes('أفكار لم ترتّبها بعد')
     &&appSrc34.includes('data-sort-cap')
     &&appSrc34.includes('حفظته كما هو. رتّبه متى شئت، أو اتركه.')
-    &&appSrc34.includes('لم ترتّب بعد')
+    &&appSrc34.includes('لم ترتّبها')
     &&appSrc34.includes("composerType=''")
     &&idxSrc34.includes('data-ctype=""')&&idxSrc34.includes('كما هي'),
     'CAP34-11 UI capture-first: text first, triage card, كما هي chip');
@@ -5582,7 +5582,7 @@ ok(ui47Css.includes('--dock-h:60px')
   'UI48-8 dock shorter, icons 20px, one-line labels, full name kept as aria-label');
 ok(ui47App.includes('ثبّتني على الشاشة الرئيسية حتى لا تضيع ذاكرتك.')
   &&ui47App.includes('<summary>كيف؟ ولماذا؟</summary>')
-  &&ui47App.indexOf('h+=bannerHTML;')>ui47App.indexOf("h+='<div class=\"link-row\">'+extraChips+'</div>';"),
+  &&ui47App.indexOf('h+=bannerHTML;')>ui47App.indexOf('waiting-line'),
   'UI48-9 memory-protection card one clear line, detail folded, shown after the main step');
 ok(ui47Css.includes('calc(var(--bottom-bars-h) + 24px)')
   &&ui47Css.includes('bottom:calc(var(--dock-h) + 16px + env(safe-area-inset-bottom))'),
@@ -5988,10 +5988,9 @@ ok(ui47Css.includes('calc(var(--bottom-bars-h) + 24px)')
   ok(appSrc.includes("var LOAD_FAILED_TEXT='لم أستطع قراءة ذاكرتك المحفوظة'")
     &&appSrc.includes("if(loadFailed&&currentSec!=='tools')")
     &&appSrc.includes('loadFailedHTML(titles[currentSec]')
-    &&appSrc.includes("loadFailed?'<span>'+LOAD_FAILED_TEXT+'</span>'")
+    &&appSrc.includes("loadFailed?LOAD_FAILED_TEXT")
     &&appSrc.includes('}else if(loadFailed){')
     &&appSrc.includes("if(loadFailed)return '<div class=\"empty\">'+LOAD_FAILED_TEXT")
-    &&appSrc.includes("(loadFailed?'؟':savedCount)")
     &&appSrc.includes('لن أجهز حزمة من ذاكرة غير مقروءة'),
     'MEM-15 loadFailed badge/hero/map/counters say unread, never empty');
   // MEM-16 tools dot is warn, never green, beside unread-memory text (Instinct)
@@ -6162,7 +6161,7 @@ ok(ui47Css.includes('calc(var(--bottom-bars-h) + 24px)')
       'core.js','questions.js','manifest.webmanifest','sw.js'];
     var versionHits55=published55.reduce(function(n,f){
       return n+(read55(f).match(new RegExp('\\b'+C.APP_VERSION+'\\b','g'))||[]).length;},0);
-    ok(C.APP_VERSION==='v56'&&versionHits55===1
+    ok(C.APP_VERSION==='v57'&&versionHits55===1
       &&read55('index.html').indexOf(C.APP_VERSION)<0
       &&read55('core.js').indexOf("'"+C.APP_VERSION+"'")<0
       &&read55('sw.js').indexOf('pli-'+C.APP_VERSION)<0,
@@ -6384,10 +6383,10 @@ ok(ui47Css.includes('calc(var(--bottom-bars-h) + 24px)')
     ok((css56.match(/mask-image:linear-gradient/g)||[]).length>=4
       &&css56.indexOf('.composer-types{-webkit-mask-image')>=0,
       'V56-6 horizontal scrollers carry edge-fade indicator');
-    ok(C.APP_VERSION==='v56'
-      &&read56('version.js').indexOf("'v56'")>=0
+    ok(C.APP_VERSION==='v57'
+      &&read56('version.js').indexOf("'v57'")>=0
       &&read56('sw.js').indexOf("'pli-' + self.PLIS_VERSION")>=0,
-      'V56-7 version v56 single source, cache pli-v56 derived');
+      'V56-7 version v57 single source, cache pli-v57 derived');
   })();
 
   /* V57 engine 1: strict question source order. */
@@ -6524,6 +6523,48 @@ ok(ui47Css.includes('calc(var(--bottom-bars-h) + 24px)')
       &&close57.counts.gapsClosedToday>=1
       &&close57.lines[1].includes('تسدّت'),
       'V57-U8 day close derived from today records');
+  })();
+
+  /* V57 UI: order, moved capabilities, return line, day close. */
+  (function(){
+    var fs57=require('fs');
+    var app57=fs57.readFileSync(__dirname+'/app.js','utf8');
+    var css57=fs57.readFileSync(__dirname+'/styles.css','utf8');
+    var now57=app57.slice(app57.indexOf('function renderNow()'),
+      app57.indexOf('el.innerHTML=h;',app57.indexOf('function renderNow()')));
+    ok(now57.indexOf('سؤال اليوم')>=0
+      &&now57.indexOf('سؤال اليوم')<now57.indexOf('waiting-line')
+      &&now57.indexOf('waiting-line')<now57.indexOf('benefitHTML()')
+      &&now57.indexOf('action-row')<0
+      &&now57.indexOf('home-ctx')<0
+      &&now57.indexOf('home-dlg')<0
+      &&now57.indexOf('home-write')<0
+      &&now57.indexOf('home-cap')<0
+      &&now57.indexOf('home-disc')<0,
+      'V57-UI1 يومي question then waiting line, cards/chips removed');
+    ok(app57.indexOf('id="dec-new"')>=0
+      &&app57.indexOf('id="tools-dialogue"')>=0
+      &&app57.indexOf('id="mem-capture"')>=0
+      &&app57.indexOf('id="disc-impq"')>=0
+      &&app57.indexOf('id="disc-fu"')>=0
+      &&app57.indexOf('captureHTML()')>=0
+      &&app57.indexOf('dialogueHTML()')>=0
+      &&app57.indexOf('contextHTML()')>=0,
+      'V57-UI2 moved capabilities reachable from other screens');
+    ok(app57.indexOf('ما فهمته منك')>=0
+      &&app57.indexOf('understandingDelta57')>=0
+      &&app57.indexOf('answer-adaptive')>=0
+      &&app57.indexOf("'capture','dialogue','goal-batch'")>=0,
+      'V57-UI3 understanding line wired to answers and writing');
+    ok(now57.indexOf('إغلاق اليوم')>=0
+      &&now57.indexOf('dayClose57(state)')>=0
+      &&now57.indexOf('أرقامك وآخر ما كتبته')<0
+      &&css57.indexOf('.day-close-line{font-size:15px')>=0
+      &&css57.indexOf('.waiting-line{')>=0,
+      'V57-UI4 day close replaces stats fold, 15px lines');
+    ok(!/\b(confirm|prompt|alert)\s*\(/.test(app57)
+      &&css57.indexOf('body.question-open #composer{padding:3px')>=0,
+      'V57-UI5 no browser dialogs, compact composer kept');
   })();
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

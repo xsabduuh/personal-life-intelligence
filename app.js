@@ -13,7 +13,7 @@ var discFilter='all', memFilter='all', discDetail=null, memDetail=null, composer
 var homeMode=null; /* null | 'question' | 'capture' | 'impq' | 'followup' */
 var impqDismissed=false; /* «ليس الآن» لهذه الجلسة فقط، يعود عند الفتح القادم */
 var followupDismissed=false;
-var lastBenefit=null,lastFeedback=null,lastFollowup49=null; /* v49 */ /* نفس الشيء لسؤال «لماذا؟» الأعمق */
+var lastBenefit=null,lastFeedback=null,lastFollowup49=null,lastUnderstanding=null; /* interaction return */ /* نفس الشيء لسؤال «لماذا؟» الأعمق */
 
 /* ---------- IndexedDB (نفس v1 تماماً) ---------- */
 function idb(){return new Promise(function(res,rej){
@@ -229,6 +229,10 @@ function orchestrate(type,payload){
 function orchestrateApply(label,fn,text){
   if(writesBlocked()){toast(blockedSaveMsg());
     return {ok:false,blocked:true,value:undefined};}
+  var answerLabels57=['answer','answer-adaptive','answer-imported',
+    'answer-followup','capture','dialogue','goal-batch'];
+  var before57=answerLabels57.indexOf(label)>=0
+    ?C.understandingSnapshot57(state):null;
   if(!pendingSaveSnapshot)pendingSaveSnapshot=JSON.stringify(state);
   var value;
   var r=C.processEvent(state,{type:'state.changed',
@@ -236,6 +240,8 @@ function orchestrateApply(label,fn,text){
     {apply:function(st){value=fn(st);
       return value===undefined?true:value;}});
   if(!r.ok)toast('تعذر إتمام هذا التغيير، ولم يتغير شيء عندك.');
+  if(r.ok&&before57)lastUnderstanding=
+    C.understandingDelta57(before57,C.understandingSnapshot57(state));
   r.value=value;return r;}
 function replaceStateContents(st,next){
   Object.keys(st).forEach(function(k){delete st[k];});
@@ -1372,13 +1378,15 @@ function adaptiveState(){try{
       return it.candidate;});
     return {candidates:items,top:items[0]||null,note:plan.note,
       session:plan.session,pace:C.burdenBudget(state),
-      effort:plan.effort,capReached:plan.session.remaining<=0};}
+      effort:plan.effort,noQuestion:plan.noQuestion||null,
+      capReached:plan.session.remaining<=0};}
   catch(e){return {candidates:[],top:null,note:'لا أسئلة مهمة الآن.',
-    session:{answered:0,cap:3,remaining:3},capReached:false};}}
+    session:{answered:0,cap:3,remaining:3},capReached:false,
+    noQuestion:{title:'لا سؤال اليوم',reason:'تعذر تجهيز سؤال الآن.'}};}}
 function adaptiveHTML(aq){
   var c=aq.top;
-  if(!c)return '<p class="step-title">لا أسئلة مهمة الآن</p>'
-    +'<p>'+esc(aq.note)+'</p>';
+  if(!c)return '<p class="step-title">لا سؤال اليوم</p>'
+    +'<p>'+esc(aq.noQuestion?aq.noQuestion.reason:aq.note)+'</p>';
   var h='<p class="muted">'+esc(c.sourceLabel)+'</p>'
     +'<p class="step-title">'+esc(c.text)+'</p>'
     +'<p class="hero-reason">'+esc(c.why)+'</p>'
@@ -1566,6 +1574,9 @@ function bindStale(root){
 
 function benefitHTML(){
   var h='';
+  if(lastUnderstanding)h+='<div class="card benefit understanding-line">'
+    +'<div class="step-label green">ما فهمته منك</div>'
+    +'<p>'+esc(lastUnderstanding.line)+'</p></div>';
   if(lastBenefit)h+='<div class="card benefit"><div class="step-label green">ماذا تغيّر بجوابك؟</div>'
     +'<p>'+esc(lastBenefit.understood)+'</p>'
     +'<p class="muted">'+esc(lastBenefit.stillMissing)+'</p>'
@@ -1635,16 +1646,7 @@ function renderNow(){
   var openQuestions=aq.candidates.length;
   var dueDec=C.dueDecisionReviews(state)[0]||null;
   var h=screenHead('','يومي',
-    'خطوتك اليوم، وسؤال واحد، وما ينتظر انتباهك.',true);
-  /* v24 سطر حالة واحد: أين أنت الآن، بنظرة واحدة */
-  var lastEv=state.evidence.filter(function(e){return e.status!=='deleted';}).slice(-1)[0];
-  h+='<div class="status-line"><span class="dot '+(loadFailed?'amber':'green')+'"></span>'
-    +(loadFailed?'<span>'+LOAD_FAILED_TEXT+'</span>'
-      :savedCount
-      ?'<span><b>'+savedCount+'</b> معلومة محفوظة</span>'
-       +(aq.top?'<span>· سؤال ينتظرك</span>':'<span>· لا أسئلة تنتظرك</span>')
-      :'<span>ذاكرتك فارغة بعد — أول خطوة تحتك مباشرة</span>')
-    +'</div>';
+    'سؤال واحد، وما ينتظرك، ثم الكتابة.',true);
   var bannerHTML=standaloneBannerHTML(savedCount);
 
   if(homeMode==='dialogue'){
@@ -1663,98 +1665,65 @@ function renderNow(){
   }
 
   var heroShown=false;
+  /* order-return order: question (or honest no-question) first, then one
+     waiting line, then writing in the fixed composer below. */
   if(homeMode==='impq'&&impq.length){
     h+='<div class="card"><div class="step-label">خطوتك الآن</div>'+impQuestionHTML(impq[0],impq.length)+'</div>';
   }else if(homeMode==='followup'&&fu){
     h+='<div class="card"><div class="step-label">خطوتك الآن</div>'+followupHTML(fu)+'</div>';
   }else if(homeMode==='capture'){
     h+='<div class="card"><div class="step-label">خطوتك الآن</div>'+captureHTML()+'</div>';
-  }else if(homeMode==='question'){
-    h+='<div class="card"><div class="step-label">خطوتك الآن</div>'
-      +adaptiveHTML(aq)+'</div>';
-  }else if(exp&&(!dueDec||C.experimentDue(exp))){
-    var expDays=C.experimentDays(exp),expDue=C.experimentDue(exp);
-    h+='<div class="card hero"><div class="step-label">خطوتك الآن</div>'
-      +'<p class="step-title">'+esc(exp.title)+'</p>'
-      +threeLines(expDue
-            ?'مر أسبوع على تجربتك ('+daysWord(expDays)+'). ماذا حدث؟'
-            :'عندك تجربة جارية، '+daysWord(expDays)+'.',
-          'التجربة الصغيرة هي كيف نعرف الحقيقة، لا التخمين.',
-          expDue?'أخبرني بالنتيجة كما حدثت، نجاحاً كانت أو لا. كل نتيجة تعلّمني.'
-            :(exp.hypothesis||'أكمل تجربتك هذا الأسبوع، ثم أخبرني بالنتيجة.'))
-      +'<button class="btn" id="go-exp">'
-      +(expDue?'أخبرك بما حدث':'أنهيتها — أخبرك بالنتيجة')+'</button>'
-      +(expDue?'<button class="btn ghost" id="exp-more">أحتاج أسبوعاً آخر</button>':'')
-      +'<button class="btn ghost" id="go-disc">أرني كل الاكتشافات</button></div>';
-  }else if(dueDec){
-    /* a due decision review: after a due experiment, before
-       discoveries and generic questions */
-    h+='<div class="card hero"><div class="step-label">خطوتك الآن</div>'
-      +decisionReviewHTML(dueDec)+'</div>';
-  }else if(allDisc.length){
-    h+=heroDiscoveryHTML(allDisc[0]);heroShown=true;
-  }else if(aq.top&&answered>0){
-    h+='<div class="card"><div class="step-label">خطوتك الآن</div>'
-      +adaptiveHTML(aq)+'</div>';
   }else if(loadFailed){
     h+='<div class="card hero"><div class="step-label">خطوتك الآن</div>'
       +'<p class="step-title">'+LOAD_FAILED_TEXT+'</p>'
       +'<p>ذاكرتك ليست فارغة، هي غير مقروءة الآن ومحجورة كما هي.</p></div>';
-  }else if(answered===0&&sel){
-    h+='<div class="card hero"><div class="step-label">خطوتك الآن</div>'
-      +'<p class="step-title">أبدأ فارغة، وأسألك من الصفر</p>'
-      +'<p>لا أعرف عنك شيئاً بعد، ولن أخترع. أجب عن أسئلتي، '
-      +'ولن أدّعي رابطاً لم يحدث.</p>'
-      +'<div class="next-line">خطوتك: أجب عن هذا السؤال الأول.</div>'
-      +adaptiveHTML(aq)+'</div>';
   }else if(aq.top){
-    h+='<div class="card"><div class="step-label">خطوتك الآن</div>'
+    h+='<div class="card qod-card"><div class="step-label green">سؤال اليوم</div>'
+      +(answered===0?'<p class="muted">أبدأ فارغة، وأسألك من الصفر. لا أعرف عنك شيئاً بعد، ولن أخترع.</p>':'')
       +adaptiveHTML(aq)+'</div>';
   }else{
-    h+='<div class="card hero"><div class="step-label">خطوتك الآن</div>'
-      +'<p class="step-title">أجبت عن كل أسئلتي</p>'
-      +'<p>'+esc(aq.note)+' الآن وقت النظر بعمق. أرسل ما جمعته إلى Muse، '
-      +'وسيبحث عن روابط لا أراها وحدي.</p>'
-      +'<button class="btn" id="go-deep">أرني كيف أرسله</button>'
-      +'<button class="btn ghost" id="go-disc">أرني الاكتشافات</button></div>';
+    h+='<div class="card hero"><div class="step-label">سؤال اليوم</div>'
+      +'<p class="step-title">لا سؤال اليوم</p>'
+      +'<p>'+esc(aq.noQuestion?aq.noQuestion.reason:aq.note)+'</p>'
+      +'<button class="btn ghost" id="go-deep">أرني كيف أرسله إلى Muse</button></div>';
   }
-
-  /* v24: ثلاثة أفعال واضحة بمتناول الإبهام، والباقي رقائق */
-  var impqIsMain=showImpq&&!exp&&!allDisc.length&&homeMode!=='question';
-  var fuIsMain=showFu&&!exp&&!allDisc.length&&!showImpq&&homeMode!=='question';
-  var heroIsQuestion=homeMode==='question'
-    ||(!exp&&!dueDec&&!allDisc.length&&homeMode!=='impq'
-       &&homeMode!=='followup'&&homeMode!=='capture'&&!!aq.top);
-  if(homeMode!=='capture'){
-    h+='<div class="action-row">'
-      +'<button class="action-btn" id="home-ctx">'+ICON.scale+'عندي قرار</button>'
-      +'<button class="action-btn" id="home-dlg">'+ICON.chat+'نتكلم معاً</button>'
-      +'<button class="action-btn" id="home-write">'+ICON.pen+'اكتب شيئاً</button>'
-      +'</div>';
-    var extraChips=''
-      +(impq.length&&homeMode!=='impq'&&!impqIsMain
-        ?'<button class="link-btn" id="home-impq">سؤال من Muse ('+impq.length+')</button>':'')
-      +(fu&&homeMode!=='followup'&&!fuIsMain
-        ?'<button class="link-btn" id="home-fu">سؤال عن السبب</button>':'')
-      +'<button class="link-btn" id="home-cap">اكتب شيئاً حدث في يوم آخر</button>'
-      +'<button class="link-btn" id="home-disc">الاكتشافات</button>';
-    h+='<div class="link-row">'+extraChips+'</div>';
-  }
+  var waiting57=[];
+  if(impq.length)waiting57.push(impq.length+' سؤال من Muse');
+  if(fu)waiting57.push('سؤال عن السبب');
+  if(dueDec)waiting57.push('مراجعة قرار حان موعدها');
+  if(exp)waiting57.push(C.experimentDue(exp)?'نتيجة تجربة تنتظرك':'تجربة جارية');
+  if(allDisc.length)waiting57.push(allDisc.length+' اكتشافاً');
+  var inboxCount57=C.inboxItems(state).length;
+  if(inboxCount57)waiting57.push(inboxCount57+' لم ترتّبها');
+  h+='<button class="waiting-line" id="waiting-line"><span class="dot '
+    +(waiting57.length?'warn':'green')+'"></span><span>'
+    +(loadFailed?LOAD_FAILED_TEXT
+      :waiting57.length?'ينتظرك: '+esc(waiting57.join(' · '))
+      :'لا شيء ينتظرك الآن · '+savedCount+' معلومة محفوظة')
+    +'</span><span class="chev">'+ICON.chev+'</span></button>';
   h+=benefitHTML();
   h+=bannerHTML;
-
-  /* سؤال اليوم: واحد فقط، إن لم يكن هو الخطوة نفسها */
-  var qodShown=false;
-  if(aq.top&&!heroIsQuestion&&homeMode!=='capture'
-     &&homeMode!=='impq'&&homeMode!=='followup'){
-    qodShown=true;
-    h+='<div class="card qod-card"><div class="step-label green">سؤال اليوم</div>'
-      +'<p class="step-title">'+esc(aq.top.text)+'</p>'
-      +'<p class="hero-reason">'+esc(aq.top.why)+'</p>'
-      +'<div class="btn-row"><button class="btn" id="home-q">أجب الآن</button>'
-      +'<button class="btn ghost" id="qod-skip">ليس الآن</button></div></div>';
+  if(homeMode!=='capture'&&homeMode!=='impq'&&homeMode!=='followup'){
+    if(exp&&(!dueDec||C.experimentDue(exp))){
+      var expDays=C.experimentDays(exp),expDue=C.experimentDue(exp);
+      h+='<div class="card hero"><div class="step-label">تجربتك</div>'
+        +'<p class="step-title">'+esc(exp.title)+'</p>'
+        +threeLines(expDue?'مر أسبوع على تجربتك ('+daysWord(expDays)+'). ماذا حدث؟'
+              :'عندك تجربة جارية، '+daysWord(expDays)+'.',
+            'التجربة الصغيرة هي كيف نعرف الحقيقة، لا التخمين.',
+            expDue?'أخبرني بالنتيجة كما حدثت، نجاحاً كانت أو لا. كل نتيجة تعلّمني.'
+              :(exp.hypothesis||'أكمل تجربتك هذا الأسبوع، ثم أخبرني بالنتيجة.'))
+        +'<button class="btn" id="go-exp">'
+        +(expDue?'أخبرك بما حدث':'أنهيتها — أخبرك بالنتيجة')+'</button>'
+        +(expDue?'<button class="btn ghost" id="exp-more">أحتاج أسبوعاً آخر</button>':'')
+        +'</div>';
+    }else if(dueDec){
+      h+='<div class="card hero"><div class="step-label">مراجعة مستحقة</div>'
+        +decisionReviewHTML(dueDec)+'</div>';
+    }else if(allDisc.length){
+      h+=heroDiscoveryHTML(allDisc[0]);heroShown=true;
+    }
   }
-
   h+=proactiveHomeHTML(savedCount);
 
   /* v51: مراجعة أسبوعية خفيفة مرة في الأسبوع كحد أقصى، من
@@ -1805,7 +1774,7 @@ function renderNow(){
     t:recPending+' أشياء من Muse تحتاج كلمتك',
     b:'تشبه ما عندك — أنت تقرر: نفسه، يكمّله، أو يغيّره',
     act:'reconcile'});
-  if(aq.top&&!qodShown&&!heroIsQuestion)attn.push({dot:'green',t:'أهم سؤال عندي لك الآن',
+  if(false)attn.push({dot:'green',t:'أهم سؤال عندي لك الآن',
     b:aq.top.text,act:'aq'});
   if(exp&&C.experimentDue(exp))attn.push({dot:'warn',t:'تجربة تحتاج مراجعة',
     b:exp.title+' — مر أسبوع، ماذا حدث؟',act:'exp'});
@@ -1876,7 +1845,7 @@ function renderNow(){
       +'<span class="grow"><span class="t">'+esc(a.t)+'</span><br>'
       +'<span class="b">'+esc(a.b)+'</span></span>'
       +'<span class="chev">'+ICON.chev+'</span></button>';}
-  h+='<div class="sec-label">ينتظر انتباهك</div>';
+  h+='<div class="sec-label" id="attention-now">ينتظر انتباهك</div>';
   if(!attn.length){
     h+='<p class="empty-line">لا شيء ينتظر انتباهك الآن. أكمل يومك.</p>';
   }else{
@@ -1903,29 +1872,12 @@ function renderNow(){
       +'</div></div>';
   }
 
-  /* كل شيء آخر: مطوي بمستوى واحد، لا محذوف */
-  var recent=state.evidence.filter(function(e){return e.status!=='deleted';})
-    .slice().reverse().slice(0,5);
-  h+='<details class="fold"><summary>أرقامك وآخر ما كتبته</summary>'
-    +'<div class="fold-body">'
-    +'<div class="stats">'
-    +'<button class="stat" id="stat-mem"><div class="num">'+(loadFailed?'؟':savedCount)+'</div><div class="lbl">المعلومات المحفوظة</div></button>'
-    +'<button class="stat" id="stat-disc"><div class="num">'+(loadFailed?'؟':allDisc.length)+'</div><div class="lbl">الاكتشافات</div></button>'
-    +'<button class="stat" id="stat-q"><div class="num">'+(loadFailed?'؟':openQuestions)+'</div><div class="lbl">أسئلة تنتظرك</div></button>'
-    +'</div>'
-    +'<div class="sec-label">آخر ما كتبته</div>';
-  if(!recent.length){
-    h+='<p class="empty-line">'+(loadFailed?LOAD_FAILED_TEXT+' — ليست فارغة، هي غير مقروءة الآن.':'لا بيانات بعد. أجب عن أول سؤال، أو اكتب شيئاً حدث في الأسفل.')+'</p>';
-  }else{
-    recent.forEach(function(e){
-      h+='<button class="list-item" data-recent="'+esc(e.id)+'"><span class="grow">'
-        +'<span class="t">'+esc(e.title)+'</span><br>'
-        +'<span class="b">'+esc(e.tags&&e.tags.indexOf('inbox')>=0
-            ?'لم ترتّب بعد':typeLabel(e.type))
-        +' · '+fmtDate(e.date)+'</span></span>'
-        +'<span class="chev">'+ICON.chev+'</span></button>';});
-  }
-  h+='</div></details>';
+  var close57=C.dayClose57(state);
+  h+='<div class="sec-label">إغلاق اليوم</div>'
+    +'<div class="card day-close">'
+    +close57.lines.map(function(l){
+      return '<p class="day-close-line">'+esc(l)+'</p>';}).join('')
+    +'</div>';
   el.innerHTML=h;
   bindQuestions(el);bindDiscoveryActions(el,locals);bindImpQuestion(el);bindFollowup(el);bindAdaptive(el);bindBenefit(el);bindDecisionActions(el);bindProactiveActions(el);
   var bind=function(id,fn){var n=$(id);if(n)n.addEventListener('click',fn);};
@@ -1939,6 +1891,7 @@ function renderNow(){
     toast('حسناً، ليس هذا الأسبوع. بلا إزعاج، أذكّرك بعد أسبوع.');render();});
   bind('#go-settings',function(){show('tools');
     var t=document.getElementById('tools');if(t)t.scrollIntoView({behavior:'smooth'});});
+  bind('#waiting-line',function(){var t=document.getElementById('attention-now');if(t)t.scrollIntoView({behavior:'smooth'});});
   bind('#home-impq',function(){impqDismissed=false;homeMode='impq';render();});
   bind('#home-fu',function(){followupDismissed=false;homeMode='followup';render();});
   bind('#home-q',function(){homeMode='question';render();window.scrollTo(0,0);});
@@ -2967,6 +2920,10 @@ function renderDiscoveries(){
   h+='<div class="chips">'+filters.map(function(f){
     return '<button class="chip'+(discFilter===f[0]?' active':'')
       +'" data-dfilter="'+f[0]+'">'+f[1]+'</button>';}).join('')+'</div>';
+  var impqDisc=C.pendingImportedQuestions(state);
+  var fuDisc=C.pendingFollowup(state);
+  if(impqDisc.length)h+='<button class="btn" id="disc-impq">أجب سؤال Muse ('+impqDisc.length+')</button>';
+  if(fuDisc)h+='<button class="btn ghost" id="disc-fu">سؤال عن السبب</button>';
   if(discFilter!=='analysis')
     h+='<p class="muted">'+all.length+' اكتشافاً من كلامك، كل واحد بدليله خلف زر.</p>';
 
@@ -3013,6 +2970,10 @@ function renderDiscoveries(){
   el.querySelectorAll('[data-disc-detail]').forEach(function(b){
     b.addEventListener('click',function(){
       discDetail=b.dataset.discDetail;render();window.scrollTo(0,0);});});
+  var di=$('#disc-impq');if(di)di.addEventListener('click',function(){
+    impqDismissed=false;show('now');homeMode='impq';render();});
+  var df=$('#disc-fu');if(df)df.addEventListener('click',function(){
+    followupDismissed=false;show('now');homeMode='followup';render();});
   var dn=$('#disc-now');if(dn)dn.addEventListener('click',function(){show('now');});
   var qg=$('#q-go-now');if(qg)qg.addEventListener('click',function(){
     impqDismissed=false;homeMode='impq';show('now');homeMode='impq';render();});
@@ -4060,6 +4021,7 @@ function renderTools(){
       +'أسئلة من Muse تنتظر جوابك: '+bridgeSt.pendingClaudeQuestions;
   var h=screenHead('','أدواتي',
     'الكلام مع Muse، وحفظ نسخة من بياناتك.',false);
+  h+='<button class="btn calm" id="tools-dialogue">نتكلم معاً</button>';
   h+='<div class="sec-label" id="tools">الكلام مع Muse</div>';
   h+='<div class="card"><h2>أرسل ما جمعته إلى Muse</h2>'
     +'<p class="muted">Muse ينظر بعمق في كلامك ويربط أشياء قد لا تراها. '
@@ -4122,6 +4084,8 @@ function renderTools(){
     +'<p class="muted">هذا يمحو كل ما قلته لي من هذا الهاتف. لا رجعة بعده.</p>'
     +'<button class="btn danger" id="reset-all">امحُ كل شيء</button></div>';
   el.innerHTML=h;
+  var td=$('#tools-dialogue');if(td)td.addEventListener('click',function(){
+    show('now');homeMode='dialogue';render();window.scrollTo(0,0);});
   var sm=$('#set-memory');if(sm)sm.addEventListener('click',function(){show('memory');});
   var sd=$('#set-disc');if(sd)sd.addEventListener('click',function(){show('discoveries');});
   bindTools(el);bindReconcile(el);bindValidation(el);
@@ -4361,6 +4325,7 @@ function renderMemory(){
     +(memSearch?'<button class="search-clear" id="mem-search-clear" aria-label="امسح البحث">'
       +ICON.x+'</button>':'')
     +'</div>';
+  h+='<button class="btn calm" id="mem-capture">اكتب شيئاً حدث في يوم آخر</button>';
   function typeN(t){return state.evidence.filter(function(e){
     return e.status!=='deleted'&&e.status!=='superseded'&&e.type===t;}).length;}
   var hypN=Object.keys(state.hypotheses||{}).filter(function(id){
@@ -4513,6 +4478,8 @@ function renderMemory(){
       if(!r.ok)return;
       save();
       toast('حسناً، لا علاقة. لن أقترح هذين مجدداً.');render();});});
+  var mc=$('#mem-capture');if(mc)mc.addEventListener('click',function(){
+    show('now');homeMode='capture';render();window.scrollTo(0,0);});
   $('#mem-search').addEventListener('input',function(){memSearch=this.value;
     var pos=this.selectionStart;render();
     var inp=$('#mem-search');inp.focus();inp.setSelectionRange(pos,pos);});

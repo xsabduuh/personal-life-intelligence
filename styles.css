@@ -343,3 +343,16 @@ input{font-size:16px}
 .app-dialog-card textarea{min-height:96px}
 .app-dialog-actions{display:flex;flex-direction:column;gap:10px;margin-top:14px}
 .app-dialog-actions .btn{margin:0}
+
+/* order-return order and return */
+.waiting-line{width:100%;min-height:48px;display:flex;align-items:center;
+  gap:9px;text-align:start;background:var(--card);color:var(--text);
+  border:1px solid var(--line);border-radius:16px;padding:10px 14px;
+  font:inherit;font-size:15px;margin:0 0 12px}
+.waiting-line span:nth-child(2){flex:1;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+.waiting-line .chev{display:flex;color:var(--faint)}
+.waiting-line .chev svg{width:18px;height:18px}
+.understanding-line p{font-size:15px;margin:0}
+.day-close{padding-top:8px;padding-bottom:8px}
+.day-close-line{font-size:15px;line-height:1.55;margin:8px 0}
