@@ -1,9 +1,10 @@
 /* Personal Life Intelligence System — service worker.
    Cache version bump + cache:"reload" install so a stale
    manifest/index can never stick (lesson from previous apps). */
-var CACHE = 'pli-v53';
+importScripts('version.js');
+var CACHE = 'pli-' + self.PLIS_VERSION;
 var ASSETS = ['./','index.html','styles.css','app.js','core.js','questions.js',
-  'manifest.webmanifest','apple-touch-icon.png','icon-192.png','icon-512.png'];
+  'version.js','manifest.webmanifest','apple-touch-icon.png','icon-192.png','icon-512.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) {
     return Promise.all(ASSETS.map(function (u) {

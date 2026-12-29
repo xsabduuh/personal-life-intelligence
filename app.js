@@ -212,7 +212,15 @@ function show(sec){currentSec=sec;homeMode=null;discDetail=null;memDetail=null;
   document.querySelectorAll('#dock button').forEach(function(b){b.classList.toggle('active',b.dataset.sec===sec);});
   document.querySelectorAll('.section').forEach(function(s){s.classList.remove('active');});
   $('#sec-'+sec).classList.add('active');render();window.scrollTo(0,0);}
+/* Render reads only: screens render from a deep copy, so any
+   sync/write inside a view function can never touch real state.
+   All real writes go through orchestrate/orchestrateApply. */
 function render(){
+  var realState=state;
+  try{state=JSON.parse(JSON.stringify(realState));renderScreen();}
+  finally{state=realState;}
+}
+function renderScreen(){
   if(loadFailed&&currentSec!=='tools'){
     var titles={now:'يومي',discoveries:'اكتشافات',
       decisions:'قراراتي وتجاربي',memory:'ذاكرتي'};
@@ -270,20 +278,6 @@ function localDiscoveries(){
   return C.generateDiscoveries(state,QUESTIONS);}
 
 /* ---------- سؤال واحد، أزرار كبيرة ---------- */
-function questionHTML(sel){
-  var q=sel.question,s=sel.scoring;
-  var h='<p class="step-title">'+esc(q.text)+'</p>';
-  q.options.forEach(function(o,i){
-    h+='<button class="opt" data-answer="'+esc(q.id)+'" data-opt="'+i+'">'+esc(o.label)+'</button>';});
-  h+='<details><summary>أكتب جوابي بنفسي</summary>'
-    +'<textarea id="free-'+esc(q.id)+'" placeholder="جوابك بكلماتك…"></textarea>'
-    +'<button class="btn" data-free="'+esc(q.id)+'">إرسال جوابي</button></details>';
-  h+='<button class="btn ghost" data-skip="'+esc(q.id)+'">تخطي هذا السؤال</button>';
-  h+='<details><summary>لماذا هذا السؤال؟</summary>'
-    +'<p class="muted">اخترته لأنه يقلل أكبر مجهول عندي الآن ويرتبط بأهدافك، '
-    +'بأقل عبء عليك. جوابك عليه يفتح روابط أكثر من غيره.</p></details>';
-  return h;
-}
 function bindQuestions(root){
   root.querySelectorAll('[data-answer]').forEach(function(b){
     b.addEventListener('click',function(){
@@ -382,53 +376,6 @@ function threeLines(found,why,doIt){
     +'<div class="row"><div class="q">لماذا يهمك؟</div><div class="a">'+esc(why)+'</div></div>'
     +(doIt?'<div class="row"><div class="q">ماذا تفعل؟</div><div class="a">'+esc(doIt)+'</div></div>':'')
     +'</div>';
-}
-function importedCardHTML(d,withActions){
-  var h=threeLines(d.title,firstSentences(d.idea,2),d.experiment);
-  if(withActions){
-    h+='<button class="btn" data-start-imp="'+esc(d.id)+'">أبدأ هذه التجربة</button>'
-      +'<button class="btn ghost" data-dismiss-imp="'+esc(d.id)+'">ليس الآن</button>';
-  }
-  h+='<details><summary>أرني الدليل</summary>'
-    +'<p>'+esc(d.idea)+'</p>';
-  var evs=(d.evidenceIds||[]).map(function(id){
-    return state.evidence.filter(function(e){return e.id===id;})[0];}).filter(Boolean);
-  if(evs.length){h+='<h3>من كلامك أنت</h3>';
-    evs.forEach(function(e){h+='<div class="ev-item"><div class="t">'+esc(e.title)+'</div>'
-      +'<div class="b">«'+esc(e.body)+'»</div><div class="meta">'+fmtDate(e.date)+'</div></div>';});}
-  if(d.alternatives&&d.alternatives.length){h+='<h3>طرق أخرى فكرت فيها ورفضتها</h3>';
-    d.alternatives.forEach(function(a){h+='<p>· '+esc(a)+'</p>';});}
-  if(d.unknowns&&d.unknowns.length){h+='<h3>ما لا نعرفه بعد</h3>';
-    d.unknowns.forEach(function(u){h+='<p>· '+esc(u)+'</p>';});}
-  h+='<p class="muted">هذا الاكتشاف جاء من الكلام مع Muse، من كلامك أنت. '
-    +'يبقى فكرة قيد الاختبار حتى تثبته التجربة. '+fmtDate(d.date)+'</p></details>';
-  return h;
-}
-function localCardHTML(d,withActions){
-  var h=threeLines(d.title,firstSentences(d.idea,2),d.experiment);
-  if(withActions){
-    h+='<button class="btn" data-start-local="'+esc(d.id)+'">أبدأ هذه التجربة</button>'
-      +'<button class="btn ghost" data-dismiss-local="'+esc(d.id)+'">ليس الآن</button>';
-  }
-  var r=d.ranking,st=d.stages;
-  var stages=[['جمعت كلامك',st.evidence],['تحققت أنه لا تناقض',st.logic],
-    ['كم أنا متأكدة؟',st.uncertainty],['الروابط التي وجدتها',st.graph],
-    ['من أين جاءت الفكرة؟',st.ideas],['هل هي ممكنة وآمنة؟',st.constraints],
-    ['لماذا هذا الاكتشاف أولاً؟',st.ranking]];
-  h+='<details><summary>أرني الدليل</summary><p>'+esc(d.idea)+'</p>';
-  stages.forEach(function(s,i){h+='<div class="stage"><div class="num">'+(i+1)+'</div><div><b>'
-    +s[0]+'</b><p>'+esc(s[1])+'</p></div></div>';});
-  h+='<p class="muted">حالة هذه الفكرة: '+esc(d.supportLabel||'يحتاج إلى تحقق')
-    +'. ليس حقيقة بعد؛ التجربة هي الحكم.</p>';
-  h+='<h3>من كلامك أنت</h3>';
-  d.evidence.forEach(function(e){h+='<div class="ev-item"><div class="t">'+esc(e.title)+'</div>'
-    +'<div class="b">«'+esc(e.body)+'»</div><div class="meta">'+fmtDate(e.date)+'</div></div>';});
-  if(d.alternatives.length){h+='<h3>طرق أخرى فكرت فيها ورفضتها</h3>';
-    d.alternatives.forEach(function(a){h+='<p>· '+esc(a)+'</p>';});}
-  if(d.unknowns.length){h+='<h3>ما لا نعرفه بعد</h3>';
-    d.unknowns.forEach(function(u){h+='<p>· '+esc(u)+'</p>';});}
-  h+='</details>';
-  return h;
 }
 function startExperiment(title,hypothesis,discoveryId,confidence){
   var r=orchestrateApply('experiment-start',function(st){
@@ -1608,8 +1555,6 @@ function renderNow(){
     'خطوتك اليوم، وسؤال واحد، وما ينتظر انتباهك.',true);
   /* v24 سطر حالة واحد: أين أنت الآن، بنظرة واحدة */
   var lastEv=state.evidence.filter(function(e){return e.status!=='deleted';}).slice(-1)[0];
-  var lastDays=lastEv?Math.max(0,Math.floor((Date.now()
-    -new Date(lastEv.recordedAt||lastEv.date).getTime())/86400000)):null;
   h+='<div class="status-line"><span class="dot '+(loadFailed?'amber':'green')+'"></span>'
     +(loadFailed?'<span>'+LOAD_FAILED_TEXT+'</span>'
       :savedCount
@@ -1903,11 +1848,11 @@ function renderNow(){
   var bind=function(id,fn){var n=$(id);if(n)n.addEventListener('click',fn);};
   bind('#wr-done',function(){
     if(writesBlocked()){toast(blockedSaveMsg());render();return;}
-    C.markWeeklyReviewDone(state);save();
+    var rw=orchestrateApply('weekly-review-done',function(st){C.markWeeklyReviewDone(st);return true;});if(rw.ok)save();
     toast('تم، راجعت أسبوعك. أراك في المراجعة القادمة بعد أسبوع.');render();});
   bind('#wr-snooze',function(){
     if(writesBlocked()){toast(blockedSaveMsg());render();return;}
-    C.snoozeWeeklyReview(state);save();
+    var rs=orchestrateApply('weekly-review-snooze',function(st){C.snoozeWeeklyReview(st);return true;});if(rs.ok)save();
     toast('حسناً، ليس هذا الأسبوع. بلا إزعاج، أذكّرك بعد أسبوع.');render();});
   bind('#go-settings',function(){show('tools');
     var t=document.getElementById('tools');if(t)t.scrollIntoView({behavior:'smooth'});});
@@ -2389,7 +2334,7 @@ function learningRecordHTML(r){
 }
 function learningRecordsHTML(filter){
   var recs=[];
-  try{recs=C.syncLearningRecords(state).records;}catch(e){return '';}
+  try{recs=C.syncLearningRecords(JSON.parse(JSON.stringify(state))).records;}catch(e){return '';} /* render reads only; pipeline owns writes */
   if(filter)recs=recs.filter(filter);
   if(!recs.length)return '';
   var h='<div class="sec-label">دروسك من نتائجك</div>';
@@ -3386,7 +3331,7 @@ function strategicGoalCardHTML(g,analysis){
 }
 function strategicHTML(){
   var analysis;
-  try{analysis=C.syncStrategicReviews(state).analysis;}
+  try{analysis=C.syncStrategicReviews(JSON.parse(JSON.stringify(state))).analysis;} /* render reads only */
   catch(e){return '';}
   var h='<div class="sec-label">أهدافك كمنظومة واحدة</div>';
   if(!analysis.goals.length)

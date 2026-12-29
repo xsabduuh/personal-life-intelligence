@@ -1219,7 +1219,7 @@ ok(appSrcDec.includes('احفظه كقرار بخياراتك')
   && appSrcDec.includes('قراراتي')
   && appSrcDec.includes('افتح ملف القرار')
   && appSrcDec.includes('قرار حان وقت النظر في نتيجته')
-  && idxSrcDec.includes('>'+C.APP_VERSION+'<'),
+  && idxSrcDec.includes('id="app-version"')&&idxSrcDec.indexOf('version.js')<idxSrcDec.indexOf('core.js'),
   'DEC15 UI: save-as-decision, due review, past decisions, badge matches');
 
 
@@ -1683,7 +1683,7 @@ ok(['data-sec="now"','data-sec="discoveries"','data-sec="decisions"',
     'يومي','اكتشافات','قراراتي','ذاكرتي','أدواتي',
     'apple-touch-icon.png','manifest.webmanifest','dir="rtl"','lang="ar"']
     .every(t=>idxSrc24.includes(t))
-  &&idxSrc24.includes('>'+C.APP_VERSION+'<'),
+  &&idxSrc24.includes('id="app-version"'),
   'UI25 five clear sections in dock, RTL, version badge matches');
 ok(appSrc24.includes('renderDecisions')&&appSrc24.includes('renderTools')
   &&appSrc24.includes('قراراتي وتجاربي')&&appSrc24.includes('تنتظر كلمتك')
@@ -5535,8 +5535,8 @@ ok(ui47App.includes('bridge-state')&&ui47App.includes('set-group')
 ok(ui47App.includes('orchestrateApply')&&ui47App.includes('orchestrate(')
   &&!ui47App.includes('localStorage.setItem'),
   'UI47-9 writes still via orchestration, no parallel storage');
-ok(C.APP_VERSION==='v53'&&ui47Idx.includes('>v53<'),
-  'UI47-10 version badge matches core (v53)');
+ok(C.APP_VERSION===require('./version.js')&&ui47Idx.includes('id="app-version"'),
+  'UI47-10 version badge derives from single source');
 
 // ---- v48 comfort pass: defects from the user's own v47 screenshots ----
 // Screenshot ground truth: giant fixed composer with always-visible wrapped
@@ -5882,8 +5882,8 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
   var swSrc51=require('fs').readFileSync(__dirname+'/sw.js','utf8');
   ok(appSrc51.includes('weeklyReview')&&appSrc51.includes('مراجعتك الأسبوعية الخفيفة')
     &&appSrc51.includes('ليس هذا الأسبوع')&&appSrc51.includes('أرني التفاصيل')
-    &&idxSrc51.includes('>v53</span>')&&swSrc51.includes("'pli-v53'"),
-    'WR51-12 UI card wired, badge v53, cache pli-v53');
+    &&idxSrc51.includes('version.js')&&swSrc51.includes("importScripts('version.js')"),
+    'WR51-12 UI card wired, badge/cache derive version');
 })();
 
 
@@ -6022,7 +6022,7 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
   ok(wrongFailed, 'wrong password fails decryption');
   ok(/^v\d+$/.test(C.APP_VERSION||''),'APP_VERSION present: '+C.APP_VERSION);
   const swSrc=require('fs').readFileSync(__dirname+'/sw.js','utf8');
-  ok(swSrc.includes("'pli-"+C.APP_VERSION+"'"),'sw cache matches APP_VERSION');
+  ok(swSrc.includes("importScripts('version.js')")&&swSrc.includes("'pli-' + self.PLIS_VERSION"),'sw cache derives single-source version');
   const idxSrc=require('fs').readFileSync(__dirname+'/index.html','utf8');
   ok(idxSrc.includes('id="app-version"'),'version badge in topbar');
   // HON52 negation kit (Instinct): 6 fusha + 6 darija, must/must-never
@@ -6152,6 +6152,188 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
       &&capSeg.indexOf('سجلت أنك لا تعرف بعد')>=0,
       'HON52-9 free capture 2/6/8 unknown message first, counter fixed');
   })();
+
+  /* V55 structure: render reads only, one version source,
+     tests unpublished, dead-name scan, README truth. */
+  (function(){
+    var fs55=require('fs');
+    var read55=function(f){return fs55.readFileSync(__dirname+'/'+f,'utf8');};
+    var published55=['version.js','index.html','styles.css','app.js',
+      'core.js','questions.js','manifest.webmanifest','sw.js'];
+    var versionHits55=published55.reduce(function(n,f){
+      return n+(read55(f).match(new RegExp('\\b'+C.APP_VERSION+'\\b','g'))||[]).length;},0);
+    ok(C.APP_VERSION==='v55'&&versionHits55===1
+      &&read55('index.html').indexOf(C.APP_VERSION)<0
+      &&read55('core.js').indexOf("'"+C.APP_VERSION+"'")<0
+      &&read55('sw.js').indexOf('pli-'+C.APP_VERSION)<0,
+      'V55-1 version literal once in published app files (version.js)');
+    var sw55=read55('sw.js');
+    ok(sw55.indexOf('tests.js')<0&&sw55.indexOf("'version.js'")>=0
+      &&published55.indexOf('tests.js')<0,
+      'V55-2 tests.js absent from published list and precache');
+    var readme55=read55('README.md');
+    ok(readme55.indexOf(C.APP_VERSION)>=0
+      &&readme55.indexOf('pli-'+C.APP_VERSION)>=0
+      &&['يومي','اكتشافات','قراراتي وتجاربي','ذاكرتي','أدواتي']
+        .every(function(x){return readme55.indexOf(x)>=0;})
+      &&readme55.indexOf('ثلاثة أقسام')<0,
+      'V55-3 README version and five sections match reality');
+    var all55=['app.js','core.js','tests.js','questions.js','index.html']
+      .map(read55).join('\n');
+    var dead55=[];
+    ['app.js','core.js'].forEach(function(f){
+      var names={};
+      read55(f).replace(/function\s+([A-Za-z_$][\w$]*)\s*\(/g,
+        function(m,n){names[n]=1;return m;});
+      Object.keys(names).forEach(function(n){
+        var refs=n==='$'?(all55.match(/\$\(/g)||[]).length:(all55.match(new RegExp('\\b'+n+'\\b','g'))||[]).length;
+        if(refs<=1)dead55.push(f+':'+n);});
+    });
+    ok(dead55.length===0,'V55-4 dead function scan = 0'+
+      (dead55.length?' ('+dead55.join(',')+')':''));
+    /* Exported core names unused by app+tests are documented public
+       API surface (labels/constants/engine entry points kept for
+       inspection); any NEW unused export fails this scan. */
+    var documentedApi55=('scoreQuestion rankDiscovery normalizeBackupInfo '
+      +'CAPTURE_TYPES reevaluateInference reevaluateDependents '
+      +'entityMentions entityById CONTEXT_TOPICS SIGNAL_TYPE_AR '
+      +'SIGNAL_STATUS_AR PATTERN_GATE PATTERN_GATE_AR reasoningFromContext '
+      +'reevaluateHypothesis QUESTION_SOURCE_AR TEMPLATE_FIELDS GAP_TYPE_AR '
+      +'syncKnowledgeGaps syncQuestionRecords '
+      +'isVagueAnswer SCHEMA_VERSION OPPORTUNITY_TYPE_AR clamp hash supportLabel '
+      +'OPPORTUNITY_STATUS_AR INSIGHT_CATEGORY_AR decisionSummary '
+      +'DECISION_LIFECYCLE_AR setDecisionLifecycle decisionReversibility '
+      +'rollbackStateContents OUTCOME_VERDICT_AR OUTCOME_CLASS_AR '
+      +'outcomeContext classifyOutcome STRATEGIC_STATUS_AR '
+      +'STRATEGIC_IMPORTANCE_AR RESOURCE_KIND_AR RESOURCE_AVAIL_AR '
+      +'RESOURCE_CERTAINTY_AR FEASIBILITY_AR SCENARIO_STATUS_AR '
+      +'CONSEQUENCE_CERTAINTY_AR RECONCILE_CONTAINMENT_MIN reconcileSummary '
+      +'silentLinkSummary pipelineStagesFor '
+      +'proactiveGroup proactiveSummary STAGE_AR STAGE_CONTRACTS '
+      +'UNIFIED_CATEGORY_AR syncEngineConflict unifiedScope '
+      +'VALIDATION_CAPABILITIES runGroundTruthCase learningQualitySummary '
+      +'RULE_VERSIONS INTERACTION_TYPE_AR FEEDBACK49_AR effortProfile49')
+      .split(' ');
+    var ext55=read55('app.js')+read55('tests.js');
+    var newDead55=Object.keys(C).filter(function(k){
+      return !new RegExp('\\bC\\.'+k+'\\b').test(ext55)
+        &&documentedApi55.indexOf(k)<0;});
+    ok(newDead55.length===0,
+      'V55-5 no new undocumented unused core export'+
+      (newDead55.length?' ('+newDead55.join(',')+')':''));
+    /* V55-6 render guard (equivalent of Instinct's snippet; the
+       original file was not present locally): intercept JSON.parse
+       inside the sandbox so the Proxy wraps the deep copy render()
+       actually draws from, then click all five screens and the six
+       decision tabs. Any set/delete during render throws with
+       screen and path. State is seeded through the pipeline, as in
+       real use, so registries are already synced before render. */
+    var vm55=require('vm');
+    function seed55(){
+      var st=C.emptyState();
+      for(var i=0;i<12;i++)C.applyAnswer(st,QUESTIONS[i],
+        QUESTIONS[i].options[0],null);
+      C.processEvent(st,{type:'reanalyze',payload:{},
+        questions:QUESTIONS});
+      C.processEvent(st,{type:'evidence.added',payload:{fields:
+        {type:'goal',title:'هدف',body:'هدف جديد',domain:'goals',
+        tags:['goal']}},questions:QUESTIONS});
+      C.processEvent(st,{type:'state.changed',
+        payload:{label:'seed55'},questions:QUESTIONS},
+        {apply:function(x){
+          x.experiments.push({id:'exp-55',title:'تجربة',
+            status:'done',expected:'نتيجة',metric:'مقياس',
+            outcome:'success',actual:'حدث',lesson:'درس واضح',
+            date:new Date().toISOString()});
+          x.decisions.push({id:'dec-55',title:'قرار',
+            status:'decided',date:new Date().toISOString(),
+            options:[{id:'o1',title:'خيار'}],
+            chosenOptionId:'o1'});
+          return true;}});
+      return st;}
+    function runRender55(mutant){
+      var screen55={name:'boot'};
+      function deep55(o,path){
+        if(!o||typeof o!=='object')return o;
+        return new Proxy(o,{
+          get:function(t,k){return deep55(t[k],path+'.'+String(k));},
+          set:function(t,k){
+            throw new Error('V55-6 render wrote state on screen '
+              +screen55.name+' → WRITE '+path+'.'+String(k));},
+          deleteProperty:function(t,k){
+            throw new Error('V55-6 render wrote state on screen '
+              +screen55.name+' → DELETE '+path+'.'+String(k));}});}
+      function el55(){return{dataset:{},style:{},
+        classList:{add:function(){},remove:function(){},
+          toggle:function(){},contains:function(){return false;}},
+        addEventListener:function(){},
+        querySelector:function(){return el55();},
+        querySelectorAll:function(){return[];},
+        appendChild:function(c){return c;},
+        insertBefore:function(c){return c;},
+        setAttribute:function(){},focus:function(){},click:function(){},
+        closest:function(){return null;},scrollHeight:0,value:'',
+        textContent:'',innerHTML:''};}
+      var dock55=['now','discoveries','decisions','memory','tools']
+        .map(function(sec){var e=el55();e.dataset.sec=sec;return e;});
+      var byId55={};
+      var doc55={body:el55(),createElement:function(){return el55();},
+        addEventListener:function(){},
+        getElementById:function(id){
+          return byId55[id]||(byId55[id]=el55());},
+        querySelector:function(){return el55();},
+        querySelectorAll:function(sel){
+          return sel.indexOf('dock')>=0?dock55
+            :sel==='.section'?dock55.map(function(){return el55();})
+            :[];}};
+      var src55=read55('app.js');
+      if(mutant)src55=src55.replace(
+        'try{state=JSON.parse(JSON.stringify(realState));renderScreen();}',
+        'try{state=JSON.parse(JSON.stringify(realState));'
+        +'state.evidence.push({id:"mutant"});renderScreen();}');
+      src55=src55
+        .replace('var state=C.emptyState();','var state=__STATE55__;')
+        .replace(/\/\* ---------- boot ---------- \*\/[\s\S]*?\}\)\(\);\s*$/,
+          'globalThis.__show55=show;'
+          +'globalThis.__tab55=function(v){decTab=v;render();};'
+          +'globalThis.__mutant55=function(){render();};'
+          +'})();');
+      var realParse55=JSON.parse;
+      var box55={console:console,document:doc55,navigator:{},
+        location:{reload:function(){}},
+        crypto:require('crypto').webcrypto,
+        TextEncoder:TextEncoder,TextDecoder:TextDecoder,
+        Blob:Blob,URL:URL,__STATE55__:seed55(),
+        JSON:{parse:function(txt){
+            return deep55(realParse55(txt),'state');},
+          stringify:JSON.stringify}};
+      box55.window=box55;box55.globalThis=box55;box55.PLISCore=C;
+      box55.QUESTIONS=QUESTIONS;box55.scrollTo=function(){};
+      box55.addEventListener=function(){};
+      box55.matchMedia=function(){return{matches:false,
+        addEventListener:function(){}};};
+      vm55.createContext(box55);vm55.runInContext(src55,box55);
+      ['now','discoveries','decisions','memory','tools']
+        .forEach(function(sec){screen55.name=sec;
+          box55.__show55(sec);});
+      box55.__show55('decisions');
+      ['decisions','experiments','lessons','goals','resources',
+       'scenarios'].forEach(function(t){screen55.name='tab:'+t;
+        box55.__tab55(t);});
+      if(mutant){screen55.name='now';box55.__mutant55();}}
+    var renderOk55=true,renderErr55='';
+    try{runRender55(false);}
+    catch(e){renderOk55=false;renderErr55=e.message;}
+    ok(renderOk55,'V55-6 Proxy on render copy, 5 screens+6 tabs, '
+      +'zero state writes'+(renderErr55?' ('+renderErr55+')':''));
+    var mutantErr55='';
+    try{runRender55(true);}catch(e){mutantErr55=e.message;}
+    ok(mutantErr55.indexOf('V55-6 render wrote state on screen now')
+        >=0&&mutantErr55.indexOf('WRITE state.evidence')>=0,
+      'V55-7 guard actually fails on a render write ('
+      +mutantErr55+')');
+  })();
+
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })();

@@ -3,7 +3,7 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v53'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION=root.PLIS_VERSION||(typeof require!=='undefined'?require('./version.js'):''); /* single source: version.js */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
@@ -11,6 +11,15 @@
   function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);}
   function hash(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0;}return h.toString(36);}
   function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
+  /* Idempotent sync: assign only on real change, so re-running a
+     sync on already-synced state writes nothing. Render relies on
+     this: screens may recompute, they must not write. */
+  function setIfChanged(obj,key,val){
+    var cur=obj[key];
+    if(cur===val)return false;
+    if(cur&&val&&typeof cur==='object'&&typeof val==='object'
+      &&JSON.stringify(cur)===JSON.stringify(val))return false;
+    obj[key]=val;return true;}
   function round(x){return Math.round(x*1000)/1000;}
 
 
@@ -152,7 +161,7 @@
       if(seen[id+'|supports'])return;seen[id+'|supports']=1;
       refs.push({evidenceId:id,relation:'supports'});
     });
-    state.inferences=state.inferences||[];
+    if(!state.inferences)state.inferences=[];
     var dup=state.inferences.filter(function(x){
       return x.title===opts.title&&x.idea===opts.idea&&x.status!=='INVALIDATED'
         &&JSON.stringify(inferenceRefs(x))===JSON.stringify(refs);})[0];
@@ -408,18 +417,18 @@
     (state.inferences||[]).forEach(function(inf){
       inf.createdAt=inf.createdAt||null;
       reevaluateInference(state,inf,null);});
-    state.linkRejections=state.linkRejections||{};
-    state.signalStates=state.signalStates||{};
-    state.dialogue=Array.isArray(state.dialogue)?state.dialogue:[];
-    state.questionStates=state.questionStates||{};
-    state.questionSession=state.questionSession||{};
-    state.questionPace=Array.isArray(state.questionPace)?state.questionPace:[];
+    if(!state.linkRejections)state.linkRejections={};
+    if(!state.signalStates)state.signalStates={};
+    if(!Array.isArray(state.dialogue))state.dialogue=[];
+    if(!state.questionStates)state.questionStates={};
+    if(!state.questionSession)state.questionSession={};
+    if(!Array.isArray(state.questionPace))state.questionPace=[];
     state.interaction=(state.interaction&&typeof state.interaction==='object')?state.interaction:{drafts:{},feedback:[],followups:[]};
     if(!state.interaction.drafts||typeof state.interaction.drafts!=='object')state.interaction.drafts={};
     if(!Array.isArray(state.interaction.feedback))state.interaction.feedback=[];
     if(!Array.isArray(state.interaction.followups))state.interaction.followups=[];
-    state.opportunityStates=state.opportunityStates||{};
-    state.decisions=Array.isArray(state.decisions)?state.decisions:[];
+    if(!state.opportunityStates)state.opportunityStates={};
+    if(!Array.isArray(state.decisions))state.decisions=[];
     state.decisions.forEach(function(d){
       d.options=Array.isArray(d.options)?d.options:[];
       d.criteria=Array.isArray(d.criteria)?d.criteria:[];
@@ -449,17 +458,17 @@
           ?c.priority:'normal';return c;});
       d.options.forEach(function(o){o.source=o.source||'user';
         o.basis=o.basis||'';o.assumptions=o.assumptions||[];});});
-    state.entities=state.entities||[];
-    state.entityMergeRejections=state.entityMergeRejections||{};
+    if(!state.entities)state.entities=[];
+    if(!state.entityMergeRejections)state.entityMergeRejections={};
     state.entities.forEach(function(ent){
       ent.aliases=ent.aliases||[];ent.evidenceIds=ent.evidenceIds||[];
       ent.nodeIds=ent.nodeIds||[];ent.history=ent.history||[];
       ent.status=ent.status||'active';
       ent.createdAt=ent.createdAt||null;ent.updatedAt=ent.updatedAt||ent.createdAt;});
     state.evidence.forEach(function(e){e.entityIds=e.entityIds||[];});
-    state.outcomes=Array.isArray(state.outcomes)?state.outcomes:[];
+    if(!Array.isArray(state.outcomes))state.outcomes=[];
     state.backupInfo=normalizeBackupInfo(state.backupInfo);
-    state.revalidationStates=state.revalidationStates||{};
+    if(!state.revalidationStates)state.revalidationStates={};
     /* v26 additive: import reconciliation queue. Old states gain
        an empty queue; existing items keep their shape untouched. */
     state.reconcileQueue=Array.isArray(state.reconcileQueue)
@@ -501,11 +510,12 @@
     /* v40 additive: learning records + personal-model history.
        Old states/backups gain empty registries; nothing dropped,
        no lesson is invented for a history that has no outcomes. */
-    state.learningRecords=Array.isArray(state.learningRecords)
-      ?state.learningRecords.filter(function(r){
-        return r&&typeof r==='object'&&r.id;}) :[];
-    state.personalModelHistory=Array.isArray(state.personalModelHistory)
-      ?state.personalModelHistory:[];
+    if(!Array.isArray(state.learningRecords))state.learningRecords=[];
+    else{var lrKept=state.learningRecords.filter(function(r){
+        return r&&typeof r==='object'&&r.id;});
+      if(lrKept.length!==state.learningRecords.length)
+        state.learningRecords=lrKept;}
+    if(!Array.isArray(state.personalModelHistory))state.personalModelHistory=[];
     /* v41 additive: strategic review records per goal (his
        importance + user status + derived status history).
        Old states/backups gain an empty registry; goals
@@ -863,7 +873,7 @@
      keeps every alias/evidence/link and a history snapshot so the
      merge can be undone. Deletes nothing. */
   function confirmMerge(state,aKey,bKey){
-    state.entities=state.entities||[];
+    if(!state.entities)state.entities=[];
     var now=new Date().toISOString();
     var aEnt=aKey.indexOf('ent:')===0?entityById(state,aKey.slice(4)):null;
     var bEnt=bKey.indexOf('ent:')===0?entityById(state,bKey.slice(4)):null;
@@ -922,7 +932,7 @@
     return target;
   }
   function rejectMerge(state,aKey,bKey){
-    state.entityMergeRejections=state.entityMergeRejections||{};
+    if(!state.entityMergeRejections)state.entityMergeRejections={};
     state.entityMergeRejections[pairKey(aKey,bKey)]=
       {a:aKey,b:bKey,at:new Date().toISOString()};
     return state.entityMergeRejections;
@@ -1529,8 +1539,7 @@
       if(sim.near&&(!best||sim.jaccard>best.sim.jaccard))
         best={existing:ex,sim:sim};});
     if(!best)return null;
-    state.reconcileQueue=Array.isArray(state.reconcileQueue)
-      ?state.reconcileQueue:[];
+    if(!Array.isArray(state.reconcileQueue))state.reconcileQueue=[];
     var item={id:uid('rec'),kind:kind,
       incoming:JSON.parse(JSON.stringify(inc)),
       incomingText:incomingDisplayOf(kind,inc),
@@ -2104,7 +2113,7 @@
     return ev;
   }
   function skipFollowup(state,evId){
-    state.followupSkipped=state.followupSkipped||{};
+    if(!state.followupSkipped)state.followupSkipped={};
     state.followupSkipped[evId]=new Date().toISOString();
   }
 
@@ -2501,8 +2510,8 @@
     return link;
   }
   function rejectLinkProposal(state,key){
-    state.linkRejections=state.linkRejections||{};
-    state.signalStates=state.signalStates||{};
+    if(!state.linkRejections)state.linkRejections={};
+    if(!state.signalStates)state.signalStates={};
     state.linkRejections[key]={at:new Date().toISOString()};
     return state.linkRejections;
   }
@@ -2654,8 +2663,8 @@
     if(!parts)return null;
     var a=evidenceById(state,parts[0]),b=evidenceById(state,parts[1]);
     if(!a||!b||a.status==='deleted'||b.status==='deleted')return null;
-    state.silentLinkStates=state.silentLinkStates||{};
-    state.links=state.links||[];
+    if(!state.silentLinkStates)state.silentLinkStates={};
+    if(!state.links)state.links=[];
     var pk=pairKey(a.id,b.id);
     var ex=state.links.filter(function(l){
       return l.status!=='invalidated'
@@ -2685,7 +2694,7 @@
   function rejectSilentLink(state,key,nowIso){
     var parts=silentLinkPair(key);
     if(!parts)return null;
-    state.silentLinkStates=state.silentLinkStates||{};
+    if(!state.silentLinkStates)state.silentLinkStates={};
     var pk=pairKey(parts[0],parts[1]);
     var prev=state.silentLinkStates[pk];
     if(prev&&prev.status==='confirmed')return prev; /* never undo his yes */
@@ -3570,7 +3579,7 @@
   }
   function setSignalStatus(state,signalId,status){
     if(!SIGNAL_STATUS_AR[status])return null;
-    state.signalStates=state.signalStates||{};
+    if(!state.signalStates)state.signalStates={};
     state.signalStates[signalId]={status:status,
       at:new Date().toISOString()};
     return state.signalStates[signalId];
@@ -3895,7 +3904,7 @@
      source; the system reply is a reasoning card, never a new
      fact. The log is additive state; export only by his action. */
   function addDialogueTurn(state,turn){
-    state.dialogue=Array.isArray(state.dialogue)?state.dialogue:[];
+    if(!Array.isArray(state.dialogue))state.dialogue=[];
     var t={id:uid('dlg'),at:new Date().toISOString(),
       role:turn.role||'user',kind:turn.kind||'message',
       text:String(turn.text||'').trim(),
@@ -4733,7 +4742,7 @@
   function setOpportunityStatus(state,itemId,status,opts){
     if(!OPPORTUNITY_STATUS_AR[status])return null;
     opts=opts||{};
-    state.opportunityStates=state.opportunityStates||{};
+    if(!state.opportunityStates)state.opportunityStates={};
     var prev=state.opportunityStates[itemId]||{};
     /* his response is recorded as his word about the item —
        never as a fact against it, never rewriting evidence */
@@ -4755,7 +4764,7 @@
     var ob=opportunitiesAndBlindSpots(state,nowIso);
     var item=ob.all.filter(function(x){return x.id===itemId;})[0];
     if(!item)return null;
-    state.opportunityStates=state.opportunityStates||{};
+    if(!state.opportunityStates)state.opportunityStates={};
     var st=state.opportunityStates[itemId]||{};
     if(st.decisionId){
       var existing=decisionById(state,st.decisionId);
@@ -4856,7 +4865,7 @@
     opts=opts||{};
     var title=String(opts.title||'').trim();
     if(!title)return null;
-    state.decisions=Array.isArray(state.decisions)?state.decisions:[];
+    if(!Array.isArray(state.decisions))state.decisions=[];
     /* saving the same open decision twice is not two decisions */
     var dup=state.decisions.filter(function(d){
       return d.status==='open'
@@ -5733,7 +5742,7 @@
   }
   function completeOutcomeEntry(state,kind,sourceId,opts){
     opts=opts||{};
-    state.outcomes=Array.isArray(state.outcomes)?state.outcomes:[];
+    if(!Array.isArray(state.outcomes))state.outcomes=[];
     var entry=outcomeEntry(state,kind,sourceId);
     if(!entry){
       var src=kind==='experiment'
@@ -5776,7 +5785,7 @@
      ones recorded before v19. A frozen expectation is never
      overwritten; a later different text is only flagged. */
   function syncOutcomeLedger(state){
-    state.outcomes=Array.isArray(state.outcomes)?state.outcomes:[];
+    if(!Array.isArray(state.outcomes))state.outcomes=[];
     (state.experiments||[]).forEach(function(x){
       var entry=outcomeEntry(state,'experiment',x.id)
         ||newOutcomeEntry(state,'experiment',x);
@@ -5808,7 +5817,7 @@
         entry.expectationSource='recorded-at-start';}
       else if(exp&&entry.expected&&exp!==entry.expected)
         entry.expectationChanged=true;
-      entry.dueAt=d.reviewAt||entry.dueAt;
+      setIfChanged(entry,'dueAt',d.reviewAt||entry.dueAt);
       if(d.status==='reviewed'&&d.outcome
           &&entry.status!=='completed')
         completeOutcomeEntry(state,'decision',d.id,{
@@ -5836,7 +5845,7 @@
       confidence:opts.confidence!=null?opts.confidence:0.5,
       discoveryId:opts.discoveryId||null,
       hypothesisId:opts.hypothesisId||null,date:now};
-    state.experiments=state.experiments||[];
+    if(!state.experiments)state.experiments=[];
     state.experiments.push(x);
     if(x.discoveryId&&state.discoveries&&state.discoveries.accepted)
       state.discoveries.accepted[x.discoveryId]=now;
@@ -5903,7 +5912,7 @@
       }else{
         deferDecisionReview(state,sourceId,14,now);
         var d=decisionById(state,sourceId);
-        if(d)entry.dueAt=d.reviewAt;
+        if(d)setIfChanged(entry,'dueAt',d.reviewAt);
       }
       return entry;
     }
@@ -6315,11 +6324,12 @@
   }
   function syncLearningRecords(state,nowIso){
     syncOutcomeLedger(state);
-    state.learningRecords=Array.isArray(state.learningRecords)
-      ?state.learningRecords.filter(function(r){
-        return r&&typeof r==='object'&&r.id;}) :[];
-    state.personalModelHistory=Array.isArray(state.personalModelHistory)
-      ?state.personalModelHistory:[];
+    if(!Array.isArray(state.learningRecords))state.learningRecords=[];
+    else{var lrKept=state.learningRecords.filter(function(r){
+        return r&&typeof r==='object'&&r.id;});
+      if(lrKept.length!==state.learningRecords.length)
+        state.learningRecords=lrKept;}
+    if(!Array.isArray(state.personalModelHistory))state.personalModelHistory=[];
     var now=nowIso||new Date().toISOString();
     var done=distinctCompletedOutcomes(state).filter(function(o){
       return ['success','partial','failure'].indexOf(o.verdict)>=0;});
@@ -6422,16 +6432,18 @@
       }
       var prevStatus=rec.status||null;
       var prevTitle=rec.title||null;
-      rec.kind=c.kind;rec.title=title;
-      rec.lessonText=lessons.join(' ');
-      rec.direction=c.direction;
-      rec.domains=Object.keys(domains);
-      rec.entityIds=Object.keys(entityIds);
-      rec.facetKeys=c.facetKeys.slice();
-      rec.outcomeIds=outcomeIds;
-      rec.opposingOutcomeIds=opposing.map(function(o){return o.id;});
-      rec.evidenceRefs=evidenceRefs;
-      rec.context={
+      setIfChanged(rec,'kind',c.kind);
+      setIfChanged(rec,'title',title);
+      setIfChanged(rec,'lessonText',lessons.join(' '));
+      setIfChanged(rec,'direction',c.direction);
+      setIfChanged(rec,'domains',Object.keys(domains));
+      setIfChanged(rec,'entityIds',Object.keys(entityIds));
+      setIfChanged(rec,'facetKeys',c.facetKeys.slice());
+      setIfChanged(rec,'outcomeIds',outcomeIds);
+      setIfChanged(rec,'opposingOutcomeIds',
+        opposing.map(function(o){return o.id;}));
+      setIfChanged(rec,'evidenceRefs',evidenceRefs);
+      setIfChanged(rec,'context',{
         circumstances:[].concat.apply([],c.outcomes.map(function(o){
           return analyses[o.id].ctx.circumstances;})),
         constraints:[].concat.apply([],c.outcomes.map(function(o){
@@ -6439,18 +6451,20 @@
         resources:[].concat.apply([],c.outcomes.map(function(o){
           return analyses[o.id].ctx.resources;})),
         chain:c.outcomes.map(function(o){
-          return analyses[o.id].ctx.chain;})};
-      rec.unknowns=unknowns;
-      rec.epistemic='INFERENCE';
-      rec.gateStatus=gate?gate.status:null;
-      rec.supportLabel=status==='SUPPORTED'?'مدعوم بالأدلة'
+          return analyses[o.id].ctx.chain;})});
+      setIfChanged(rec,'unknowns',unknowns);
+      setIfChanged(rec,'epistemic','INFERENCE');
+      setIfChanged(rec,'gateStatus',gate?gate.status:null);
+      setIfChanged(rec,'supportLabel',
+        status==='SUPPORTED'?'مدعوم بالأدلة'
         :status==='CONTRADICTED'?'توجد أدلة متعارضة'
-        :status==='NEEDS_EVIDENCE'?'غير كافٍ للحكم':'دعم جزئي';
-      rec.statusReason=reason;
-      rec.contextChange=changed;
-      rec.lastEvaluatedAt=now;
-      if(rec.status!=='ARCHIVED')rec.status=status;
-      rec.statusLabel=LEARNING_STATUS_AR[rec.status];
+        :status==='NEEDS_EVIDENCE'?'غير كافٍ للحكم':'دعم جزئي');
+      setIfChanged(rec,'statusReason',reason);
+      setIfChanged(rec,'contextChange',changed);
+      if(rec.status!=='ARCHIVED')setIfChanged(rec,'status',status);
+      setIfChanged(rec,'statusLabel',LEARNING_STATUS_AR[rec.status]);
+      if(prevStatus!==rec.status||!prevTitle)
+        rec.lastEvaluatedAt=now;
       if(prevStatus!==rec.status){
         rec.history=(rec.history||[]).concat([{at:now,
           from:prevStatus,to:rec.status,reason:reason,
@@ -6494,7 +6508,7 @@
     rec.history=(rec.history||[]).concat([{at:now,from:prev,
       to:'ARCHIVED',reason:rec.statusReason,
       previousValue:rec.title}]);
-    state.personalModelHistory=state.personalModelHistory||[];
+    if(!state.personalModelHistory)state.personalModelHistory=[];
     state.personalModelHistory.push({at:now,recordId:id,
       previous:prev,next:'ARCHIVED',reason:rec.statusReason,
       evidenceIds:[]});
@@ -7397,9 +7411,11 @@
       l:g.lessons.map(function(l){return l.id+l.status;})}));
   }
   function syncStrategicReviews(state,nowIso){
-    state.strategicReviews=Array.isArray(state.strategicReviews)
-      ?state.strategicReviews.filter(function(r){
-        return r&&typeof r==='object'&&r.id&&r.goalId;}):[];
+    if(!Array.isArray(state.strategicReviews))state.strategicReviews=[];
+    else{var srKept=state.strategicReviews.filter(function(r){
+        return r&&typeof r==='object'&&r.id&&r.goalId;});
+      if(srKept.length!==state.strategicReviews.length)
+        state.strategicReviews=srKept;}
     var now=nowIso||new Date().toISOString();
     var analysis=strategicAnalysis(state,now);
     var byGoal={};
@@ -7423,11 +7439,12 @@
       var prev=rec.status;
       if(rec.userStatus==='COMPLETED'
           ||rec.userStatus==='ABANDONED'){
-        rec.status=rec.userStatus;
-        rec.statusReason='بكلمتك أنت؛ لا أغيّرها تلقائياً.';
+        setIfChanged(rec,'status',rec.userStatus);
+        setIfChanged(rec,'statusReason',
+          'بكلمتك أنت؛ لا أغيّرها تلقائياً.');
       }else{
-        rec.status=g.derivedStatus;
-        rec.statusReason=g.derivedReason;
+        setIfChanged(rec,'status',g.derivedStatus);
+        setIfChanged(rec,'statusReason',g.derivedReason);
       }
       if(prev!==rec.status){
         rec.history=(rec.history||[]).concat([{at:now,
@@ -9104,8 +9121,7 @@
         &&spec.kind!=='new-commitment'
         &&spec.kind!=='condition-change')
       return null; /* nothing declared to build from */
-    state.scenarios=Array.isArray(state.scenarios)
-      ?state.scenarios:[];
+    if(!Array.isArray(state.scenarios))state.scenarios=[];
     var now=nowIso||new Date().toISOString();
     var evaluation=buildScenarioInternal(state,spec,now,
       resOpt,diCache);
@@ -9491,8 +9507,7 @@
      question a day — instead of nagging at the same rate. His
      answers raise the pace back. Declared rule, no percentages. */
   function recordQuestionPace(state,kind,nowIso){
-    state.questionPace=Array.isArray(state.questionPace)
-      ?state.questionPace:[];
+    if(!Array.isArray(state.questionPace))state.questionPace=[];
     state.questionPace.push({at:(nowIso?new Date(nowIso):new Date())
       .toISOString(),kind:kind});
     if(state.questionPace.length>40)
@@ -9636,9 +9651,6 @@
     'strategic-priority':'أولوية أهداف غير محسومة',
     'resource-feasibility':'مورد يغيّر جدوى هدف',
     'scenario-unknown':'مجهول يغيّر تقييم سيناريو'};
-  var QUESTION_STATUS_AR={PENDING:'ينتظر جوابك',ANSWERED:'أجبت عنه',
-    SKIPPED:'أجّلته',EXPIRED:'لم يعد لازماً',
-    SUPERSEDED:'حلّ محله سؤال أحدث'};
   function gapLiveEvidence(state,now){
     return (state.evidence||[]).filter(function(e){
       if(!e||e.status==='deleted'||e.supersededBy)return false;
@@ -10037,8 +10049,7 @@
     return v;
   }
   function syncKnowledgeGaps(state,nowIso){
-    state.knowledgeGaps=Array.isArray(state.knowledgeGaps)
-      ?state.knowledgeGaps:[];
+    if(!Array.isArray(state.knowledgeGaps))state.knowledgeGaps=[];
     var now=nowIso||new Date().toISOString();
     var detected=detectKnowledgeGaps(state,now);
     var byId={},seen={};
@@ -10052,8 +10063,9 @@
         state.knowledgeGaps.push(g);byId[d.id]=g;
       }
       var prev=g.status;
-      Object.keys(d).forEach(function(k){g[k]=d[k];});
-      g.status='OPEN';g.lastEvaluatedAt=now;
+      Object.keys(d).forEach(function(k){setIfChanged(g,k,d[k]);});
+      setIfChanged(g,'status','OPEN');
+      if(prev&&prev!=='OPEN')g.lastEvaluatedAt=now;
       if(prev&&prev!=='OPEN')
         g.history=(g.history||[]).concat([{at:now,from:prev,
           to:'OPEN',reason:'عادت الحاجة بتغيّر السياق'}]);
@@ -10083,8 +10095,7 @@
      gap closed expires; a newer question for the same gap
      supersedes the older pending one. History is kept. */
   function syncQuestionRecords(state,candidates,nowIso){
-    state.questionRecords=Array.isArray(state.questionRecords)
-      ?state.questionRecords:[];
+    if(!Array.isArray(state.questionRecords))state.questionRecords=[];
     var now=nowIso||new Date().toISOString();
     var byId={};
     state.questionRecords.forEach(function(q){byId[q.id]=q;});
@@ -10097,17 +10108,19 @@
         state.questionRecords.push(rec);byId[c.id]=rec;
       }
       var prev=rec.status;
-      rec.text=c.text;rec.reason=c.why;rec.source=c.source;
-      rec.sourceLabel=c.sourceLabel||null;
-      rec.subject=c.subject||null;
-      rec.gapId=c.gapId||null;
-      rec.evidenceIds=c.evidenceIds||[];
-      rec.entityIds=c.entityIds||[];
+      setIfChanged(rec,'text',c.text);
+      setIfChanged(rec,'reason',c.why);
+      setIfChanged(rec,'source',c.source);
+      setIfChanged(rec,'sourceLabel',c.sourceLabel||null);
+      setIfChanged(rec,'subject',c.subject||null);
+      setIfChanged(rec,'gapId',c.gapId||null);
+      setIfChanged(rec,'evidenceIds',c.evidenceIds||[]);
+      setIfChanged(rec,'entityIds',c.entityIds||[]);
       var st=states[c.id]||{};
-      if(st.status==='answered')rec.status='ANSWERED';
+      if(st.status==='answered')setIfChanged(rec,'status','ANSWERED');
       else if(st.status==='skipped'||st.status==='silenced')
-        rec.status='SKIPPED';
-      else if(prev!=='ANSWERED')rec.status='PENDING';
+        setIfChanged(rec,'status','SKIPPED');
+      else if(prev!=='ANSWERED')setIfChanged(rec,'status','PENDING');
       if(prev&&prev!==rec.status)
         rec.history=(rec.history||[]).concat([{at:now,from:prev,
           to:rec.status,reason:'تغيّرت حالته بكلمتك أو بالسياق'}]);
@@ -10586,11 +10599,9 @@
             :'لا أسئلة مهمة الآن. ما أعرفه يكفي لهذه اللحظة، '
               +'ولن أسأل لمجرد السؤال.'))};
   }
-  function topAdaptiveQuestion(state,questions,opts){
-    return adaptiveQuestions(state,questions,opts).top;}
   function skipAdaptiveQuestion(state,candidateId,opts){
     opts=opts||{};
-    state.questionStates=state.questionStates||{};
+    if(!state.questionStates)state.questionStates={};
     var prev=state.questionStates[candidateId]||{};
     var now=opts.nowIso?new Date(opts.nowIso):new Date();
     recordQuestionPace(state,opts.silence?'silenced':'skipped',
@@ -10604,8 +10615,7 @@
         at:now.toISOString(),skipCount:(prev.skipCount||0)+1,
         deferUntil:new Date(now.getTime()+86400000).toISOString()};
     }
-    state.questionRecords=Array.isArray(state.questionRecords)
-      ?state.questionRecords:[];
+    if(!Array.isArray(state.questionRecords))state.questionRecords=[];
     var rec=state.questionRecords.filter(function(q){
       return q.id===candidateId;})[0];
     if(rec&&rec.status!=='ANSWERED'){
@@ -10863,7 +10873,7 @@
         }
       }
     }
-    state.questionStates=state.questionStates||{};
+    if(!state.questionStates)state.questionStates={};
     state.questionStates[candidate.id]={status:'answered',
       at:new Date().toISOString(),evidenceId:ev?ev.id:null,
       closed:closed};
@@ -10940,7 +10950,7 @@
     return e;
   }
   function snoozeRevalidation(state,evidenceId,days,nowIso){
-    state.revalidationStates=state.revalidationStates||{};
+    if(!state.revalidationStates)state.revalidationStates={};
     var now=nowIso?new Date(nowIso).getTime():Date.now();
     state.revalidationStates[evidenceId]={
       snoozedUntil:new Date(now+(days||30)*86400000).toISOString()};
@@ -11442,7 +11452,7 @@
     return cands;
   }
   function syncInsights(state,nowIso,questions,opts){
-    state.insights=Array.isArray(state.insights)?state.insights:[];
+    if(!Array.isArray(state.insights))state.insights=[];
     /* v36 audit: a registry restored with duplicate records
        (same source, or same id) is deduped, keeping his own
        CONFIRMED/DISMISSED word over any other copy. */
@@ -11530,11 +11540,6 @@
       active:state.insights.filter(function(i){
         return i.status==='NEW'||i.status==='ACTIVE'
           ||i.status==='NEEDS_REVIEW';}).length};
-  }
-  function insightsForEvidence(state,evidenceId){
-    return (state.insights||[]).filter(function(ins){
-      return (ins.evidenceRefs||[]).concat(ins.opposingRefs||[])
-        .some(function(r){return r.evidenceId===evidenceId;});});
   }
 
   /* Structured reasoning over the existing reasoning file:
@@ -11993,8 +11998,7 @@
       stages:ctx.stagesRun.slice(),
       crossEngine:crossEngine.map(function(c){
         return c.label;})};
-    state.pipelineLog=Array.isArray(state.pipelineLog)
-      ?state.pipelineLog:[];
+    if(!Array.isArray(state.pipelineLog))state.pipelineLog=[];
     state.pipelineLog.push({at:now,type:type,
       eventId:eventId,primaryId:ctx.primaryId,
       stages:ctx.stagesRun.slice(),duplicate:ctx.duplicate,
@@ -14075,7 +14079,7 @@
   /* ---- regression gate: accepted behaviour is protected ---- */
   function acceptValidationBaseline(state,opts){
     var ev=evaluateCapabilities(opts);
-    state.validation=state.validation||{};
+    if(!state.validation)state.validation={};
     state.validation.acceptedBaseline={
       at:new Date().toISOString(),ruleVersion:ev.ruleVersion,
       results:ev.results.map(function(r){
@@ -14116,7 +14120,7 @@
   function recordFeedback(state,opts){
     opts=opts||{};
     if(!FEEDBACK_KIND_AR[opts.kind])return null;
-    state.validation=state.validation||{};
+    if(!state.validation)state.validation={};
     state.validation.feedback=state.validation.feedback||[];
     var key=opts.kind+'|'+(opts.targetId||opts.targetTitle||'');
     var existing=state.validation.feedback.filter(function(f){
@@ -14151,7 +14155,7 @@
      blamed for what it does not control ---- */
   function recordLearningQuality(state,opts){
     opts=opts||{};
-    state.validation=state.validation||{};
+    if(!state.validation)state.validation={};
     state.validation.learningQuality
       =state.validation.learningQuality||[];
     var refs=(opts.evidenceRefs||[]).filter(function(id,i,a){
@@ -14195,7 +14199,7 @@
   var RULE_VERSIONS=['rules-v46.0','rules-v46.1'];
   function applyRuleChange(state,opts){
     opts=opts||{};
-    state.validation=state.validation||{};
+    if(!state.validation)state.validation={};
     state.validation.ruleHistory=state.validation.ruleHistory||[];
     var from=state.validation.currentRuleVersion||'rules-v46.1';
     var to=opts.toVersion||from;
@@ -14227,7 +14231,7 @@
       currentRuleVersion:state.validation.currentRuleVersion};
   }
   function restoreRuleVersion(state,version,why){
-    state.validation=state.validation||{};
+    if(!state.validation)state.validation={};
     state.validation.ruleHistory=state.validation.ruleHistory||[];
     if(RULE_VERSIONS.indexOf(version)<0)
       return {ok:false,error:'نسخة قواعد غير معروفة'};
@@ -14818,13 +14822,13 @@
     dialogueExport:dialogueExport,
     QUESTION_SOURCE_AR:QUESTION_SOURCE_AR,
     TEMPLATE_FIELDS:TEMPLATE_FIELDS,templateStatus:templateStatus,
-    GAP_TYPE_AR:GAP_TYPE_AR,QUESTION_STATUS_AR:QUESTION_STATUS_AR,
+    GAP_TYPE_AR:GAP_TYPE_AR,
     detectKnowledgeGaps:detectKnowledgeGaps,
     syncKnowledgeGaps:syncKnowledgeGaps,questionValue:questionValue,
     syncQuestionRecords:syncQuestionRecords,
     isVagueAnswer:isVagueAnswer,answerEpistemic:answerEpistemic,statementInfo:statementInfo,sourceLabelOf:sourceLabelOf,savedInfoCount:savedInfoCount,validateStateShape:validateStateShape,quarantineExportText:quarantineExportText,SCHEMA_VERSION:SCHEMA_VERSION,
     adaptiveQuestions:adaptiveQuestions,
-    topAdaptiveQuestion:topAdaptiveQuestion,
+    
     answerAdaptiveQuestion:answerAdaptiveQuestion,
     skipAdaptiveQuestion:skipAdaptiveQuestion,
     questionSession:questionSession,burdenBudget:burdenBudget,
@@ -14913,7 +14917,7 @@
     INSIGHT_STATUS_AR:INSIGHT_STATUS_AR,
     PIPELINE_STAGES:PIPELINE_STAGES,EVENT_STAGES:EVENT_STAGES,
     pipelineStagesFor:pipelineStagesFor,processEvent:processEvent,
-    syncInsights:syncInsights,insightsForEvidence:insightsForEvidence,
+    syncInsights:syncInsights,
     orchestrationSignals:orchestrationSignals,
     structuredReasoning:structuredReasoning,
     PROACTIVE_TYPE_AR:PROACTIVE_TYPE_AR,
