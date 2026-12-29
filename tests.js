@@ -795,11 +795,11 @@ const aqInf = C.createInference(aq,{title:'الوقت والهدف معاً',ide
 const aqCtx = C.buildContext(aq,{text:'قرار مالي عن الادخار',topic:'money'});
 let aqRes = C.adaptiveQuestions(aq,QUESTIONS,{context:aqCtx});
 ok(aqRes.candidates.length>=3
-  && aqRes.candidates.every((c,i)=>i===0||aqRes.candidates[i-1].voi.score>=c.voi.score)
+  && aqRes.candidates.every((c,i)=>i===0||aqRes.candidates[i-1].sourceTier<c.sourceTier||(aqRes.candidates[i-1].sourceTier===c.sourceTier&&aqRes.candidates[i-1].voi.score>=c.voi.score))
   && aqRes.top && aqRes.top.why.includes('أسألك هذا لأن') && aqRes.top.effect
   && !JSON.stringify(aqRes.top).includes('%')
   && aqRes.top.voi.formula.includes('أثر الجواب'),
-  'AQ1 ranked by declared value of information, why shown, no percentages');
+  'AQ1 ranked by source tier then declared VOI, why shown, no percentages');
 ok(aqRes.candidates.some(c=>c.source==='reasoning-gap'
     && c.text.includes('أيهما أثقل'))
   && aqRes.candidates.some(c=>c.source==='context-gap')
@@ -6388,6 +6388,68 @@ ok(ui47Css.includes('calc(var(--bottom-bars-h) + 24px)')
       &&read56('version.js').indexOf("'v56'")>=0
       &&read56('sw.js').indexOf("'pli-' + self.PLIS_VERSION")>=0,
       'V56-7 version v56 single source, cache pli-v56 derived');
+  })();
+
+  /* V57 engine 1: strict question source order. */
+  (function(){
+    const mk57=()=>C.normalizeState(C.emptyState());
+    const gap57=mk57();
+    C.addEvidence(gap57,{type:'goal',
+      body:'أريد ادخار مبلغ لشراء هاتف جديد',domain:'money',
+      tags:['goal']});
+    const gapPlan57=C.interactionPlan(gap57,QUESTIONS,
+      {context:'entry'});
+    const gapTop57=gapPlan57.top&&gapPlan57.top.candidate;
+    ok(gapTop57&&gapTop57.source==='knowledge-gap'
+      &&gapTop57.sourceKind==='gap'&&gapTop57.sourceTier===0
+      &&gapTop57.derivation
+      &&gapTop57.derivation.kind==='open-knowledge-gap'
+      &&gapTop57.text===gapTop57.derivation.questionText
+      &&gap57.knowledgeGaps.some(g=>
+        g.id===gapTop57.gapId&&g.status==='OPEN')
+      &&C.questionSourceTier('knowledge-gap')===0
+      &&C.questionSourceKind('decision-review')==='review'
+      &&gapPlan57.items.some(i=>i.candidate.source==='bank'),
+      'V57-Q1 open derived gap beats bank, derivation recorded');
+    const rev57=mk57();
+    QUESTIONS.slice(0,8).forEach(q=>{
+      rev57.answers[q.id]={label:'مسجل'};});
+    const dec57=C.createDecision(rev57,{title:'تغيير عملي'});
+    const opt57=C.addDecisionOption(rev57,dec57.id,'الانتقال لعمل أقرب');
+    C.decideOption(rev57,dec57.id,opt57.id,
+      {reviewAt:'2026-12-01T00:00:00.000Z'});
+    const revPlan57=C.interactionPlan(rev57,QUESTIONS,
+      {context:'entry',nowIso:'2026-12-29T00:00:00.000Z'});
+    const revTop57=revPlan57.top&&revPlan57.top.candidate;
+    ok(revTop57&&revTop57.source==='decision-review'
+      &&revTop57.sourceKind==='review'&&revTop57.sourceTier===1
+      &&revPlan57.items.some(i=>i.candidate.source==='bank')
+      &&!revPlan57.items.some(i=>i.candidate.sourceTier===0),
+      'V57-Q2 due review beats bank when no open gap');
+    const bank57=mk57();
+    const bankPlan57=C.interactionPlan(bank57,QUESTIONS,
+      {context:'entry'});
+    ok(bankPlan57.top&&bankPlan57.top.candidate.source==='bank'
+      &&bankPlan57.top.candidate.sourceKind==='bank',
+      'V57-Q3 bank only after gap and review tiers');
+    const none57=mk57();
+    QUESTIONS.forEach(q=>{none57.answers[q.id]={label:'مسجل'};});
+    const nonePlan57=C.interactionPlan(none57,QUESTIONS,
+      {context:'entry'});
+    ok(!nonePlan57.top&&nonePlan57.noQuestion
+      &&nonePlan57.noQuestion.title==='لا سؤال اليوم'
+      &&nonePlan57.noQuestion.reason.includes('لا فجوة مفتوحة')
+      &&nonePlan57.noQuestion.reason.includes('مراجعة'),
+      'V57-Q4 no source says لا سؤال اليوم with reason');
+    const cap57=mk57();
+    cap57.questionSession={day:new Date().toISOString().slice(0,10),
+      answered:3};
+    const capPlan57=C.interactionPlan(cap57,QUESTIONS,
+      {context:'entry'});
+    ok(!capPlan57.top&&capPlan57.session.cap===3
+      &&capPlan57.noQuestion
+      &&capPlan57.noQuestion.reason.includes('حد'),
+      'V57-Q5 daily cap remains 3 and explains silence');
   })();
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

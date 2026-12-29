@@ -9488,6 +9488,21 @@
     'decision-review':'مراجعة قرار سابق','knowledge-gap':'شيء ناقص لفهمك',
     lesson:'درس تكرر من نتائجك',learning:'درس يحتاج معلومة ناقصة',template:'شيء ناقص في ما كتبته'};
   var QUESTION_DAILY_CAP=3;
+  /* v57 question source order is strict, not a VOI contest:
+     an open derived gap first, then a due review, then the
+     studied bank. Other derived candidates are gaps in what
+     is understood; imported/follow-up questions sit with the
+     bank tier so they cannot jump a real gap or due review. */
+  var QUESTION_SOURCE_TIER={'knowledge-gap':0,'reasoning-gap':0,
+    'context-gap':0,template:0,'blind-spot':0,hypothesis:0,
+    entity:0,domain:0,learning:0,signal:1,'decision-review':1,
+    lesson:1,bank:2,imported:2,followup:2};
+  function questionSourceTier(source){
+    return QUESTION_SOURCE_TIER[source]!=null
+      ?QUESTION_SOURCE_TIER[source]:2;}
+  function questionSourceKind(source){
+    var t=questionSourceTier(source);
+    return t===0?'gap':t===1?'review':'bank';}
   var DOMAIN_QUESTION={
     money:'ما وضعك المالي الحقيقي الآن: دخل، التزامات، وهامش أمان؟',
     work:'ما أهم شيء في عملك الآن، وما الذي يقيّده؟',
@@ -10198,6 +10213,8 @@
         &&!contextChanged)return; /* no nagging without new context */
       seenId[c.id]=1;if(tk)seenText[tk]=1;
       c.sourceLabel=QUESTION_SOURCE_AR[c.source]||c.source;
+      c.sourceTier=questionSourceTier(c.source);
+      c.sourceKind=questionSourceKind(c.source);
       c.options=c.options||[];c.freeText=true;
       c.domains=c.domains||(c.domain?[c.domain]:[]);
       c.entityIds=c.entityIds||[];
@@ -10530,6 +10547,10 @@
           entityIds:g.entityIds||[],
           contextChangedAt:g.contextChangedAt||null,
           why:g.why,effect:g.effect,
+          derivation:{kind:'open-knowledge-gap',gapId:g.id,
+            gapType:g.type,subjectKind:g.subjectKind,
+            subjectId:g.subjectId,unknown:g.unknown,
+            questionText:g.questionText},
           impact:g.impact,uncertainty:g.uncertainty,
           relevance:g.relevance,burden:g.burden,
           options:g.type==='contradiction'
@@ -10573,6 +10594,8 @@
       });
     }
     out.sort(function(a,b){
+      if(a.sourceTier!==b.sourceTier)
+        return a.sourceTier-b.sourceTier;
       if(b.voi.score!==a.voi.score)return b.voi.score-a.voi.score;
       return a.id<b.id?-1:1;});
     var capReached=!onboarding&&session.remaining<=0;
@@ -10583,11 +10606,21 @@
         ||(out[0].impact!=null?out[0].impact:0.6)>=0.9))
       ?out[0]:null;
     syncQuestionRecords(state,out,new Date(now).toISOString());
+    var noQuestion=top?null:{title:'لا سؤال اليوم',
+      reason:capReached
+        ?'أجبت عن أسئلة اليوم المهمة ('+session.cap
+          +')، والحد اليومي '+QUESTION_DAILY_CAP
+          +' كحد أقصى. أتركك تعيش يومك.'
+        :(pace.quiet&&!onboarding
+          ?'خففت الأسئلة لأنها كثرت عليك، ولا فجوة مفتوحة '
+            +'ولا مراجعة مستحقة ولا سؤال بنك يستحق كسر الهدوء الآن.'
+          :'لا فجوة مفتوحة، ولا مراجعة حلّ موعدها، '
+            +'ولا سؤال متبقٍّ في البنك يستحق أن أسأله الآن.')};
     return {kind:'plis-adaptive-questions',version:1,
       generatedAt:new Date(now).toISOString(),
       candidates:out,top:top,session:session,pace:pace,
       knowledgeGaps:{open:gapSync.open,total:gapSync.total},
-      capReached:capReached,
+      capReached:capReached,noQuestion:noQuestion,
       note:capReached
         ?'أجبت عن أسئلة اليوم المهمة ('+session.cap
           +'). أتركك تعيش يومك، وأسأل غداً إن بقي ما يستحق.'
@@ -14555,13 +14588,25 @@
         return;}
       kept.push(item);});
     kept.sort(function(a,b){
+      var ta=a.candidate.sourceTier!=null
+        ?a.candidate.sourceTier:questionSourceTier(a.candidate.source);
+      var tb=b.candidate.sourceTier!=null
+        ?b.candidate.sourceTier:questionSourceTier(b.candidate.source);
+      if(ta!==tb)return ta-tb;
       var sa=(a.candidate.voi?a.candidate.voi.score:0)
         -(demotedSources[a.candidate.source]||0)*0.15;
       var sb=(b.candidate.voi?b.candidate.voi.score:0)
         -(demotedSources[b.candidate.source]||0)*0.15;
       return sb-sa;});
     var effort=effortProfile49(state,opts.nowIso);
+    var noQuestion57=kept.length?null:(aq.noQuestion||{title:'لا سؤال اليوم',
+      reason:dropped.length
+        ?'كل سؤال متبقٍّ إما أجبت عنه، أو لا يغيّر شيئاً، '
+          +'أو بلغت حد اليوم ('+aq.session.cap+').'
+        :'لا فجوة مفتوحة، ولا مراجعة حلّ موعدها، '
+          +'ولا سؤال متبقٍّ في البنك.'});
     return {top:kept[0]||null,items:kept,dropped:dropped,
+      noQuestion:noQuestion57,
       effort:effort,session:aq.session,note:kept.length
         ?'سؤال واحد فقط، اخترته لأنه الأعلى قيمة بأقل جهد.'
         :'لا سؤال يستحق وقتك الآن — ما عندي يكفي، أو الباقي لا يغيّر شيئاً.'};}
@@ -14828,6 +14873,8 @@
     syncQuestionRecords:syncQuestionRecords,
     isVagueAnswer:isVagueAnswer,answerEpistemic:answerEpistemic,statementInfo:statementInfo,sourceLabelOf:sourceLabelOf,savedInfoCount:savedInfoCount,validateStateShape:validateStateShape,quarantineExportText:quarantineExportText,SCHEMA_VERSION:SCHEMA_VERSION,
     adaptiveQuestions:adaptiveQuestions,
+    questionSourceTier:questionSourceTier,
+    questionSourceKind:questionSourceKind,
     
     answerAdaptiveQuestion:answerAdaptiveQuestion,
     skipAdaptiveQuestion:skipAdaptiveQuestion,
