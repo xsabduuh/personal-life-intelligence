@@ -3,7 +3,7 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v53'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION=root.PLIS_VERSION||(typeof require!=='undefined'?require('./version.js'):''); /* single source: version.js */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
@@ -9636,9 +9636,6 @@
     'strategic-priority':'أولوية أهداف غير محسومة',
     'resource-feasibility':'مورد يغيّر جدوى هدف',
     'scenario-unknown':'مجهول يغيّر تقييم سيناريو'};
-  var QUESTION_STATUS_AR={PENDING:'ينتظر جوابك',ANSWERED:'أجبت عنه',
-    SKIPPED:'أجّلته',EXPIRED:'لم يعد لازماً',
-    SUPERSEDED:'حلّ محله سؤال أحدث'};
   function gapLiveEvidence(state,now){
     return (state.evidence||[]).filter(function(e){
       if(!e||e.status==='deleted'||e.supersededBy)return false;
@@ -10586,8 +10583,6 @@
             :'لا أسئلة مهمة الآن. ما أعرفه يكفي لهذه اللحظة، '
               +'ولن أسأل لمجرد السؤال.'))};
   }
-  function topAdaptiveQuestion(state,questions,opts){
-    return adaptiveQuestions(state,questions,opts).top;}
   function skipAdaptiveQuestion(state,candidateId,opts){
     opts=opts||{};
     state.questionStates=state.questionStates||{};
@@ -11530,11 +11525,6 @@
       active:state.insights.filter(function(i){
         return i.status==='NEW'||i.status==='ACTIVE'
           ||i.status==='NEEDS_REVIEW';}).length};
-  }
-  function insightsForEvidence(state,evidenceId){
-    return (state.insights||[]).filter(function(ins){
-      return (ins.evidenceRefs||[]).concat(ins.opposingRefs||[])
-        .some(function(r){return r.evidenceId===evidenceId;});});
   }
 
   /* Structured reasoning over the existing reasoning file:
@@ -14818,13 +14808,13 @@
     dialogueExport:dialogueExport,
     QUESTION_SOURCE_AR:QUESTION_SOURCE_AR,
     TEMPLATE_FIELDS:TEMPLATE_FIELDS,templateStatus:templateStatus,
-    GAP_TYPE_AR:GAP_TYPE_AR,QUESTION_STATUS_AR:QUESTION_STATUS_AR,
+    GAP_TYPE_AR:GAP_TYPE_AR,
     detectKnowledgeGaps:detectKnowledgeGaps,
     syncKnowledgeGaps:syncKnowledgeGaps,questionValue:questionValue,
     syncQuestionRecords:syncQuestionRecords,
     isVagueAnswer:isVagueAnswer,answerEpistemic:answerEpistemic,statementInfo:statementInfo,sourceLabelOf:sourceLabelOf,savedInfoCount:savedInfoCount,validateStateShape:validateStateShape,quarantineExportText:quarantineExportText,SCHEMA_VERSION:SCHEMA_VERSION,
     adaptiveQuestions:adaptiveQuestions,
-    topAdaptiveQuestion:topAdaptiveQuestion,
+    
     answerAdaptiveQuestion:answerAdaptiveQuestion,
     skipAdaptiveQuestion:skipAdaptiveQuestion,
     questionSession:questionSession,burdenBudget:burdenBudget,
@@ -14913,7 +14903,7 @@
     INSIGHT_STATUS_AR:INSIGHT_STATUS_AR,
     PIPELINE_STAGES:PIPELINE_STAGES,EVENT_STAGES:EVENT_STAGES,
     pipelineStagesFor:pipelineStagesFor,processEvent:processEvent,
-    syncInsights:syncInsights,insightsForEvidence:insightsForEvidence,
+    syncInsights:syncInsights,
     orchestrationSignals:orchestrationSignals,
     structuredReasoning:structuredReasoning,
     PROACTIVE_TYPE_AR:PROACTIVE_TYPE_AR,
