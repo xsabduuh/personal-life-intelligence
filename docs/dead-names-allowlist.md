@@ -1,0 +1,155 @@
+# Dead-names allowlist (v55)
+
+Generated from the current tree; the original allowlist file was not
+present locally. Counts are measured, not copied.
+
+- Core exports: 278
+- Unused by app.js: 137
+- Of those, used by tests.js only: 74
+- Unused by app.js and tests.js (documented public API surface:
+  labels, constants and engine entry points kept for inspection;
+  test V55-5 fails if a new undocumented unused export appears):
+  63
+
+## Unused by app and tests (allowlisted)
+
+- `scoreQuestion`
+- `rankDiscovery`
+- `normalizeBackupInfo`
+- `hash`
+- `clamp`
+- `supportLabel`
+- `CAPTURE_TYPES`
+- `reevaluateInference`
+- `reevaluateDependents`
+- `entityMentions`
+- `entityById`
+- `CONTEXT_TOPICS`
+- `SIGNAL_TYPE_AR`
+- `SIGNAL_STATUS_AR`
+- `PATTERN_GATE`
+- `PATTERN_GATE_AR`
+- `reasoningFromContext`
+- `reevaluateHypothesis`
+- `QUESTION_SOURCE_AR`
+- `TEMPLATE_FIELDS`
+- `GAP_TYPE_AR`
+- `syncKnowledgeGaps`
+- `syncQuestionRecords`
+- `isVagueAnswer`
+- `SCHEMA_VERSION`
+- `OPPORTUNITY_TYPE_AR`
+- `OPPORTUNITY_STATUS_AR`
+- `INSIGHT_CATEGORY_AR`
+- `decisionSummary`
+- `DECISION_LIFECYCLE_AR`
+- `setDecisionLifecycle`
+- `decisionReversibility`
+- `rollbackStateContents`
+- `OUTCOME_VERDICT_AR`
+- `OUTCOME_CLASS_AR`
+- `outcomeContext`
+- `classifyOutcome`
+- `STRATEGIC_STATUS_AR`
+- `STRATEGIC_IMPORTANCE_AR`
+- `RESOURCE_KIND_AR`
+- `RESOURCE_AVAIL_AR`
+- `RESOURCE_CERTAINTY_AR`
+- `FEASIBILITY_AR`
+- `SCENARIO_STATUS_AR`
+- `CONSEQUENCE_CERTAINTY_AR`
+- `RECONCILE_CONTAINMENT_MIN`
+- `reconcileSummary`
+- `silentLinkSummary`
+- `pipelineStagesFor`
+- `proactiveGroup`
+- `proactiveSummary`
+- `STAGE_AR`
+- `STAGE_CONTRACTS`
+- `UNIFIED_CATEGORY_AR`
+- `syncEngineConflict`
+- `unifiedScope`
+- `VALIDATION_CAPABILITIES`
+- `runGroundTruthCase`
+- `learningQualitySummary`
+- `RULE_VERSIONS`
+- `INTERACTION_TYPE_AR`
+- `FEEDBACK49_AR`
+- `effortProfile49`
+
+## Used by tests only
+
+- `rankedQuestions`
+- `bayesianUpdate`
+- `upsertNode`
+- `addLink`
+- `uid`
+- `addEvidence`
+- `updateEvidence`
+- `deleteEvidence`
+- `inboxStatus`
+- `createInference`
+- `addCounterEvidence`
+- `keywordsOf`
+- `syncEntities`
+- `contextTopicOf`
+- `graphIntegrity`
+- `patternGate`
+- `alternativeExplanations`
+- `testHypothesis`
+- `recordExperimentOutcome`
+- `detectKnowledgeGaps`
+- `questionValue`
+- `statementInfo`
+- `adaptiveQuestions`
+- `questionSession`
+- `createDecision`
+- `recordDecisionOutcome`
+- `syncOutcomeLedger`
+- `freezeExpectation`
+- `recordOutcome`
+- `outcomeEntry`
+- `outcomePatterns`
+- `dueOutcomeReviews`
+- `outcomeLearningAnalysis`
+- `learningTransfer`
+- `learningSummaryV40`
+- `strategicSummary`
+- `resourceSummary`
+- `syncResourceReviews`
+- `buildScenario`
+- `updateScenario`
+- `syncScenarios`
+- `scenarioSensitivity`
+- `scenarioSummary`
+- `supersedeFact`
+- `RECONCILE_JACCARD_MIN`
+- `RECONCILE_MIN_SHARED`
+- `textSimilarity`
+- `INSIGHT_STATUS_AR`
+- `PIPELINE_STAGES`
+- `EVENT_STAGES`
+- `syncInsights`
+- `orchestrationSignals`
+- `structuredReasoning`
+- `PROACTIVE_LIMITS`
+- `PROACTIVE_ABSENCE`
+- `proactiveCandidates`
+- `syncProactive`
+- `orchestrationSummary`
+- `evidenceTrace`
+- `syncUnifiedInsights`
+- `pruneUnifiedHistory`
+- `unifiedSummary`
+- `GROUND_TRUTH_CASES`
+- `checkRegression`
+- `feedbackSummary`
+- `recordLearningQuality`
+- `applyRuleChange`
+- `restoreRuleVersion`
+- `compareRuleVersions`
+- `explainInference`
+- `questionType49`
+- `interactionGate49`
+- `captureExtraction49`
+- `goalSuggestions49`
