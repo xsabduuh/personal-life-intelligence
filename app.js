@@ -35,7 +35,7 @@ try{
       &&ev.data.kind==='saved'&&!staleTab){
       staleTab=true;
       render();
-      toast('ما قدرتش نحفظ هنا: نسخة أخرى حفظت بعد هذه. '
+      toast('لم أستطع الحفظ هنا: نسخة أخرى حفظت بعد هذه. '
         +'أغلق هذه النسخة وافتح التطبيق من جديد.');}};
 }catch(e){}
 function idbPut(key,value){return idb().then(function(db){
@@ -59,12 +59,12 @@ function snapshotBeforeReplace(label){
       .then(function(){return true;});});}
 function save(){
   if(loadFailed){
-    toast('ما قدرتش نحفظ: لم أستطع قراءة ذاكرتك، فلم أكتب فوقها شيئاً. '
+    toast('لم أستطع الحفظ: لم أستطع قراءة ذاكرتك، فلم أكتب فوقها شيئاً. '
       +'استرجع نسخة احتياطية من أدواتي، أو ابدأ من الصفر '
       +'من هناك إن اخترت ذلك.');
     return Promise.resolve({ok:false,loadFailed:true});}
   if(staleTab){
-    toast('ما قدرتش نحفظ: هذه النسخة قديمة لأن نسخة أخرى حفظت بعدها. '
+    toast('لم أستطع الحفظ: هذه النسخة قديمة لأن نسخة أخرى حفظت بعدها. '
       +'أغلقها وافتح التطبيق من جديد.');
     return Promise.resolve({ok:false,staleTab:true});}
   var snapshot=pendingSaveSnapshot;pendingSaveSnapshot=null;
@@ -74,7 +74,7 @@ function save(){
       tx.objectStore('kv').put(JSON.stringify(state),'state');
       tx.oncomplete=res;tx.onerror=function(){rej(tx.error);};});});});
   return Promise.resolve(result).then(function(r){
-    if(!r.ok){toast('ما قدرتش نحفظ. تعذر الحفظ الدائم، فأرجعت التغيير كما كان. '
+    if(!r.ok){toast('لم أستطع الحفظ. تعذر الحفظ الدائم، فأرجعت التغيير كما كان. '
       +'لم يتقدم شيء عندك.');render();}
     else if(tabChannel){try{tabChannel.postMessage(
       {kind:'saved',tabId:tabId});}catch(e){}}
@@ -105,7 +105,7 @@ function writesBlocked(){return loadFailed||staleTab;}
 /* Instinct: no false state text over a failed read. An unread
    memory is not an empty memory: badge, hero, map and counters
    must say so, exactly as toasts must not claim success. */
-var LOAD_FAILED_TEXT='ما قدرتش نقرا ذاكرتك المحفوظة';
+var LOAD_FAILED_TEXT='لم أستطع قراءة ذاكرتك المحفوظة';
 function loadFailedHTML(title){
   return screenHead('',title,LOAD_FAILED_TEXT+' — ليست فارغة، '
     +'هي غير مقروءة الآن ولم أكتب فوقها شيئاً.',false)
@@ -116,15 +116,15 @@ function loadFailedHTML(title){
     +'المحجور من البطاقة أعلاه، أو استرجع نسخة احتياطية من أدواتي.</p>'
     +'<button class="btn" id="lf-tools">اذهب إلى أدواتي للاسترجاع</button></div>';}
 function blockedSaveMsg(){return staleTab
-  ?'ما قدرتش نحفظ هنا: نسخة أخرى حفظت بعد هذه. أغلق هذه النسخة وافتح التطبيق من جديد.'
-  :'ما قدرتش نحفظ: لم أستطع قراءة ذاكرتك المحفوظة، فلم أكتب فوقها شيئاً. استرجع نسخة احتياطية من أدواتي.';}
+  ?'لم أستطع الحفظ هنا: نسخة أخرى حفظت بعد هذه. أغلق هذه النسخة وافتح التطبيق من جديد.'
+  :'لم أستطع الحفظ: لم أستطع قراءة ذاكرتك المحفوظة، فلم أكتب فوقها شيئاً. استرجع نسخة احتياطية من أدواتي.';}
 /* Instinct gap: a blocked save must never wear a success
    message. While writes are blocked, any toast that is not an
    explicit failure/export/restore message is replaced by the
    failure message, so no caller can claim a save that did not
    happen. */
 function toast(msg){
-  if(writesBlocked()&&!/^(ما قدرتش|لم أستطع|تعذر|صدّرت|رجعت بياناتك|بدأنا من الصفر|لا توجد قيمة|اكتب|اختر)/.test(String(msg)))
+  if(writesBlocked()&&!/^(لم أستطع|تعذر|صدّرت|رجعت بياناتك|بدأنا من الصفر|لا توجد قيمة|اكتب|اختر)/.test(String(msg)))
     msg=blockedSaveMsg();
   var t=$('#toast');t.textContent=msg;t.classList.add('show');
   clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('show');},3000);}
@@ -231,7 +231,7 @@ function render(){
     if(hostS&&!hostS.querySelector('#stale-tab-card')){
       var cardS=document.createElement('div');
       cardS.className='card';cardS.id='stale-tab-card';
-      cardS.innerHTML='<h2>ما قدرتش نحفظ في هذه النسخة</h2>'
+      cardS.innerHTML='<h2>لم أستطع الحفظ في هذه النسخة</h2>'
         +'<p>نسخة أخرى من التطبيق حفظت بعد هذه، فأوقفت الكتابة '
         +'هنا حتى لا تدهس إحداهما الأخرى. أغلق هذه النسخة '
         +'وافتح التطبيق من جديد، وكل ما حفظته النسخة الأخرى '
@@ -1754,7 +1754,7 @@ function renderNow(){
               +wrDetails.map(function(d){
                 return '<div class="kv"><span class="k">'+esc(d)+'</span></div>';}).join('')
               +'</div></details>':'')
-          +'<div class="btn-row"><button class="btn" id="wr-done">راجعتها، صافي</button>'
+          +'<div class="btn-row"><button class="btn" id="wr-done">راجعتها، انتهى</button>'
           +'<button class="btn ghost" id="wr-snooze">ليس هذا الأسبوع</button></div>'
           +'</div>';
       }
@@ -1904,7 +1904,7 @@ function renderNow(){
   bind('#wr-done',function(){
     if(writesBlocked()){toast(blockedSaveMsg());render();return;}
     C.markWeeklyReviewDone(state);save();
-    toast('صافي، راجعت أسبوعك. أراك في المراجعة القادمة بعد أسبوع.');render();});
+    toast('تم، راجعت أسبوعك. أراك في المراجعة القادمة بعد أسبوع.');render();});
   bind('#wr-snooze',function(){
     if(writesBlocked()){toast(blockedSaveMsg());render();return;}
     C.snoozeWeeklyReview(state);save();

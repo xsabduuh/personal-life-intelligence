@@ -10,14 +10,14 @@ const QUESTIONS = [
       "money",
       "work"
     ],
-    "text": "ما الصورة الأقرب لحياتك الآن، وما أول شيء تريد تغييره فعلاً؟",
+    "text": "كيف هي حياتك الآن؟ وما أول شيء تريد أن تغيّره؟",
     "voi": 0.98,
     "burden": 0.35,
     "goalRel": 1.0,
     "options": [
       {
         "id": "a",
-        "label": "الدخل لا يكفي والمال هو الضغط الأول",
+        "label": "دخلي لا يكفي، والمال أكبر ضغط عليّ",
         "weights": {
           "money": 0.95,
           "goals": 0.6
@@ -44,7 +44,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "العمل موجود لكنه لا يتقدّم بي",
+        "label": "عندي عمل، لكنه لا يقدّمني",
         "weights": {
           "work": 0.95,
           "goals": 0.6
@@ -55,7 +55,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "تقدّم مهني متوقف",
+            "label": "عمل لا يقدّمني",
             "type": "problem"
           }
         ],
@@ -70,7 +70,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "الوقت والطاقة يضيعان دون نتيجة واضحة",
+        "label": "وقتي وطاقتي يضيعان بلا نتيجة",
         "weights": {
           "time": 0.9,
           "health": 0.6,
@@ -83,7 +83,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "تسرّب الوقت والطاقة",
+            "label": "ضياع الوقت والطاقة",
             "type": "problem"
           }
         ],
@@ -98,7 +98,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "العلاقات أو البيئة حولي تضغط عليّ أكثر من غيرها",
+        "label": "الناس أو المكان حولي يضغطون عليّ أكثر من غيرهم",
         "weights": {
           "relationships": 0.9,
           "environment": 0.7,
@@ -110,7 +110,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "ضغط العلاقات والبيئة",
+            "label": "ضغط الناس والمكان",
             "type": "problem"
           }
         ],
@@ -132,14 +132,14 @@ const QUESTIONS = [
       "money",
       "work"
     ],
-    "text": "كيف تصف دخلك الحالي من حيث الكفاية والاستقرار؟",
+    "text": "هل يكفيك دخلك؟ وهل هو ثابت؟",
     "voi": 0.92,
     "burden": 0.3,
     "goalRel": 0.9,
     "options": [
       {
         "id": "a",
-        "label": "ثابت لكنه أقل من احتياجاتي الأساسية",
+        "label": "ثابت، لكنه أقل من حاجاتي الأساسية",
         "weights": {
           "money": 0.95,
           "work": 0.5
@@ -150,7 +150,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "دخل غير كافٍ",
+            "label": "دخل لا يكفي",
             "type": "problem"
           }
         ],
@@ -165,7 +165,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "غير ثابت ويتغيّر من شهر لآخر",
+        "label": "ليس ثابتاً، يتغيّر كل شهر",
         "weights": {
           "money": 0.9,
           "time": 0.4
@@ -190,7 +190,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "يكفي الأساسيات ولا يترك شيئاً للادخار أو التطوير",
+        "label": "يكفي الأساسيات، ولا يبقى منه شيء للادخار أو التطوير",
         "weights": {
           "money": 0.85,
           "goals": 0.6
@@ -201,7 +201,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "غياب هامش الادخار",
+            "label": "لا يبقى شيء للادخار",
             "type": "problem"
           }
         ],
@@ -215,7 +215,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "يكفي ويترك هامشاً، لكن إدارته هي المشكلة",
+        "label": "يكفي ويبقى منه شيء، لكن مشكلتي في تدبيره",
         "weights": {
           "money": 0.8,
           "thinking": 0.6
@@ -226,7 +226,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "إدارة المال",
+            "label": "تدبير المال",
             "type": "habit"
           }
         ],
@@ -247,14 +247,14 @@ const QUESTIONS = [
       "money",
       "time"
     ],
-    "text": "أين يذهب مالك عادةً دون أن تشعر بقيمته؟",
+    "text": "أين يذهب مالك عادة دون أن تحسّ بقيمته؟",
     "voi": 0.88,
     "burden": 0.35,
     "goalRel": 0.8,
     "options": [
       {
         "id": "a",
-        "label": "مصاريف يومية صغيرة متكررة",
+        "label": "مصاريف صغيرة كل يوم",
         "weights": {
           "money": 0.85,
           "time": 0.3
@@ -265,7 +265,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "مصاريف صغيرة متكررة",
+            "label": "مصاريف صغيرة كل يوم",
             "type": "habit"
           }
         ],
@@ -279,7 +279,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "أكل وخروج وترفيه أكثر مما خططت",
+        "label": "أكل وخروج أكثر مما خططت",
         "weights": {
           "money": 0.8,
           "relationships": 0.4
@@ -290,7 +290,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "إنفاق اجتماعي",
+            "label": "مصاريف الخروج",
             "type": "habit"
           }
         ],
@@ -304,7 +304,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "مساعدة الآخرين أو التزامات عائلية",
+        "label": "مساعدة الناس أو مصاريف العائلة",
         "weights": {
           "money": 0.85,
           "relationships": 0.7
@@ -315,7 +315,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "التزامات عائلية",
+            "label": "مصاريف العائلة",
             "type": "constraint"
           }
         ],
@@ -329,7 +329,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا أعرف بدقة، ولا أتتبّع مصاريفي",
+        "label": "لا أعرف بالضبط، ولا أتتبّع مصاريفي",
         "weights": {
           "money": 0.8,
           "thinking": 0.6
@@ -340,7 +340,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "غياب تتبّع المصاريف",
+            "label": "لا أتتبّع المصاريف",
             "type": "problem"
           }
         ],
@@ -361,14 +361,14 @@ const QUESTIONS = [
       "money",
       "thinking"
     ],
-    "text": "ما وضع الديون والالتزامات التي تضغط على قراراتك؟",
+    "text": "هل عندك دين أو مصاريف ثابتة تضغط على قراراتك؟",
     "voi": 0.9,
     "burden": 0.45,
     "goalRel": 0.85,
     "options": [
       {
         "id": "a",
-        "label": "عليّ دين يجب سداده قريباً ويقيّدني",
+        "label": "عندي دين قريب يقيّدني",
         "weights": {
           "money": 0.95,
           "thinking": 0.5
@@ -380,7 +380,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "دين قريب الاستحقاق",
+            "label": "دين قريب",
             "type": "constraint"
           }
         ],
@@ -394,7 +394,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "عليّ التزامات شهرية ثابتة تستهلك معظم الدخل",
+        "label": "عندي مصاريف ثابتة كل شهر تأخذ أكثر دخلي",
         "weights": {
           "money": 0.9,
           "environment": 0.4
@@ -405,7 +405,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "التزامات ثابتة ثقيلة",
+            "label": "مصاريف ثابتة ثقيلة",
             "type": "constraint"
           }
         ],
@@ -419,7 +419,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "لا دين مهم، لكن الخوف من الوقوع فيه يمنعني من المخاطرة",
+        "label": "لا دين كبير، لكن الخوف منه يمنعني من المخاطرة",
         "weights": {
           "money": 0.7,
           "thinking": 0.7
@@ -444,7 +444,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا ديون ولا التزامات ضاغطة حالياً",
+        "label": "لا دين ولا مصاريف تضغط عليّ الآن",
         "weights": {
           "money": 0.6,
           "opportunities": 0.6
@@ -455,7 +455,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "هامش مالي حر",
+            "label": "مال حر",
             "type": "resource"
           }
         ],
@@ -476,14 +476,14 @@ const QUESTIONS = [
       "money",
       "health"
     ],
-    "text": "لو توقّف دخلك شهراً واحداً، ماذا سيحدث عملياً؟",
+    "text": "إذا توقّف دخلك شهراً واحداً، ماذا سيحدث؟",
     "voi": 0.87,
     "burden": 0.4,
     "goalRel": 0.8,
     "options": [
       {
         "id": "a",
-        "label": "سأقع في أزمة فورية وأحتاج الاقتراض",
+        "label": "سأقع في أزمة فوراً وأحتاج أن أقترض",
         "weights": {
           "money": 0.95,
           "thinking": 0.5
@@ -494,7 +494,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "غياب احتياطي الطوارئ",
+            "label": "لا مال محفوظ للطوارئ",
             "type": "problem"
           }
         ],
@@ -508,7 +508,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "سأتدبّر بصعوبة بتقليص كل شيء",
+        "label": "سأتدبّر بصعوبة وأقلّل كل شيء",
         "weights": {
           "money": 0.85,
           "environment": 0.4
@@ -519,7 +519,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "احتياطي ضعيف",
+            "label": "مال محفوظ قليل",
             "type": "constraint"
           }
         ],
@@ -533,7 +533,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "عندي احتياطي يكفي شهراً أو أكثر",
+        "label": "عندي مال محفوظ يكفي شهراً أو أكثر",
         "weights": {
           "money": 0.8,
           "opportunities": 0.5
@@ -544,7 +544,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "احتياطي طوارئ",
+            "label": "مال محفوظ للطوارئ",
             "type": "resource"
           }
         ],
@@ -558,7 +558,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "عندي من يساعدني مؤقتاً عند الطوارئ",
+        "label": "عندي من يساعدني وقت الطوارئ",
         "weights": {
           "money": 0.7,
           "relationships": 0.8
@@ -569,7 +569,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "دعم عند الطوارئ",
+            "label": "مساعدة وقت الطوارئ",
             "type": "person"
           }
         ],
@@ -591,14 +591,14 @@ const QUESTIONS = [
       "work",
       "opportunities"
     ],
-    "text": "ما المهارة أو المورد الذي تملكه ويمكن أن يتحوّل إلى دخل إضافي؟",
+    "text": "ما المهارة أو الشيء عندك الذي يمكن أن يزيد دخلك؟",
     "voi": 0.94,
     "burden": 0.35,
     "goalRel": 0.95,
     "options": [
       {
         "id": "a",
-        "label": "مهارة مهنية أتقنها ولا أبيعها خارج عملي",
+        "label": "مهارة أتقنها ولا أبيعها خارج عملي",
         "weights": {
           "money": 0.9,
           "work": 0.8,
@@ -611,7 +611,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "مهارة غير مستغلة",
+            "label": "مهارة لا أستعملها",
             "type": "resource"
           }
         ],
@@ -626,7 +626,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "وقت فراغ أو وسيلة نقل أو أدوات غير مستغلة",
+        "label": "وقت فراغ أو وسيلة نقل أو أدوات لا أستعملها",
         "weights": {
           "money": 0.8,
           "time": 0.7,
@@ -638,7 +638,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "مورد غير مستغل",
+            "label": "شيء لا أستعمله",
             "type": "resource"
           }
         ],
@@ -652,7 +652,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "علاقات ومعرفة بأشخاص يحتاجون خدمة أستطيع تقديمها",
+        "label": "أعرف أشخاصاً يحتاجون خدمة أستطيع تقديمها",
         "weights": {
           "money": 0.8,
           "relationships": 0.8,
@@ -665,7 +665,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "شبكة علاقات قابلة للتوظيف",
+            "label": "معارف يمكن أن يفيدوني",
             "type": "resource"
           }
         ],
@@ -680,7 +680,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا أرى شيئاً واضحاً بعد، وأحتاج اكتشافه",
+        "label": "لا أرى شيئاً واضحاً بعد، وأحتاج أن أكتشفه",
         "weights": {
           "money": 0.7,
           "learning": 0.7
@@ -691,7 +691,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "مورد دخل غير مكتشف",
+            "label": "مورد دخل لم أكتشفه",
             "type": "knowledge"
           }
         ],
@@ -712,14 +712,14 @@ const QUESTIONS = [
       "money",
       "goals"
     ],
-    "text": "ما القرار المالي الذي تؤجّله رغم أهميته؟",
+    "text": "ما قرار المال الذي تؤجّله رغم أهميته؟",
     "voi": 0.85,
     "burden": 0.4,
     "goalRel": 0.85,
     "options": [
       {
         "id": "a",
-        "label": "طلب زيادة أو تغيير عمل لتحسين الدخل",
+        "label": "أطلب زيادة أو أغيّر عملي لزيادة الدخل",
         "weights": {
           "money": 0.9,
           "work": 0.8
@@ -730,7 +730,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "تحسين الدخل المؤجل",
+            "label": "زيادة دخل مؤجلة",
             "type": "goal"
           }
         ],
@@ -744,7 +744,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "بدء ادخار منتظم ولو بمبلغ صغير",
+        "label": "أبدأ الادخار بانتظام ولو بمبلغ صغير",
         "weights": {
           "money": 0.85,
           "goals": 0.6
@@ -756,7 +756,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "ادخار منتظم",
+            "label": "ادخار بانتظام",
             "type": "habit"
           }
         ],
@@ -770,7 +770,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "شراء أداة أو دورة ترفع دخلي لاحقاً",
+        "label": "أشتري أداة أو دورة تزيد دخلي لاحقاً",
         "weights": {
           "money": 0.8,
           "learning": 0.8
@@ -781,7 +781,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "استثمار في مهارة",
+            "label": "تعلّم مهارة",
             "type": "opportunity"
           }
         ],
@@ -795,7 +795,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا قرار مؤجلاً، مشكلتي في التنفيذ اليومي",
+        "label": "لا قرار مؤجل، مشكلتي في العمل اليومي",
         "weights": {
           "money": 0.75,
           "time": 0.6
@@ -806,7 +806,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "فجوة تنفيذ مالي",
+            "label": "مشكلة تنفيذ في المال",
             "type": "habit"
           }
         ],
@@ -827,14 +827,14 @@ const QUESTIONS = [
       "work",
       "money"
     ],
-    "text": "ما السبب الحقيقي لبقائك في عملك الحالي؟",
+    "text": "لماذا تبقى في عملك الحالي فعلاً؟",
     "voi": 0.9,
     "burden": 0.35,
     "goalRel": 0.9,
     "options": [
       {
         "id": "a",
-        "label": "الحاجة للراتب وعدم وجود بديل جاهز",
+        "label": "أحتاج الراتب وليس عندي بديل جاهز",
         "weights": {
           "work": 0.9,
           "money": 0.85
@@ -845,7 +845,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "غياب بديل مهني",
+            "label": "لا بديل في العمل",
             "type": "constraint"
           }
         ],
@@ -859,7 +859,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "أتعلم وأتقدّم فيه فعلاً",
+        "label": "أتعلّم وأتقدّم فيه فعلاً",
         "weights": {
           "work": 0.85,
           "learning": 0.7
@@ -870,7 +870,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "عمل يطوّرني",
+            "label": "عمل يقدّمني",
             "type": "opportunity"
           }
         ],
@@ -909,7 +909,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "العادة والخوف من التغيير أكثر من أي سبب آخر",
+        "label": "العادة والخوف من التغيير أكثر من أي سبب",
         "weights": {
           "work": 0.85,
           "thinking": 0.7
@@ -920,7 +920,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "خوف من التغيير المهني",
+            "label": "خوف من تغيير العمل",
             "type": "constraint"
           }
         ],
@@ -941,14 +941,14 @@ const QUESTIONS = [
       "work",
       "opportunities"
     ],
-    "text": "ما الذي تجيده في عملك ولا يحصل على قيمته الكاملة؟",
+    "text": "ما الذي تتقنه في عملك ولا يأخذ قيمته كاملة؟",
     "voi": 0.91,
     "burden": 0.3,
     "goalRel": 0.9,
     "options": [
       {
         "id": "a",
-        "label": "سرعة وجودة تنفيذ يعتمد عليها الآخرون",
+        "label": "سرعة وجودة يعتمد عليها الآخرون",
         "weights": {
           "work": 0.9,
           "opportunities": 0.6
@@ -959,7 +959,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "جودة تنفيذ",
+            "label": "جودة في العمل",
             "type": "skill"
           }
         ],
@@ -973,7 +973,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "التعامل مع الزبائن وبناء ثقتهم",
+        "label": "التعامل مع الزبائن وكسب ثقتهم",
         "weights": {
           "work": 0.85,
           "relationships": 0.7
@@ -1023,7 +1023,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا أعرف نقطة قوتي المهنية بدقة",
+        "label": "لا أعرف نقطة قوتي في العمل بالضبط",
         "weights": {
           "work": 0.75,
           "learning": 0.6
@@ -1033,7 +1033,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "نقطة قوة غير محددة",
+            "label": "نقطة قوة لا أعرفها",
             "type": "knowledge"
           }
         ],
@@ -1054,14 +1054,14 @@ const QUESTIONS = [
       "work",
       "learning"
     ],
-    "text": "ما العائق الأكبر أمام تقدّمك المهني الآن؟",
+    "text": "ما أكبر عائق أمام تقدّمك في عملك الآن؟",
     "voi": 0.92,
     "burden": 0.35,
     "goalRel": 0.92,
     "options": [
       {
         "id": "a",
-        "label": "نقص مهارة أو شهادة مطلوبة",
+        "label": "تنقصني مهارة أو شهادة مطلوبة",
         "weights": {
           "work": 0.9,
           "learning": 0.9
@@ -1072,7 +1072,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "مهارة مهنية ناقصة",
+            "label": "مهارة ناقصة",
             "type": "knowledge"
           }
         ],
@@ -1086,7 +1086,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "لا توجد فرص أفضل في محيطي الحالي",
+        "label": "لا توجد فرص أفضل حولي الآن",
         "weights": {
           "work": 0.85,
           "environment": 0.8,
@@ -1098,7 +1098,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "فرص محلية محدودة",
+            "label": "فرص قليلة حولي",
             "type": "constraint"
           }
         ],
@@ -1112,7 +1112,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "ضعف العلاقات ومعرفة من يفتح الأبواب",
+        "label": "علاقاتي ضعيفة ولا أعرف من يفتح الأبواب",
         "weights": {
           "work": 0.85,
           "relationships": 0.8
@@ -1123,7 +1123,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "شبكة مهنية ضعيفة",
+            "label": "علاقات عمل ضعيفة",
             "type": "problem"
           }
         ],
@@ -1137,7 +1137,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "وقتي وطاقتي لا يسمحان بخطوة إضافية",
+        "label": "وقتي وطاقتي لا يسمحان بخطوة أخرى",
         "weights": {
           "work": 0.8,
           "time": 0.8,
@@ -1150,7 +1150,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "وقت وطاقة محدودان",
+            "label": "وقت وطاقة قليلان",
             "type": "constraint"
           }
         ],
@@ -1171,7 +1171,7 @@ const QUESTIONS = [
       "work",
       "relationships"
     ],
-    "text": "كيف تؤثر بيئة عملك ومديرك وزملاؤك فيك؟",
+    "text": "كيف يؤثر عملك ومديرك وزملاؤك فيك؟",
     "voi": 0.84,
     "burden": 0.4,
     "goalRel": 0.75,
@@ -1203,7 +1203,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "محايدون، لا دعم ولا ضرر كبير",
+        "label": "لا دعم ولا ضرر كبير",
         "weights": {
           "work": 0.7,
           "environment": 0.5
@@ -1213,7 +1213,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "بيئة عمل محايدة",
+            "label": "بيئة عمل عادية",
             "type": "place"
           }
         ],
@@ -1227,7 +1227,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "يستنزفون طاقتي ويقلّلون رغبتي في التطوير",
+        "label": "يستنزفون طاقتي ويقلّلون رغبتي في التطوّر",
         "weights": {
           "work": 0.9,
           "health": 0.7
@@ -1253,7 +1253,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "الضغط عالٍ لكنه يعلّمني بسرعة",
+        "label": "الضغط عالٍ، لكنه يعلّمني بسرعة",
         "weights": {
           "work": 0.85,
           "learning": 0.6,
@@ -1266,7 +1266,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "ضغط تعليمي",
+            "label": "ضغط يعلّمني",
             "type": "constraint"
           }
         ],
@@ -1288,14 +1288,14 @@ const QUESTIONS = [
       "money",
       "time"
     ],
-    "text": "ما شكل العمل الإضافي أو الجانبي الواقعي بالنسبة لوقتك؟",
+    "text": "ما العمل الإضافي الذي يناسب وقتك فعلاً؟",
     "voi": 0.9,
     "burden": 0.35,
     "goalRel": 0.9,
     "options": [
       {
         "id": "a",
-        "label": "ساعات إضافية في نفس مهنتي أيام الراحة",
+        "label": "ساعات إضافية في مهنتي أيام الراحة",
         "weights": {
           "work": 0.9,
           "money": 0.8,
@@ -1322,7 +1322,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "خدمة صغيرة أقدّمها لحسابي الخاص",
+        "label": "خدمة صغيرة أقدّمها لحسابي",
         "weights": {
           "work": 0.85,
           "money": 0.85,
@@ -1350,7 +1350,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "عمل موسمي أو متقطع عند توفره",
+        "label": "عمل موسمي أو متقطّع عند توفّره",
         "weights": {
           "work": 0.75,
           "money": 0.7,
@@ -1362,7 +1362,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "عمل متقطع",
+            "label": "عمل متقطّع",
             "type": "opportunity"
           }
         ],
@@ -1376,7 +1376,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا أستطيع إضافة عمل الآن دون الإضرار بصحتي أو عملي الأساسي",
+        "label": "لا أستطيع إضافة عمل الآن دون ضرر لصحتي أو عملي",
         "weights": {
           "work": 0.8,
           "health": 0.85,
@@ -1389,7 +1389,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "حدّ الطاقة الحالي",
+            "label": "حدّ طاقتي الحالي",
             "type": "constraint"
           }
         ],
@@ -1410,7 +1410,7 @@ const QUESTIONS = [
       "work",
       "goals"
     ],
-    "text": "بعد سنة من الآن، ما التقدّم المهني الواقعي الذي تريده؟",
+    "text": "بعد سنة، ما التقدّم الذي تريده في عملك؟",
     "voi": 0.93,
     "burden": 0.3,
     "goalRel": 0.95,
@@ -1443,7 +1443,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "منصب أو مسؤولية أكبر في مكاني",
+        "label": "مسؤولية أكبر في مكاني",
         "weights": {
           "work": 0.9,
           "goals": 0.8
@@ -1454,7 +1454,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "مسؤولية مهنية أكبر",
+            "label": "مسؤولية أكبر",
             "type": "goal"
           }
         ],
@@ -1494,7 +1494,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "تغيير مجال كلياً بعد بناء مهارة جديدة",
+        "label": "تغيير المجال بعد بناء مهارة جديدة",
         "weights": {
           "work": 0.9,
           "learning": 0.9,
@@ -1507,7 +1507,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "تغيير مجال مهني",
+            "label": "تغيير المجال",
             "type": "goal"
           }
         ],
@@ -1529,14 +1529,14 @@ const QUESTIONS = [
       "work",
       "money"
     ],
-    "text": "ما المهارة التي لو أتقنتها خلال أشهر ستغيّر وضعك أكثر؟",
+    "text": "ما المهارة التي لو أتقنتها ستغيّر وضعك أكثر؟",
     "voi": 0.94,
     "burden": 0.3,
     "goalRel": 0.95,
     "options": [
       {
         "id": "a",
-        "label": "مهارة ترفع قيمتي مباشرة في سوق العمل",
+        "label": "مهارة ترفع قيمتي في سوق العمل",
         "weights": {
           "learning": 0.95,
           "work": 0.9,
@@ -1549,7 +1549,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "مهارة سوقية",
+            "label": "مهارة مطلوبة",
             "type": "skill"
           }
         ],
@@ -1614,7 +1614,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا أعرف أي مهارة تستحق وقتي فعلاً",
+        "label": "لا أعرف أي مهارة تستحق وقتي",
         "weights": {
           "learning": 0.8,
           "thinking": 0.7
@@ -1625,7 +1625,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "اختيار مهارة غير محسوم",
+            "label": "مهارة لم أخترها بعد",
             "type": "knowledge"
           }
         ],
@@ -1646,14 +1646,14 @@ const QUESTIONS = [
       "learning",
       "time"
     ],
-    "text": "ما طريقة التعلم التي تنجح معك فعلاً لا نظرياً؟",
+    "text": "ما طريقة التعلم التي تنجح معك فعلاً؟",
     "voi": 0.82,
     "burden": 0.3,
     "goalRel": 0.75,
     "options": [
       {
         "id": "a",
-        "label": "التطبيق العملي أثناء العمل مباشرة",
+        "label": "التطبيق أثناء العمل مباشرة",
         "weights": {
           "learning": 0.9,
           "work": 0.6
@@ -1729,7 +1729,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "القراءة والدراسة المنظمة وحدي",
+        "label": "القراءة والدراسة وحدي",
         "weights": {
           "learning": 0.85,
           "thinking": 0.6
@@ -1740,7 +1740,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "دراسة ذاتية منظمة",
+            "label": "دراسة وحدي",
             "type": "habit"
           }
         ],
@@ -1762,14 +1762,14 @@ const QUESTIONS = [
       "time",
       "health"
     ],
-    "text": "ما الذي يوقف تعلّمك عادةً بعد أن تبدأ؟",
+    "text": "ما الذي يوقف تعلّمك عادة بعد أن تبدأ؟",
     "voi": 0.88,
     "burden": 0.35,
     "goalRel": 0.85,
     "options": [
       {
         "id": "a",
-        "label": "التعب بعد العمل وانعدام الطاقة",
+        "label": "التعب بعد العمل",
         "weights": {
           "learning": 0.85,
           "health": 0.85,
@@ -1806,7 +1806,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "غياب نتيجة سريعة",
+            "label": "لا نتيجة سريعة",
             "type": "problem"
           }
         ],
@@ -1820,7 +1820,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "لا خطة واضحة، أتنقّل بين مواضيع كثيرة",
+        "label": "لا خطة واضحة، وأتنقّل بين مواضيع كثيرة",
         "weights": {
           "learning": 0.9,
           "thinking": 0.7
@@ -1845,7 +1845,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "ضغط المال يجعل أي تعلم يبدو رفاهية",
+        "label": "ضغط المال يجعل التعلم يبدو رفاهية",
         "weights": {
           "learning": 0.8,
           "money": 0.85
@@ -1877,7 +1877,7 @@ const QUESTIONS = [
       "learning",
       "thinking"
     ],
-    "text": "ما المعرفة الناقصة التي تعطّل قراراً مهماً أمامك الآن؟",
+    "text": "ما المعرفة الناقصة التي تعطّل قراراً مهماً أمامك؟",
     "voi": 0.87,
     "burden": 0.4,
     "goalRel": 0.85,
@@ -1910,7 +1910,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "معرفة كيفية البدء خطوة بخطوة",
+        "label": "معرفة كيف أبدأ خطوة بخطوة",
         "weights": {
           "learning": 0.9,
           "goals": 0.7
@@ -1935,7 +1935,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "معرفة حقوقي وشروط العمل والعقود",
+        "label": "معرفة حقوقي وشروط العمل",
         "weights": {
           "learning": 0.8,
           "work": 0.8
@@ -1970,7 +1970,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "فجوة حسم وتنفيذ",
+            "label": "نقص الحسم والتنفيذ",
             "type": "problem"
           }
         ],
@@ -1991,7 +1991,7 @@ const QUESTIONS = [
       "learning",
       "time"
     ],
-    "text": "ما وقت التعلم اليومي الواقعي الذي تستطيع حمايته؟",
+    "text": "ما وقت التعلم اليومي الذي تستطيع حمايته؟",
     "voi": 0.84,
     "burden": 0.25,
     "goalRel": 0.8,
@@ -2049,7 +2049,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "وقت التنقّل أو الانتظار يمكن استغلاله",
+        "label": "وقت التنقّل أو الانتظار",
         "weights": {
           "learning": 0.8,
           "time": 0.85,
@@ -2061,7 +2061,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "وقت تنقّل غير مستغل",
+            "label": "وقت تنقّل لا أستعمله",
             "type": "resource"
           }
         ],
@@ -2086,7 +2086,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "ازدحام الوقت",
+            "label": "وقت مزدحم",
             "type": "constraint"
           }
         ],
@@ -2108,14 +2108,14 @@ const QUESTIONS = [
       "money",
       "work"
     ],
-    "text": "أين تضع أولويتك بين اللغة والتقنية والشهادة؟",
+    "text": "أين أولويتك: اللغة أم التقنية أم الشهادة؟",
     "voi": 0.86,
     "burden": 0.35,
     "goalRel": 0.85,
     "options": [
       {
         "id": "a",
-        "label": "لغة لأنها شرط فوري لفرص أفضل",
+        "label": "لغة، لأنها شرط لفرص أفضل",
         "weights": {
           "learning": 0.9,
           "work": 0.8
@@ -2126,7 +2126,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "لغة مهنية",
+            "label": "لغة للعمل",
             "type": "knowledge"
           }
         ],
@@ -2151,7 +2151,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "مهارة تقنية مدرّة",
+            "label": "مهارة تقنية مربحة",
             "type": "skill"
           }
         ],
@@ -2191,7 +2191,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "خبرة عملية موثّقة أهم من الثلاثة الآن",
+        "label": "خبرة عملية أهم من الثلاثة الآن",
         "weights": {
           "learning": 0.8,
           "work": 0.85
@@ -2224,7 +2224,7 @@ const QUESTIONS = [
       "time",
       "work"
     ],
-    "text": "كيف يؤثر نومك في طاقتك وقراراتك في اليوم التالي؟",
+    "text": "كيف يؤثر نومك في طاقتك وقراراتك؟",
     "voi": 0.9,
     "burden": 0.3,
     "goalRel": 0.85,
@@ -2244,7 +2244,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "نوم غير كافٍ",
+            "label": "نوم لا يكفي",
             "type": "problem"
           }
         ],
@@ -2258,7 +2258,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "نومي متقطع أو مواعيده غير ثابتة",
+        "label": "نومي متقطّع أو مواعيده غير ثابتة",
         "weights": {
           "health": 0.9,
           "time": 0.7
@@ -2340,7 +2340,7 @@ const QUESTIONS = [
       "health",
       "time"
     ],
-    "text": "ما وضع الحركة والرياضة في أسبوعك الحقيقي؟",
+    "text": "ما وضع الحركة والرياضة في أسبوعك؟",
     "voi": 0.82,
     "burden": 0.3,
     "goalRel": 0.7,
@@ -2358,7 +2358,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "غياب الحركة",
+            "label": "لا حركة",
             "type": "habit"
           }
         ],
@@ -2372,7 +2372,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "عملي بدني ويكفيني كحركة",
+        "label": "عملي بدني ويكفيني",
         "weights": {
           "health": 0.75,
           "work": 0.7
@@ -2474,7 +2474,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "عادة مكلفة صحياً ومالياً",
+            "label": "عادة مكلفة",
             "type": "habit"
           }
         ],
@@ -2488,7 +2488,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "أكل غير منتظم أو وجبات سريعة متكررة",
+        "label": "أكل غير منتظم أو وجبات سريعة كثيرة",
         "weights": {
           "health": 0.85,
           "money": 0.6
@@ -2570,14 +2570,14 @@ const QUESTIONS = [
       "health",
       "work"
     ],
-    "text": "هل يوجد تعب أو ألم متكرر يحدّ من عملك أو خططك؟",
+    "text": "هل عندك تعب أو ألم متكرر يحدّ من عملك؟",
     "voi": 0.86,
     "burden": 0.45,
     "goalRel": 0.8,
     "options": [
       {
         "id": "a",
-        "label": "ألم ظهر أو قدمين أو مفاصل من طبيعة العمل",
+        "label": "ألم ظهر أو قدمين أو مفاصل من العمل",
         "weights": {
           "health": 0.9,
           "work": 0.75
@@ -2589,7 +2589,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "ألم مرتبط بالعمل",
+            "label": "ألم من العمل",
             "type": "problem"
           }
         ],
@@ -2640,7 +2640,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "تعب عام غير مفسّر",
+            "label": "تعب عام",
             "type": "problem"
           }
         ],
@@ -2654,7 +2654,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا شيء متكرر يحدّني حالياً",
+        "label": "لا شيء متكرر يحدّني الآن",
         "weights": {
           "health": 0.7,
           "opportunities": 0.5
@@ -2665,7 +2665,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "صحة لا تحدّ الخطط",
+            "label": "صحة لا تحدّ خططي",
             "type": "resource"
           }
         ],
@@ -2707,7 +2707,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "إنفاق عند الضغط",
+            "label": "صرف عند الضغط",
             "type": "habit"
           }
         ],
@@ -2784,7 +2784,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "إفراط عمل عند الضغط",
+            "label": "عمل زائد عند الضغط",
             "type": "habit"
           }
         ],
@@ -2863,7 +2863,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "لا أعرف من أين أبدأ ولا ما يلزمني",
+        "label": "لا أعرف من أين أبدأ",
         "weights": {
           "health": 0.8,
           "learning": 0.6
@@ -2873,7 +2873,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "مسار رعاية غير واضح",
+            "label": "لا أعرف من أين أبدأ",
             "type": "knowledge"
           }
         ],
@@ -2919,14 +2919,14 @@ const QUESTIONS = [
       "relationships",
       "opportunities"
     ],
-    "text": "من الشخص الذي يدعمك فعلاً عندما تحتاج شيئاً؟",
+    "text": "من يدعمك فعلاً عندما تحتاج شيئاً؟",
     "voi": 0.88,
     "burden": 0.35,
     "goalRel": 0.8,
     "options": [
       {
         "id": "a",
-        "label": "شخص من العائلة يمكن الاعتماد عليه",
+        "label": "شخص من العائلة أعتمد عليه",
         "weights": {
           "relationships": 0.9,
           "environment": 0.5
@@ -2952,7 +2952,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "صديق أو زميل يقدّم مساعدة عملية",
+        "label": "صديق أو زميل يساعدني عملياً",
         "weights": {
           "relationships": 0.9,
           "opportunities": 0.6
@@ -2977,7 +2977,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "شريكتي أو شخص قريب عاطفياً",
+        "label": "شريكتي أو شخص قريب مني",
         "weights": {
           "relationships": 0.9,
           "health": 0.5
@@ -2989,7 +2989,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "دعم عاطفي قريب",
+            "label": "دعم قريب",
             "type": "person"
           }
         ],
@@ -3003,7 +3003,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا أحد واضح، أعتمد على نفسي في كل شيء",
+        "label": "لا أحد واضح، أعتمد على نفسي",
         "weights": {
           "relationships": 0.85,
           "thinking": 0.6
@@ -3014,7 +3014,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "غياب شبكة دعم",
+            "label": "لا شبكة دعم",
             "type": "problem"
           }
         ],
@@ -3035,14 +3035,14 @@ const QUESTIONS = [
       "relationships",
       "health"
     ],
-    "text": "ما العلاقة التي تستهلك وقتك أو طاقتك أكثر مما تعطيك؟",
+    "text": "ما العلاقة التي تستهلكك أكثر مما تعطيك؟",
     "voi": 0.87,
     "burden": 0.5,
     "goalRel": 0.8,
     "options": [
       {
         "id": "a",
-        "label": "علاقة عائلية مليئة بالالتزامات والتوقعات",
+        "label": "علاقة عائلية مليئة بالالتزامات",
         "weights": {
           "relationships": 0.9,
           "money": 0.6,
@@ -3069,7 +3069,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "صداقة من طرف واحد أقدّم فيها أكثر",
+        "label": "صداقة أقدّم فيها أكثر مما آخذ",
         "weights": {
           "relationships": 0.85,
           "time": 0.6
@@ -3106,7 +3106,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "توتر علاقة عمل",
+            "label": "توتر في العمل",
             "type": "problem"
           }
         ],
@@ -3120,7 +3120,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا علاقة مستنزفة واضحة حالياً",
+        "label": "لا علاقة مستنزفة واضحة الآن",
         "weights": {
           "relationships": 0.65,
           "health": 0.5
@@ -3185,7 +3185,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "المساعدة متقطعة لكنها غير متوقعة",
+        "label": "المساعدة متقطّعة وغير متوقعة",
         "weights": {
           "relationships": 0.85,
           "money": 0.8
@@ -3222,7 +3222,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "دعم عائلي مادي أو سكني",
+            "label": "دعم عائلي",
             "type": "resource"
           }
         ],
@@ -3236,7 +3236,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "توقعات العائلة تقيّد اختياراتي المهنية أو الشخصية",
+        "label": "توقعات العائلة تقيّد اختياراتي",
         "weights": {
           "relationships": 0.9,
           "goals": 0.8,
@@ -3249,7 +3249,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "توقعات عائلية مقيّدة",
+            "label": "توقعات عائلية تقيّدني",
             "type": "constraint"
           }
         ],
@@ -3271,7 +3271,7 @@ const QUESTIONS = [
       "opportunities",
       "work"
     ],
-    "text": "ماذا يمكن أن تفتح لك شبكة معارفك الحالية؟",
+    "text": "ماذا يمكن أن تفتح لك معارفك الحالية؟",
     "voi": 0.89,
     "burden": 0.3,
     "goalRel": 0.85,
@@ -3305,7 +3305,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "معلومات ونصائح من أشخاص سبقوني",
+        "label": "معلومات ونصائح ممن سبقوني",
         "weights": {
           "relationships": 0.85,
           "learning": 0.7
@@ -3331,7 +3331,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "شبكتي ضيقة وتشبه وضعي الحالي تماماً",
+        "label": "معارفي ضيقة وتشبه وضعي الحالي",
         "weights": {
           "relationships": 0.85,
           "environment": 0.7
@@ -3342,7 +3342,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "شبكة ضيقة",
+            "label": "معارف ضيقة",
             "type": "constraint"
           }
         ],
@@ -3356,7 +3356,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "عندي معارف لكن لا أتواصل معهم إلا نادراً",
+        "label": "عندي معارف لكن لا أتواصل معهم",
         "weights": {
           "relationships": 0.8,
           "opportunities": 0.7
@@ -3388,7 +3388,7 @@ const QUESTIONS = [
       "relationships",
       "thinking"
     ],
-    "text": "ما الخلاف المتكرر مع شخص قريب وما سببه الحقيقي غالباً؟",
+    "text": "ما الخلاف المتكرر مع شخص قريب؟ وما سببه؟",
     "voi": 0.84,
     "burden": 0.55,
     "goalRel": 0.75,
@@ -3420,7 +3420,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "الوقت والاهتمام وأولويات مختلفة",
+        "label": "الوقت والاهتمام والأولويات",
         "weights": {
           "relationships": 0.9,
           "time": 0.7,
@@ -3432,7 +3432,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "خلاف حول الوقت والأولويات",
+            "label": "خلاف حول الوقت",
             "type": "problem"
           }
         ],
@@ -3446,7 +3446,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "قرارات مستقبلية لا نتفق على اتجاهها",
+        "label": "قرارات مستقبلية لا نتفق عليها",
         "weights": {
           "relationships": 0.85,
           "goals": 0.85
@@ -3457,7 +3457,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "اختلاف اتجاه مستقبلي",
+            "label": "اختلاف حول المستقبل",
             "type": "problem"
           }
         ],
@@ -3471,7 +3471,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا خلاف متكرراً مهماً حالياً",
+        "label": "لا خلاف متكرراً مهماً الآن",
         "weights": {
           "relationships": 0.6,
           "health": 0.5
@@ -3481,7 +3481,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "استقرار علاقات قريبة",
+            "label": "علاقات قريبة مستقرة",
             "type": "resource"
           }
         ],
@@ -3502,7 +3502,7 @@ const QUESTIONS = [
       "relationships",
       "thinking"
     ],
-    "text": "لماذا يصعب عليك طلب المساعدة أو الفرصة من الآخرين؟",
+    "text": "لماذا يصعب عليك طلب المساعدة أو الفرصة؟",
     "voi": 0.86,
     "burden": 0.45,
     "goalRel": 0.8,
@@ -3546,7 +3546,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "رفض الالتزام للآخرين",
+            "label": "لا أريد ديناً لأحد",
             "type": "value"
           }
         ],
@@ -3560,7 +3560,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "لا أعرف ماذا أطلب بالضبط ولا ممن",
+        "label": "لا أعرف ماذا أطلب ولا ممن",
         "weights": {
           "relationships": 0.85,
           "opportunities": 0.7
@@ -3571,7 +3571,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "طلب غير محدد",
+            "label": "طلب غير واضح",
             "type": "knowledge"
           }
         ],
@@ -3585,7 +3585,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "أطلب عادةً ولا أجد صعوبة كبيرة",
+        "label": "أطلب عادة ولا أجد صعوبة كبيرة",
         "weights": {
           "relationships": 0.75,
           "opportunities": 0.7
@@ -3596,7 +3596,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "قدرة على طلب الفرص",
+            "label": "أستطيع طلب الفرص",
             "type": "skill"
           }
         ],
@@ -3617,7 +3617,7 @@ const QUESTIONS = [
       "time",
       "health"
     ],
-    "text": "أين يضيع وقتك أكثر مما تريد في يوم عادي؟",
+    "text": "أين يضيع وقتك أكثر مما تريد؟",
     "voi": 0.92,
     "burden": 0.3,
     "goalRel": 0.9,
@@ -3635,7 +3635,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "تصفح هاتف بلا هدف",
+            "label": "تصفح بلا هدف",
             "type": "habit"
           }
         ],
@@ -3675,7 +3675,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "التزامات وطلبات الآخرين المتقطعة",
+        "label": "طلبات الآخرين المتقطّعة",
         "weights": {
           "time": 0.9,
           "relationships": 0.7
@@ -3687,7 +3687,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "مقاطعات وطلبات",
+            "label": "طلبات تقاطعني",
             "type": "constraint"
           }
         ],
@@ -3701,7 +3701,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "الراحة الممتدة بعد التعب حتى يمر اليوم",
+        "label": "راحة طويلة بعد التعب حتى يمر اليوم",
         "weights": {
           "time": 0.85,
           "health": 0.8
@@ -3712,7 +3712,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "راحة ممتدة بعد الإنهاك",
+            "label": "راحة طويلة بعد التعب",
             "type": "habit"
           }
         ],
@@ -3734,7 +3734,7 @@ const QUESTIONS = [
       "goals",
       "health"
     ],
-    "text": "ما الفرق الأهم بين يومك الحالي ويوم واقعي تتمناه؟",
+    "text": "ما الفرق الأهم بين يومك الحالي ويوم تتمناه؟",
     "voi": 0.88,
     "burden": 0.35,
     "goalRel": 0.85,
@@ -3767,7 +3767,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "ساعة يومية محمية لهدفي الشخصي",
+        "label": "ساعة يومية محمية لهدفي",
         "weights": {
           "time": 0.95,
           "goals": 0.9
@@ -3793,7 +3793,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "عمل أقل استنزافاً ووقت أكثر للعائلة أو نفسي",
+        "label": "عمل أقل استنزافاً ووقت أكثر لنفسي وعائلتي",
         "weights": {
           "time": 0.9,
           "work": 0.7,
@@ -3820,7 +3820,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "دخل أفضل يجعل بقية اليوم أسهل",
+        "label": "دخل أفضل يجعل اليوم أسهل",
         "weights": {
           "time": 0.7,
           "money": 0.95,
@@ -3922,7 +3922,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "هاتف كأداة إنتاج",
+            "label": "هاتف للعمل والتعلم",
             "type": "resource"
           }
         ],
@@ -3936,7 +3936,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "يؤخر نومي وهو أثره الأكبر",
+        "label": "يؤخر نومي، وهو أثره الأكبر",
         "weights": {
           "time": 0.85,
           "health": 0.9
@@ -3969,7 +3969,7 @@ const QUESTIONS = [
       "work",
       "relationships"
     ],
-    "text": "ما الالتزام الثابت الذي يسرق وقتك ويمكن إعادة التفاوض عليه؟",
+    "text": "ما الالتزام الذي يسرق وقتك ويمكن التفاوض عليه؟",
     "voi": 0.84,
     "burden": 0.4,
     "goalRel": 0.8,
@@ -4014,7 +4014,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "مهام عائلية منفردة",
+            "label": "مهام عائلية وحدي",
             "type": "constraint"
           }
         ],
@@ -4028,7 +4028,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "مواعيد واجتماعات قليلة القيمة",
+        "label": "مواعيد قليلة القيمة",
         "weights": {
           "time": 0.85,
           "work": 0.6
@@ -4064,7 +4064,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "ازدحام التزامات",
+            "label": "التزامات مزدحمة",
             "type": "constraint"
           }
         ],
@@ -4086,7 +4086,7 @@ const QUESTIONS = [
       "health",
       "relationships"
     ],
-    "text": "كيف تقضي وقت فراغك غالباً، وهل يجدّدك فعلاً؟",
+    "text": "كيف تقضي وقت فراغك؟ وهل يجدّدك فعلاً؟",
     "voi": 0.8,
     "burden": 0.3,
     "goalRel": 0.7,
@@ -4106,7 +4106,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "وقت اجتماعي مجدّد",
+            "label": "وقت مع من أحب",
             "type": "resource"
           }
         ],
@@ -4120,7 +4120,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "شاشات وترفيه منفرد لا يتركني مرتاحاً",
+        "label": "شاشات وترفيه وحدي لا يريحني",
         "weights": {
           "time": 0.9,
           "health": 0.6
@@ -4183,7 +4183,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "هواية قابلة للتطوير",
+            "label": "هواية أطوّرها",
             "type": "resource"
           }
         ],
@@ -4205,7 +4205,7 @@ const QUESTIONS = [
       "thinking",
       "goals"
     ],
-    "text": "ما المهمة المهمة التي تؤجّلها منذ مدة، ولماذا؟",
+    "text": "ما المهمة المهمة التي تؤجّلها منذ مدة؟",
     "voi": 0.9,
     "burden": 0.4,
     "goalRel": 0.9,
@@ -4239,7 +4239,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "ترتيب مال أو أوراق أو التزامات متراكمة",
+        "label": "ترتيب مال أو أوراق متراكمة",
         "weights": {
           "time": 0.85,
           "money": 0.8
@@ -4250,7 +4250,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "تراكم إداري ومالي",
+            "label": "تراكم مال وأوراق",
             "type": "problem"
           }
         ],
@@ -4322,7 +4322,7 @@ const QUESTIONS = [
       "thinking",
       "goals"
     ],
-    "text": "ما القرار الذي تتردد فيه الآن أكثر من غيره؟",
+    "text": "ما القرار الذي تتردد فيه الآن أكثر؟",
     "voi": 0.93,
     "burden": 0.45,
     "goalRel": 0.95,
@@ -4342,7 +4342,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "قرار مهني متردد",
+            "label": "قرار عمل متردد",
             "type": "problem"
           }
         ],
@@ -4370,7 +4370,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "قرار استثمار شخصي",
+            "label": "قرار صرف مهم",
             "type": "problem"
           }
         ],
@@ -4411,7 +4411,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا قرار واحداً، التردد عام في كل خطوة",
+        "label": "لا قرار واحداً، التردد عام",
         "weights": {
           "thinking": 0.95,
           "goals": 0.7
@@ -4443,7 +4443,7 @@ const QUESTIONS = [
       "thinking",
       "opportunities"
     ],
-    "text": "ما الخوف الذي يمنعك من خطوة تعرف أنها مفيدة؟",
+    "text": "ما الخوف الذي يمنعك من خطوة مفيدة؟",
     "voi": 0.89,
     "burden": 0.5,
     "goalRel": 0.85,
@@ -4462,7 +4462,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "خوف خسارة",
+            "label": "خوف الخسارة",
             "type": "constraint"
           }
         ],
@@ -4476,7 +4476,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "حكم الناس أو الإحراج أمام من يعرفني",
+        "label": "حكم الناس أو الإحراج",
         "weights": {
           "thinking": 0.9,
           "relationships": 0.7
@@ -4512,7 +4512,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "شك في الكفاءة",
+            "label": "شك في قدرتي",
             "type": "problem"
           }
         ],
@@ -4526,7 +4526,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "نجاح الخطوة نفسه وما سيتطلبه من تغيير",
+        "label": "نجاح الخطوة وما سيتطلبه من تغيير",
         "weights": {
           "thinking": 0.85,
           "goals": 0.8,
@@ -4559,7 +4559,7 @@ const QUESTIONS = [
       "thinking",
       "goals"
     ],
-    "text": "بمن تقارن نفسك عادةً، وكيف تؤثر المقارنة في قراراتك؟",
+    "text": "بمن تقارن نفسك عادة؟ وكيف يؤثر ذلك فيك؟",
     "voi": 0.82,
     "burden": 0.45,
     "goalRel": 0.75,
@@ -4655,7 +4655,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "مقارنة محفّزة",
+            "label": "مقارنة تحفّزني",
             "type": "resource"
           }
         ],
@@ -4676,7 +4676,7 @@ const QUESTIONS = [
       "thinking",
       "learning"
     ],
-    "text": "ما المعلومة التي تبحث عنها باستمرار أو تتجنّب معرفتها؟",
+    "text": "ما المعلومة التي تبحث عنها أو تتجنّب معرفتها؟",
     "voi": 0.85,
     "burden": 0.45,
     "goalRel": 0.8,
@@ -4721,7 +4721,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "تجنّب الوضع المالي",
+            "label": "تجنّب وضعي المالي",
             "type": "problem"
           }
         ],
@@ -4735,7 +4735,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "أتجنّب تقييماً حقيقياً لمستواي أو صحتي",
+        "label": "أتجنّب تقييم مستواي أو صحتي",
         "weights": {
           "thinking": 0.9,
           "health": 0.7,
@@ -4793,14 +4793,14 @@ const QUESTIONS = [
       "thinking",
       "goals"
     ],
-    "text": "ما الفكرة عن نفسك التي تحدّ اختياراتك أكثر؟",
+    "text": "ما الفكرة عن نفسك التي تحدّ اختياراتك؟",
     "voi": 0.9,
     "burden": 0.5,
     "goalRel": 0.88,
     "options": [
       {
         "id": "a",
-        "label": "أنا لست من النوع الذي ينجح في مشاريع خاصة",
+        "label": "أنا لست ممن ينجحون في مشاريع خاصة",
         "weights": {
           "thinking": 0.95,
           "opportunities": 0.8
@@ -4811,7 +4811,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "صورة ذاتية مقيّدة",
+            "label": "صورة ذاتية تحدّني",
             "type": "constraint"
           }
         ],
@@ -4825,7 +4825,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "فات الأوان أو بدأت متأخراً مقارنة بغيري",
+        "label": "فات الأوان أو بدأت متأخراً",
         "weights": {
           "thinking": 0.9,
           "goals": 0.8,
@@ -4851,7 +4851,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "يجب أن أتحمّل كل شيء وحدي دون مساعدة",
+        "label": "يجب أن أتحمّل كل شيء وحدي",
         "weights": {
           "thinking": 0.9,
           "relationships": 0.8
@@ -4862,7 +4862,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "اعتماد منفرد قسري",
+            "label": "أتحمّل كل شيء وحدي",
             "type": "value"
           }
         ],
@@ -4876,7 +4876,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا فكرة مقيّدة واضحة، العوائق عملية أساساً",
+        "label": "لا فكرة مقيّدة، العوائق عملية",
         "weights": {
           "thinking": 0.75,
           "environment": 0.8,
@@ -4909,14 +4909,14 @@ const QUESTIONS = [
       "money",
       "time"
     ],
-    "text": "عندما يضغط عليك المال أو الوقت، كيف تقرّر عادةً؟",
+    "text": "عندما يضغط عليك المال أو الوقت، كيف تقرّر؟",
     "voi": 0.88,
     "burden": 0.4,
     "goalRel": 0.85,
     "options": [
       {
         "id": "a",
-        "label": "أختار الأسرع والأرخص ولو لم يكن الأفضل لاحقاً",
+        "label": "أختار الأسرع والأرخص ولو لم يكن الأفضل",
         "weights": {
           "thinking": 0.9,
           "money": 0.85
@@ -4927,7 +4927,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "قرار قصير النظر تحت الضغط",
+            "label": "قرار سريع تحت الضغط",
             "type": "habit"
           }
         ],
@@ -4977,7 +4977,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "استشارة موثوقة",
+            "label": "استشارة أثق بها",
             "type": "resource"
           }
         ],
@@ -4991,7 +4991,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "أرتّب الأولويات بهدوء وألتزم بها غالباً",
+        "label": "أرتّب الأولويات بهدوء وألتزم بها",
         "weights": {
           "thinking": 0.9,
           "goals": 0.8
@@ -5024,14 +5024,14 @@ const QUESTIONS = [
       "money",
       "work"
     ],
-    "text": "ما الهدف الواحد الأهم خلال السنة القادمة لو اخترت هدفاً واحداً فقط؟",
+    "text": "ما هدفك الأهم خلال السنة القادمة؟",
     "voi": 0.96,
     "burden": 0.35,
     "goalRel": 1.0,
     "options": [
       {
         "id": "a",
-        "label": "رفع الدخل إلى مستوى يغطي احتياجاتي بهامش",
+        "label": "رفع الدخل بما يغطي حاجاتي بهامش",
         "weights": {
           "goals": 0.95,
           "money": 0.95,
@@ -5085,7 +5085,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "مهارة أو شهادة تغيّر مستقبلي المهني",
+        "label": "مهارة أو شهادة تغيّر مستقبلي",
         "weights": {
           "goals": 0.95,
           "learning": 0.95
@@ -5097,7 +5097,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "مهارة مستقبلية",
+            "label": "مهارة للمستقبل",
             "type": "goal"
           }
         ],
@@ -5145,7 +5145,7 @@ const QUESTIONS = [
       "goals",
       "thinking"
     ],
-    "text": "لماذا يهمّك هدفك الأهم، ما القيمة خلفه فعلاً؟",
+    "text": "لماذا يهمّك هدفك الأهم فعلاً؟",
     "voi": 0.91,
     "burden": 0.4,
     "goalRel": 0.95,
@@ -5179,7 +5179,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "حماية عائلتي وتوفير حياة أكرم لهم",
+        "label": "حماية عائلتي وحياة أكرم لهم",
         "weights": {
           "goals": 0.9,
           "relationships": 0.9
@@ -5229,7 +5229,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "راحة البال والصحة ووقت أعيشه فعلاً",
+        "label": "راحة البال والصحة ووقت أعيشه",
         "weights": {
           "goals": 0.9,
           "health": 0.9,
@@ -5262,7 +5262,7 @@ const QUESTIONS = [
       "goals",
       "learning"
     ],
-    "text": "ما الهدف القديم الذي تركته وما زال يعود إلى ذهنك؟",
+    "text": "ما الهدف القديم الذي تركته وما زال يعود إليك؟",
     "voi": 0.85,
     "burden": 0.4,
     "goalRel": 0.8,
@@ -5281,7 +5281,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "شهادة غير مكتملة",
+            "label": "شهادة لم أكملها",
             "type": "goal"
           }
         ],
@@ -5334,7 +5334,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "هدف صحي منقطع",
+            "label": "هدف صحي انقطع",
             "type": "goal"
           }
         ],
@@ -5348,7 +5348,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا هدف قديماً يطاردني، أهدافي جديدة",
+        "label": "لا هدف قديماً يطاردني",
         "weights": {
           "goals": 0.7,
           "thinking": 0.6
@@ -5359,7 +5359,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "أهداف حالية واضحة",
+            "label": "أهدافي الحالية واضحة",
             "type": "goal"
           }
         ],
@@ -5380,14 +5380,14 @@ const QUESTIONS = [
       "goals",
       "environment"
     ],
-    "text": "بعد ثلاث سنوات، ما الصورة الواقعية الجيدة لحياتك؟",
+    "text": "بعد ثلاث سنوات، ما الصورة الجيدة لحياتك؟",
     "voi": 0.9,
     "burden": 0.4,
     "goalRel": 0.92,
     "options": [
       {
         "id": "a",
-        "label": "دخل مستقر وسكن أريح واحتياطي مالي",
+        "label": "دخل مستقر وسكن أريح ومال محفوظ",
         "weights": {
           "goals": 0.95,
           "money": 0.9,
@@ -5413,7 +5413,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "مهنة أحترمها ومهارة مطلوبة أملكها",
+        "label": "مهنة أحترمها ومهارة مطلوبة",
         "weights": {
           "goals": 0.95,
           "work": 0.9,
@@ -5440,7 +5440,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "مشروعي أو دخلي الخاص بجانب عمل أو بدلاً منه",
+        "label": "مشروعي أو دخلي الخاص",
         "weights": {
           "goals": 0.95,
           "opportunities": 0.9,
@@ -5467,7 +5467,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "حياة عائلية مستقرة ووقت وصحّة متوازنة",
+        "label": "حياة عائلية مستقرة ووقت وصحة متوازنة",
         "weights": {
           "goals": 0.9,
           "relationships": 0.9,
@@ -5502,14 +5502,14 @@ const QUESTIONS = [
       "time",
       "money"
     ],
-    "text": "ما التضحية التي تقبلها لتحقيق هدفك، وما التي ترفضها؟",
+    "text": "ما التضحية التي تقبلها لهدفك؟ وما التي ترفضها؟",
     "voi": 0.89,
     "burden": 0.45,
     "goalRel": 0.9,
     "options": [
       {
         "id": "a",
-        "label": "أقبل تقليص الترفيه والمصاريف مؤقتاً",
+        "label": "أقبل تقليل الترفيه والمصاريف مؤقتاً",
         "weights": {
           "goals": 0.9,
           "money": 0.8
@@ -5521,7 +5521,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "تقليص مصاريف مؤقت",
+            "label": "تقليل مصاريف مؤقتاً",
             "type": "habit"
           }
         ],
@@ -5535,7 +5535,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "أقبل وقتاً يومياً ثابتاً ولو كان صغيراً",
+        "label": "أقبل وقتاً يومياً ثابتاً ولو صغيراً",
         "weights": {
           "goals": 0.9,
           "time": 0.9
@@ -5561,7 +5561,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "لا أقبل الإضرار بصحتي أو علاقتي بعائلتي",
+        "label": "لا أقبل ضرراً لصحتي أو عائلتي",
         "weights": {
           "goals": 0.85,
           "health": 0.9,
@@ -5588,7 +5588,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا أقبل مخاطرة مالية كبيرة مهما كان الهدف",
+        "label": "لا أقبل مخاطرة مالية كبيرة",
         "weights": {
           "goals": 0.8,
           "money": 0.9,
@@ -5623,7 +5623,7 @@ const QUESTIONS = [
       "money",
       "time"
     ],
-    "text": "كيف يؤثر سكنك وموقعه في مالك ووقتك وفرصك؟",
+    "text": "كيف يؤثر سكنك في مالك ووقتك وفرصك؟",
     "voi": 0.88,
     "burden": 0.35,
     "goalRel": 0.85,
@@ -5684,7 +5684,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "لا خصوصية أو هدوء كافٍ للراحة والتعلم",
+        "label": "لا خصوصية أو هدوء كافٍ",
         "weights": {
           "environment": 0.9,
           "health": 0.7,
@@ -5697,7 +5697,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "غياب هدوء وخصوصية",
+            "label": "لا هدوء ولا خصوصية",
             "type": "problem"
           }
         ],
@@ -5711,7 +5711,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "سكني مناسب ولا يمثّل مشكلة أساسية",
+        "label": "سكني مناسب ولا مشكلة أساسية فيه",
         "weights": {
           "environment": 0.7,
           "goals": 0.6
@@ -5722,7 +5722,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "سكن داعم",
+            "label": "سكن يدعمني",
             "type": "resource"
           }
         ],
@@ -5744,7 +5744,7 @@ const QUESTIONS = [
       "learning",
       "work"
     ],
-    "text": "ما الأداة أو المساحة التي ينقصك وجودها لتتقدّم؟",
+    "text": "ما الأداة أو المساحة التي ينقصك وجودها؟",
     "voi": 0.86,
     "burden": 0.3,
     "goalRel": 0.85,
@@ -5843,7 +5843,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "أدوات كافية غير مستغلة",
+            "label": "أدوات كافية لا أستغلها",
             "type": "resource"
           }
         ],
@@ -5865,7 +5865,7 @@ const QUESTIONS = [
       "opportunities",
       "work"
     ],
-    "text": "كيف تقيّم مدينتك أو حيّك من حيث الفرص المتاحة لك؟",
+    "text": "كيف تقيّم مدينتك أو حيّك من حيث الفرص؟",
     "voi": 0.87,
     "burden": 0.3,
     "goalRel": 0.85,
@@ -5926,7 +5926,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "أعرف أماكن وأشخاصاً يمكن أن تبدأ منهم فرصة",
+        "label": "أعرف أماكن وأشخاصاً تبدأ منهم فرصة",
         "weights": {
           "environment": 0.85,
           "opportunities": 0.9,
@@ -5939,7 +5939,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "نقاط بداية محلية",
+            "label": "نقاط بداية حولي",
             "type": "opportunity"
           }
         ],
@@ -5953,7 +5953,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا أعرف خريطة الفرص حولي أصلاً",
+        "label": "لا أعرف خريطة الفرص حولي",
         "weights": {
           "environment": 0.8,
           "learning": 0.7
@@ -5964,7 +5964,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "خريطة فرص مجهولة",
+            "label": "خريطة فرص لا أعرفها",
             "type": "knowledge"
           }
         ],
@@ -5985,14 +5985,14 @@ const QUESTIONS = [
       "environment",
       "thinking"
     ],
-    "text": "كيف يؤثر تنظيم محيطك وأغراضك وأوراقك في يومك؟",
+    "text": "كيف يؤثر تنظيم محيطك وأوراقك في يومك؟",
     "voi": 0.79,
     "burden": 0.3,
     "goalRel": 0.7,
     "options": [
       {
         "id": "a",
-        "label": "الفوضى تجعلني أضيّع وقتاً وأنسى أشياء",
+        "label": "الفوضى تضيّع وقتي وتجعلني أنسى",
         "weights": {
           "environment": 0.9,
           "time": 0.7,
@@ -6004,7 +6004,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "فوضى محيط",
+            "label": "فوضى حولي",
             "type": "problem"
           }
         ],
@@ -6043,7 +6043,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "أوراقي والتزاماتي مبعثرة بين أماكن كثيرة",
+        "label": "أوراقي والتزاماتي مبعثرة",
         "weights": {
           "environment": 0.85,
           "money": 0.6,
@@ -6103,14 +6103,14 @@ const QUESTIONS = [
       "relationships",
       "health"
     ],
-    "text": "كيف تؤثر عادات الأشخاص حولك في عاداتك أنت؟",
+    "text": "كيف تؤثر عادات من حولك في عاداتك؟",
     "voi": 0.85,
     "burden": 0.4,
     "goalRel": 0.8,
     "options": [
       {
         "id": "a",
-        "label": "محيطي يدفعني للعمل والتطوير",
+        "label": "محيطي يدفعني للعمل والتطوّر",
         "weights": {
           "environment": 0.85,
           "relationships": 0.8,
@@ -6123,7 +6123,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "محيط محفّز",
+            "label": "محيط يحفّزني",
             "type": "resource"
           }
         ],
@@ -6150,7 +6150,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "محيط يجرّ لعادات ضارة",
+            "label": "محيط يجرّني لعادات ضارة",
             "type": "problem"
           }
         ],
@@ -6164,7 +6164,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "لا أحد حولي يشاركني هدفي فأعمل وحدي",
+        "label": "لا أحد حولي يشاركني هدفي",
         "weights": {
           "environment": 0.85,
           "relationships": 0.8,
@@ -6176,7 +6176,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "غياب رفيق هدف",
+            "label": "لا رفيق هدف",
             "type": "constraint"
           }
         ],
@@ -6201,7 +6201,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "تأثير إيجابي في المحيط",
+            "label": "أؤثر في محيطي",
             "type": "skill"
           }
         ],
@@ -6222,7 +6222,7 @@ const QUESTIONS = [
       "environment",
       "time"
     ],
-    "text": "ما التغيير البيئي الصغير الذي قد يغيّر يومك كثيراً؟",
+    "text": "ما التغيير الصغير حولك الذي قد يغيّر يومك؟",
     "voi": 0.84,
     "burden": 0.3,
     "goalRel": 0.8,
@@ -6292,7 +6292,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "تجهيز مسائي",
+            "label": "تجهيز قبل النوم",
             "type": "habit"
           }
         ],
@@ -6318,7 +6318,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "طريق أختصر",
+            "label": "طريق أقصر",
             "type": "place"
           }
         ],
@@ -6339,7 +6339,7 @@ const QUESTIONS = [
       "opportunities",
       "work"
     ],
-    "text": "ما الفرصة الموجودة أمامك الآن ولم تستغلها بعد؟",
+    "text": "ما الفرصة أمامك الآن ولم تستغلها بعد؟",
     "voi": 0.95,
     "burden": 0.35,
     "goalRel": 0.95,
@@ -6372,7 +6372,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "زبائن أو أشخاص طلبوا خدمة أستطيع تقديمها",
+        "label": "زبائن طلبوا خدمة أستطيع تقديمها",
         "weights": {
           "opportunities": 0.95,
           "money": 0.85,
@@ -6400,7 +6400,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "دورة أو تعلّم مجاني أو رخيص متاح الآن",
+        "label": "دورة أو تعلّم مجاني أو رخيص متاح",
         "weights": {
           "opportunities": 0.9,
           "learning": 0.9
@@ -6426,7 +6426,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا فرصة واضحة، أحتاج أن أصنع أول فرصة صغيرة",
+        "label": "لا فرصة واضحة، أحتاج أن أصنع أول فرصة",
         "weights": {
           "opportunities": 0.85,
           "thinking": 0.7
@@ -6438,7 +6438,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "صناعة فرصة أولى",
+            "label": "أصنع أول فرصة",
             "type": "goal"
           }
         ],
@@ -6459,7 +6459,7 @@ const QUESTIONS = [
       "opportunities",
       "relationships"
     ],
-    "text": "من الشخص الذي يمكن أن يفتح لك باباً لو تواصلت معه بذكاء؟",
+    "text": "من يمكن أن يفتح لك باباً لو تواصلت معه بذكاء؟",
     "voi": 0.92,
     "burden": 0.4,
     "goalRel": 0.9,
@@ -6518,7 +6518,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "زبون راضٍ يمكن أن يرشّحني لغيره",
+        "label": "زبون راضٍ يمكن أن يرشّحني",
         "weights": {
           "opportunities": 0.9,
           "money": 0.75,
@@ -6557,7 +6557,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "باب بلا شخص معروف",
+            "label": "لا شخص معروف بعد",
             "type": "knowledge"
           }
         ],
@@ -6579,7 +6579,7 @@ const QUESTIONS = [
       "goals",
       "time"
     ],
-    "text": "ما التجربة الصغيرة التي تستطيع اختبارها خلال سبعة أيام دون مخاطرة كبيرة؟",
+    "text": "ما التجربة الصغيرة التي تختبرها في سبعة أيام؟",
     "voi": 0.94,
     "burden": 0.3,
     "goalRel": 0.95,
@@ -6638,7 +6638,7 @@ const QUESTIONS = [
       },
       {
         "id": "c",
-        "label": "15 دقيقة تعلّم أو ادخار صغير كل يوم لأسبوع",
+        "label": "15 دقيقة تعلّم أو ادخار صغير كل يوم",
         "weights": {
           "opportunities": 0.8,
           "learning": 0.85,
@@ -6677,7 +6677,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "طاقة لا تسمح بتجربة",
+            "label": "لا طاقة لتجربة الآن",
             "type": "constraint"
           }
         ],
@@ -6699,7 +6699,7 @@ const QUESTIONS = [
       "thinking",
       "money"
     ],
-    "text": "ما المخاطرة المحسوبة التي تقبلها مقابل فرصة أفضل؟",
+    "text": "ما المخاطرة المحسوبة التي تقبلها لفرصة أفضل؟",
     "voi": 0.9,
     "burden": 0.45,
     "goalRel": 0.9,
@@ -6719,7 +6719,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "استثمار محدود",
+            "label": "صرف محدود",
             "type": "opportunity"
           }
         ],
@@ -6733,7 +6733,7 @@ const QUESTIONS = [
       },
       {
         "id": "b",
-        "label": "أجرّب عملاً جانبياً دون ترك عملي الأساسي",
+        "label": "أجرّب عملاً جانبياً دون ترك عملي",
         "weights": {
           "opportunities": 0.95,
           "work": 0.8,
@@ -6786,7 +6786,7 @@ const QUESTIONS = [
       },
       {
         "id": "d",
-        "label": "لا أقبل أي مخاطرة حتى يستقر دخلي واحتياطي",
+        "label": "لا مخاطرة حتى يستقر دخلي ومالي المحفوظ",
         "weights": {
           "opportunities": 0.75,
           "money": 0.9
@@ -6820,14 +6820,14 @@ const QUESTIONS = [
       "environment",
       "money"
     ],
-    "text": "ما الطلب أو الحاجة التي تلاحظها حولك ولا يلبّيها أحد جيداً؟",
+    "text": "ما الحاجة حولك التي لا يلبّيها أحد جيداً؟",
     "voi": 0.93,
     "burden": 0.4,
     "goalRel": 0.92,
     "options": [
       {
         "id": "a",
-        "label": "خدمة في مهنتي يطلبها الناس ولا يجدونها بجودة",
+        "label": "خدمة في مهنتي يطلبها الناس بجودة",
         "weights": {
           "opportunities": 0.95,
           "work": 0.85,
@@ -6840,7 +6840,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "طلب محلي غير ملبّى",
+            "label": "طلب محلي لا يُلبّى",
             "type": "opportunity"
           }
         ],
@@ -6918,7 +6918,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "مراقبة طلب السوق",
+            "label": "أراقب طلب السوق",
             "type": "knowledge"
           }
         ],
@@ -6939,14 +6939,14 @@ const QUESTIONS = [
       "opportunities",
       "goals"
     ],
-    "text": "لو توفّر لك شيء واحد فقط الآن، ما الذي سيفتح أكبر باب؟",
+    "text": "لو توفّر لك شيء واحد الآن، ما الذي يفتح أكبر باب؟",
     "voi": 0.95,
     "burden": 0.35,
     "goalRel": 0.95,
     "options": [
       {
         "id": "a",
-        "label": "مبلغ مال محدد أستثمره في خطوة واضحة",
+        "label": "مبلغ محدد أستثمره في خطوة واضحة",
         "weights": {
           "opportunities": 0.9,
           "money": 0.95,
@@ -7039,7 +7039,7 @@ const QUESTIONS = [
         ],
         "nodes": [
           {
-            "label": "مهارة قابلة للبيع",
+            "label": "مهارة أبيعها بثقة",
             "type": "skill"
           }
         ],

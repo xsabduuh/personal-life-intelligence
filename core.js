@@ -3,7 +3,7 @@
    graph connections, declared ranking formulas. No personal data here. */
 (function (root) {
   'use strict';
-  var APP_VERSION='v52'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
+  var APP_VERSION='v53'; /* bump on every publish; shown in topbar, sw cache must match pli-<APP_VERSION> */
   var DOMAINS = ['money','work','learning','health','relationships','time','thinking','goals','environment','opportunities'];
   var DOMAIN_AR = {money:'المال والموارد',work:'العمل والمهنة',learning:'التعلم والمعرفة',health:'الصحة ونمط الحياة',relationships:'العلاقات',time:'الوقت',thinking:'التفكير والسلوك',goals:'الأهداف والمستقبل',environment:'البيئة والقيود',opportunities:'الفرص والتجارب'};
 
@@ -14508,9 +14508,9 @@
       inferablePart:known.partial?known.partial.note:null,
       neededNow:worth,
       easiest:type==='open'?'اكتب بكلماتك، جملة واحدة تكفي'
-        :type==='self-rating'?'لمسة واحدة على مستواك'
+        :type==='self-rating'?'اختر مستواك بلمسة واحدة'
         :type==='progressive'?'خطوة صغيرة واحدة الآن، والتفصيل لاحقاً إن أضاف قيمة'
-        :'لمسة واحدة على اختيار، أو اكتب بنفسك',
+        :'اختر بلمسة واحدة، أو اكتب بنفسك',
       effortWord:burden<=0.2?'جهد صغير جداً'
         :burden<=0.35?'جهد صغير':'يحتاج تفكيراً قصيراً',
       worthIt:worth,blockedBy:reasons,

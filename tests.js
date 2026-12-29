@@ -5535,8 +5535,8 @@ ok(ui47App.includes('bridge-state')&&ui47App.includes('set-group')
 ok(ui47App.includes('orchestrateApply')&&ui47App.includes('orchestrate(')
   &&!ui47App.includes('localStorage.setItem'),
   'UI47-9 writes still via orchestration, no parallel storage');
-ok(C.APP_VERSION==='v52'&&ui47Idx.includes('>v52<'),
-  'UI47-10 version badge matches core (v52)');
+ok(C.APP_VERSION==='v53'&&ui47Idx.includes('>v53<'),
+  'UI47-10 version badge matches core (v53)');
 
 // ---- v48 comfort pass: defects from the user's own v47 screenshots ----
 // Screenshot ground truth: giant fixed composer with always-visible wrapped
@@ -5882,8 +5882,8 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
   var swSrc51=require('fs').readFileSync(__dirname+'/sw.js','utf8');
   ok(appSrc51.includes('weeklyReview')&&appSrc51.includes('مراجعتك الأسبوعية الخفيفة')
     &&appSrc51.includes('ليس هذا الأسبوع')&&appSrc51.includes('أرني التفاصيل')
-    &&idxSrc51.includes('>v52</span>')&&swSrc51.includes("'pli-v52'"),
-    'WR51-12 UI card wired, badge v52, cache pli-v52');
+    &&idxSrc51.includes('>v53</span>')&&swSrc51.includes("'pli-v53'"),
+    'WR51-12 UI card wired, badge v53, cache pli-v53');
 })();
 
 
@@ -5963,7 +5963,7 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
   ok(appSrc.includes('function writesBlocked()')
     &&appSrc.includes("return {ok:false,blocked:true};")
     &&appSrc.includes("return {ok:false,blocked:true,value:undefined};")
-    &&appSrc.includes('ما قدرتش نحفظ')
+    &&appSrc.includes('لم أستطع الحفظ')
     &&appSrc.includes('msg=blockedSaveMsg()')
     &&appSrc.includes("if(writesBlocked()){toast(blockedSaveMsg());render();return;}"),
     'MEM-12 blocked save mutates nothing and never wears success wording');
@@ -5985,7 +5985,7 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
     &&appSrc.includes("card.id='quarantine-card'"),
     'MEM-14 blocked-write warnings persist as cards until reopen');
   // MEM-15 unread memory never wears empty-state wording (Instinct)
-  ok(appSrc.includes("var LOAD_FAILED_TEXT='ما قدرتش نقرا ذاكرتك المحفوظة'")
+  ok(appSrc.includes("var LOAD_FAILED_TEXT='لم أستطع قراءة ذاكرتك المحفوظة'")
     &&appSrc.includes("if(loadFailed&&currentSec!=='tools')")
     &&appSrc.includes('loadFailedHTML(titles[currentSec]')
     &&appSrc.includes("loadFailed?'<span>'+LOAD_FAILED_TEXT+'</span>'")
