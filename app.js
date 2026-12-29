@@ -182,8 +182,10 @@ function appDialog(opts){
   });}
 function dialogCancelled(){toast('لم يتغير شيء.');}
 /* bottom: padding is measured from the two fixed bars, and
-   the composer hides while a focused question is open so its
-   escape buttons are never covered; it returns afterwards. */
+   while a focused question is open the composer shrinks to one
+   compact capture line; measured padding keeps escape buttons
+   clear, and quick capture stays available. Full size returns
+   afterwards. */
 function updateBottomBars(){
   var dock=document.getElementById('dock');
   var comp=document.getElementById('composer');
@@ -196,8 +198,8 @@ function updateBottomBars(){
         +'#sec-now #qod-skip'));
   document.body.classList.toggle('question-open',questionOpen);
   var dockH=dock?dock.offsetHeight:60;
-  var compH=(!questionOpen&&comp)?comp.offsetHeight:0;
-  var gap=questionOpen?10:26;
+  var compH=comp?comp.offsetHeight:0;
+  var gap=questionOpen?16:26;
   document.documentElement.style.setProperty('--dock-h',dockH+'px');
   document.documentElement.style.setProperty('--composer-h',compH+'px');
   document.documentElement.style.setProperty('--bottom-bars-h',

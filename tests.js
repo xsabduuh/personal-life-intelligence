@@ -6373,11 +6373,14 @@ ok(ui47Css.includes('calc(var(--bottom-bars-h) + 24px)')
       &&css56.indexOf('#composer-text:focus{outline:none}')<0
       &&css56.indexOf('outline:3px solid var(--blue)')>=0,
       'V56-4 visible keyboard focus incl. summary and composer');
-    ok(css56.indexOf('body.question-open #composer{display:none}')>=0
+    ok(css56.indexOf('body.question-open #composer{display:none}')<0
+      &&css56.indexOf('body.question-open #composer{padding:3px')>=0
+      &&css56.indexOf('body.question-open #composer-text{min-height:44px;max-height:44px')>=0
+      &&app56.indexOf('var compH=comp?comp.offsetHeight:0')>=0
       &&app56.indexOf("homeMode==='question'")>=0
       &&app56.indexOf('updateBottomBars')>=0
       &&css56.indexOf('calc(var(--bottom-bars-h) + 24px)')>=0,
-      'V56-5 composer hides in question, bottom padding from bars');
+      'V56-5 composer one compact line in question, padding from bars');
     ok((css56.match(/mask-image:linear-gradient/g)||[]).length>=4
       &&css56.indexOf('.composer-types{-webkit-mask-image')>=0,
       'V56-6 horizontal scrollers carry edge-fade indicator');
