@@ -212,7 +212,15 @@ function show(sec){currentSec=sec;homeMode=null;discDetail=null;memDetail=null;
   document.querySelectorAll('#dock button').forEach(function(b){b.classList.toggle('active',b.dataset.sec===sec);});
   document.querySelectorAll('.section').forEach(function(s){s.classList.remove('active');});
   $('#sec-'+sec).classList.add('active');render();window.scrollTo(0,0);}
+/* Render reads only: screens render from a deep copy, so any
+   sync/write inside a view function can never touch real state.
+   All real writes go through orchestrate/orchestrateApply. */
 function render(){
+  var realState=state;
+  try{state=JSON.parse(JSON.stringify(realState));renderScreen();}
+  finally{state=realState;}
+}
+function renderScreen(){
   if(loadFailed&&currentSec!=='tools'){
     var titles={now:'يومي',discoveries:'اكتشافات',
       decisions:'قراراتي وتجاربي',memory:'ذاكرتي'};
@@ -1840,11 +1848,11 @@ function renderNow(){
   var bind=function(id,fn){var n=$(id);if(n)n.addEventListener('click',fn);};
   bind('#wr-done',function(){
     if(writesBlocked()){toast(blockedSaveMsg());render();return;}
-    C.markWeeklyReviewDone(state);save();
+    var rw=orchestrateApply('weekly-review-done',function(st){C.markWeeklyReviewDone(st);return true;});if(rw.ok)save();
     toast('تم، راجعت أسبوعك. أراك في المراجعة القادمة بعد أسبوع.');render();});
   bind('#wr-snooze',function(){
     if(writesBlocked()){toast(blockedSaveMsg());render();return;}
-    C.snoozeWeeklyReview(state);save();
+    var rs=orchestrateApply('weekly-review-snooze',function(st){C.snoozeWeeklyReview(st);return true;});if(rs.ok)save();
     toast('حسناً، ليس هذا الأسبوع. بلا إزعاج، أذكّرك بعد أسبوع.');render();});
   bind('#go-settings',function(){show('tools');
     var t=document.getElementById('tools');if(t)t.scrollIntoView({behavior:'smooth'});});
