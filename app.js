@@ -128,6 +128,88 @@ function toast(msg){
     msg=blockedSaveMsg();
   var t=$('#toast');t.textContent=msg;t.classList.add('show');
   clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('show');},3000);}
+/* internal: dialog only. Every outcome (confirm, choice,
+   cancel, empty input) resolves here; callers toast success or
+   failure in all paths. Labels reuse words already in the app. */
+function appDialog(opts){
+  return new Promise(function(resolve){
+    var host=document.getElementById('app-dialog');
+    if(!host){resolve(null);return;}
+    var prevFocus=document.activeElement;
+    var inputHTML=opts.input
+      ?(opts.input.multiline
+        ?'<textarea id="app-dialog-input"></textarea>'
+        :'<input type="'+(opts.input.type||'text')
+          +'" id="app-dialog-input" autocomplete="off">'):'';
+    var actions=(opts.actions||[{id:'confirm',label:'تم'}])
+      .map(function(a){return '<button type="button" class="btn'
+        +(a.danger?' danger':a.ghost?' ghost':'')
+        +'" data-dialog-action="'+esc(a.id)+'">'
+        +esc(a.label)+'</button>';}).join('');
+    host.innerHTML='<div class="app-dialog-card" role="dialog" '
+      +'aria-modal="true" aria-label="'+esc(opts.message)+'"><p>'
+      +esc(opts.message)+'</p>'+inputHTML
+      +'<div class="app-dialog-actions">'+actions
+      +'<button type="button" class="btn ghost" '
+      +'data-dialog-action="cancel">إلغاء</button></div></div>';
+    host.hidden=false;
+    var input=document.getElementById('app-dialog-input');
+    if(input&&opts.input&&opts.input.value!=null)
+      input.value=opts.input.value;
+    function close(value){
+      host.hidden=true;host.innerHTML='';
+      document.removeEventListener('keydown',onKey,true);
+      if(prevFocus&&prevFocus.focus)prevFocus.focus();
+      resolve(value);}
+    function onKey(e){
+      if(e.key==='Escape'){e.preventDefault();close(null);}
+      if(e.key==='Tab'){
+        var f=host.querySelectorAll('button,input,textarea');
+        if(!f.length)return;
+        var first=f[0],last=f[f.length-1];
+        if(e.shiftKey&&document.activeElement===first){
+          e.preventDefault();last.focus();}
+        else if(!e.shiftKey&&document.activeElement===last){
+          e.preventDefault();first.focus();}}}
+    document.addEventListener('keydown',onKey,true);
+    host.querySelectorAll('[data-dialog-action]').forEach(function(b){
+      b.addEventListener('click',function(){
+        var id=b.dataset.dialogAction;
+        if(id==='cancel'){close(null);return;}
+        close({action:id,value:input?input.value:null});});});
+    host.onclick=function(e){if(e.target===host)close(null);};
+    (input||host.querySelector('[data-dialog-action]')).focus();
+  });}
+function dialogCancelled(){toast('لم يتغير شيء.');}
+/* bottom: padding is measured from the two fixed bars, and
+   while a focused question is open the composer shrinks to one
+   compact capture line; measured padding keeps escape buttons
+   clear, and quick capture stays available. Full size returns
+   afterwards. */
+function updateBottomBars(){
+  var dock=document.getElementById('dock');
+  var comp=document.getElementById('composer');
+  var questionOpen=currentSec==='now'
+    &&(homeMode==='question'||homeMode==='impq'
+      ||homeMode==='followup'
+      ||!!document.querySelector('#sec-now [data-aq-answer],'
+        +'#sec-now [data-aq-skip],#sec-now [data-answer],'
+        +'#sec-now [data-impq-answer],#sec-now [data-fu-send],'
+        +'#sec-now #qod-skip'));
+  document.body.classList.toggle('question-open',questionOpen);
+  var dockH=dock?dock.offsetHeight:60;
+  var compH=comp?comp.offsetHeight:0;
+  var gap=questionOpen?16:26;
+  document.documentElement.style.setProperty('--dock-h',dockH+'px');
+  document.documentElement.style.setProperty('--composer-h',compH+'px');
+  document.documentElement.style.setProperty('--bottom-bars-h',
+    'calc('+(dockH+compH+gap)+'px + env(safe-area-inset-bottom))');
+}
+window.addEventListener('resize',updateBottomBars);
+if(window.ResizeObserver){
+  var barsRO=new ResizeObserver(updateBottomBars);
+  ['dock','composer'].forEach(function(id){
+    var el=document.getElementById(id);if(el)barsRO.observe(el);});}
 /* v34: every change passes the central pipeline, which
    re-evaluates relations, inferences, signals and insights.
    The interface itself is unchanged. */
@@ -211,7 +293,7 @@ function show(sec){currentSec=sec;homeMode=null;discDetail=null;memDetail=null;
   /* v24: الإدخال السريع ثابت في كل الأقسام، بمتناول الإبهام دائماً */
   document.querySelectorAll('#dock button').forEach(function(b){b.classList.toggle('active',b.dataset.sec===sec);});
   document.querySelectorAll('.section').forEach(function(s){s.classList.remove('active');});
-  $('#sec-'+sec).classList.add('active');render();window.scrollTo(0,0);}
+  $('#sec-'+sec).classList.add('active');render();window.scrollTo(0,0);updateBottomBars();}
 /* Render reads only: screens render from a deep copy, so any
    sync/write inside a view function can never touch real state.
    All real writes go through orchestrate/orchestrateApply. */
@@ -219,6 +301,7 @@ function render(){
   var realState=state;
   try{state=JSON.parse(JSON.stringify(realState));renderScreen();}
   finally{state=realState;}
+  updateBottomBars();
 }
 function renderScreen(){
   if(loadFailed&&currentSec!=='tools'){
@@ -4198,7 +4281,9 @@ function bindTools(el){
         if(!vchk.ok){
           toast('هذا الملف تالف أو ليس نسخة صالحة: '
             +vchk.errors.join('؛ ')+'. لم ألمس بياناتك.');return;}
-        if(!confirm('أستبدل بياناتك الحالية بهذه النسخة؟'))return;
+        appDialog({message:'أستبدل بياناتك الحالية بهذه النسخة؟'})
+        .then(function(ans){
+        if(!ans){dialogCancelled();return;}
         snapshotBeforeReplace('before-restore').then(function(){
           var next=C.normalizeState(Object.assign(C.emptyState(),obj.state));
           var r=orchestrateApply('restore-backup',function(st){
@@ -4207,13 +4292,19 @@ function bindTools(el){
           loadFailed=false;staleTab=false;
           save();toast('رجعت بياناتك.');show('now');},function(){
           toast('تعذر حفظ لقطة أمان، فلم أستبدل شيئاً.');});
+        });
       }else if(obj.kind==='plis-backup-encrypted'){
-        var pass=prompt('كلمة سر هذه النسخة:');if(!pass)return;
+        appDialog({message:'كلمة سر هذه النسخة:',
+          input:{type:'password'}}).then(function(ans){
+        var pass=ans?ans.value:null;
+        if(!pass){dialogCancelled();return;}
         decryptBackup(obj,pass).then(function(restored){
           var vchk2=C.validateStateShape(restored);
           if(!vchk2.ok){
             toast('النسخة المقفلة تالفة الشكل. لم ألمس بياناتك.');return;}
-          if(!confirm('أستبدل بياناتك الحالية بهذه النسخة؟'))return;
+          appDialog({message:'أستبدل بياناتك الحالية بهذه النسخة؟'})
+          .then(function(ans2){
+          if(!ans2){dialogCancelled();return;}
           snapshotBeforeReplace('before-restore-encrypted')
             .then(function(){
               var next=C.normalizeState(
@@ -4223,19 +4314,29 @@ function bindTools(el){
               if(!r.ok)return;
               loadFailed=false;staleTab=false;
               save();toast('رجعت بياناتك.');show('now');},function(){
-              toast('تعذر حفظ لقطة أمان، فلم أستبدل شيئاً.');});})
+              toast('تعذر حفظ لقطة أمان، فلم أستبدل شيئاً.');});
+          });})
         .catch(function(){toast('كلمة السر خاطئة، أو الملف تالف.');});
+        });
       }else toast('هذا ليس ملف نسخة من هذا التطبيق.');});});
   $('#reset-all').addEventListener('click',function(){
-    if(!confirm('أمحو كل شيء نهائياً؟ لا رجعة.'))return;
-    if(!confirm('متأكد تماماً؟ كل ما قلته لي سيُمحى.'))return;
+    appDialog({message:'أمحو كل شيء نهائياً؟ لا رجعة.',
+      actions:[{id:'confirm',label:'امحُ كل شيء',danger:true}]})
+    .then(function(ans){
+    if(!ans){dialogCancelled();return {cancelled:true};}
+    return appDialog({message:'متأكد تماماً؟ كل ما قلته لي سيُمحى.',
+      actions:[{id:'confirm',label:'امحُ كل شيء',danger:true}]});
+    }).then(function(ans){
+    if(ans&&ans.cancelled)return;
+    if(!ans){dialogCancelled();return;}
     snapshotBeforeReplace('before-reset').then(function(){
       var r=orchestrateApply('reset-all',function(st){
         return replaceStateContents(st,C.emptyState());});
       if(!r.ok)return;
       loadFailed=false;staleTab=false;
       save();toast('بدأنا من الصفر.');show('now');},function(){
-      toast('تعذر حفظ لقطة أمان، فلم أمحُ شيئاً.');});});
+      toast('تعذر حفظ لقطة أمان، فلم أمحُ شيئاً.');});
+    });});
 }
 
 function renderMemory(){
@@ -4426,32 +4527,46 @@ function renderMemory(){
   bindMergeActions(el);
   el.querySelectorAll('[data-unmerge]').forEach(function(b){
     b.addEventListener('click',function(){
-      if(!confirm('أارجع عن آخر جمع لهذا الشيء؟ معلوماتك تبقى كلها.'))return;
+      appDialog({message:'أارجع عن آخر جمع لهذا الشيء؟ معلوماتك تبقى كلها.'})
+      .then(function(ans){
+      if(!ans){dialogCancelled();return;}
       var r=orchestrateApply('merge-undo',function(st){
         C.undoMerge(st,b.dataset.unmerge);return true;});
       if(!r.ok)return;
       save();
-      toast('رجعت عن الجمع، ولم يُحذف شيء.');render();});});
+      toast('رجعت عن الجمع، ولم يُحذف شيء.');render();});});});
   bindExperimentOutcomes(el);
 
 }
 function bindMemItemActions(root){
   root.querySelectorAll('[data-delete]').forEach(function(b){
     b.addEventListener('click',function(){
-      if(!confirm('أحذف هذا؟ الأفكار المعتمدة عليه سأراجعها فوراً.'))return;
+      appDialog({message:'أحذف هذا؟ الأفكار المعتمدة عليه سأراجعها فوراً.',
+        actions:[{id:'confirm',label:'تم',danger:true}]})
+      .then(function(ans){
+      if(!ans){dialogCancelled();return;}
       var r=orchestrate('info.deleted',{id:b.dataset.delete});
       if(!r.ok)return;
-      memDetail=null;save();toast('حذفته، وراجعت ما اعتمد عليه.');render();});});
+      memDetail=null;save();toast('حذفته، وراجعت ما اعتمد عليه.');render();});});});
   root.querySelectorAll('[data-correct]').forEach(function(b){
     b.addEventListener('click',function(){
       var e=state.evidence.filter(function(x){return x.id===b.dataset.correct;})[0];if(!e)return;
-      var txt=prompt('اكتب الجديد. القديم يبقى محفوظاً عندي:',e.body);
-      if(txt===null||!txt.trim())return;
-      var isCorrection=confirm('هل هذا تصحيح لمعلومة كانت خاطئة؟\n'
-        +'موافق = تصحيح، إلغاء = تغيّر حقيقي في حياتك.');
-      var r=orchestrate('info.updated',{id:e.id,body:txt,opts:{kind:isCorrection?'correction':'change'}});
-      if(!r.ok)return;
-      save();toast('حفظته، والقديم محفوظ، وراجعت ما اعتمد عليه.');render();});});
+      appDialog({message:'اكتب الجديد. القديم يبقى محفوظاً عندي:',
+        input:{multiline:true,value:e.body}}).then(function(ans){
+      var txt=ans?ans.value:null;
+      if(txt===null||!txt.trim()){dialogCancelled();return;}
+      return appDialog({message:'هل هذا تصحيح لمعلومة كانت خاطئة؟',
+        actions:[{id:'correction',label:'تصحيح'},
+          {id:'change',label:'تغيّر حقيقي في حياتك',ghost:true}]})
+      .then(function(ans2){
+        if(!ans2){dialogCancelled();return;}
+        var r=orchestrate('info.updated',{id:e.id,body:txt,
+          opts:{kind:ans2.action==='correction'
+            ?'correction':'change'}});
+        if(!r.ok)return;
+        save();toast('حفظته، والقديم محفوظ، وراجعت ما اعتمد عليه.');
+        render();});
+      });});});
 }
 function bindExperimentOutcomes(root){
   root.querySelectorAll('[data-extend]').forEach(function(b){

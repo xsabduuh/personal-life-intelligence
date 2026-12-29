@@ -1,0 +1,346 @@
+{
+  "label": "after",
+  "version": "v56",
+  "screens": {
+    "now": {
+      "scrollY": 633,
+      "docH": 1477,
+      "composer": {
+        "visible": false,
+        "top": 0,
+        "h": 0
+      },
+      "dock": {
+        "top": 774,
+        "h": 60
+      },
+      "barTop": 774,
+      "buttons": 12,
+      "underBarsAtMaxScroll": [],
+      "smallTextCount": 2,
+      "smallText": [
+        {
+          "t": "الثلاثاء، 29 دجنبر 2026",
+          "fs": 13,
+          "cls": "screen-date"
+        },
+        {
+          "t": "خطوتك الآن",
+          "fs": 13,
+          "cls": "step-label"
+        }
+      ],
+      "horizontal": [],
+      "bodyFont": "15px",
+      "sectionPadBottom": "94px"
+    },
+    "discoveries": {
+      "scrollY": 7,
+      "docH": 851,
+      "composer": {
+        "visible": true,
+        "top": 710,
+        "h": 58
+      },
+      "dock": {
+        "top": 774,
+        "h": 60
+      },
+      "barTop": 710,
+      "buttons": 15,
+      "underBarsAtMaxScroll": [],
+      "smallTextCount": 6,
+      "smallText": [
+        {
+          "t": "فرص",
+          "fs": 13,
+          "cls": "lbl"
+        },
+        {
+          "t": "قد لا تراها",
+          "fs": 13,
+          "cls": "lbl"
+        },
+        {
+          "t": "تناقضات",
+          "fs": 13,
+          "cls": "lbl"
+        },
+        {
+          "t": "مخاطر",
+          "fs": 13,
+          "cls": "lbl"
+        },
+        {
+          "t": "أنماط",
+          "fs": 13,
+          "cls": "lbl"
+        },
+        {
+          "t": "كل الاكتشافات",
+          "fs": 13,
+          "cls": "lbl"
+        }
+      ],
+      "horizontal": [
+        {
+          "cls": "chips",
+          "sw": 836,
+          "cw": 390,
+          "mask": "linear-gradient(to left, rgba(0, 0, 0, 0), rgb(0, 0, 0) 26px, rgb(0, 0, 0) calc(100% - 26px), rgba(0, 0, 0, 0))",
+          "overflowX": "auto"
+        }
+      ],
+      "bodyFont": "15px",
+      "sectionPadBottom": "168px"
+    },
+    "decisions": {
+      "scrollY": 0,
+      "docH": 844,
+      "composer": {
+        "visible": true,
+        "top": 710,
+        "h": 58
+      },
+      "dock": {
+        "top": 774,
+        "h": 60
+      },
+      "barTop": 710,
+      "buttons": 7,
+      "underBarsAtMaxScroll": [],
+      "smallTextCount": 0,
+      "smallText": [],
+      "horizontal": [
+        {
+          "cls": "chips",
+          "sw": 571,
+          "cw": 390,
+          "mask": "linear-gradient(to left, rgba(0, 0, 0, 0), rgb(0, 0, 0) 26px, rgb(0, 0, 0) calc(100% - 26px), rgba(0, 0, 0, 0))",
+          "overflowX": "auto"
+        }
+      ],
+      "bodyFont": "15px",
+      "sectionPadBottom": "168px"
+    },
+    "memory": {
+      "scrollY": 877,
+      "docH": 1721,
+      "composer": {
+        "visible": true,
+        "top": 710,
+        "h": 58
+      },
+      "dock": {
+        "top": 774,
+        "h": 60
+      },
+      "barTop": 710,
+      "buttons": 14,
+      "underBarsAtMaxScroll": [],
+      "smallTextCount": 6,
+      "smallText": [
+        {
+          "t": "شخصية",
+          "fs": 13,
+          "cls": "lbl"
+        },
+        {
+          "t": "أحداث",
+          "fs": 13,
+          "cls": "lbl"
+        },
+        {
+          "t": "قرارات",
+          "fs": 13,
+          "cls": "lbl"
+        },
+        {
+          "t": "تجارب",
+          "fs": 13,
+          "cls": "lbl"
+        },
+        {
+          "t": "معرفة",
+          "fs": 13,
+          "cls": "lbl"
+        },
+        {
+          "t": "لم تثبت بعد",
+          "fs": 13,
+          "cls": "lbl"
+        }
+      ],
+      "horizontal": [
+        {
+          "cls": "chips",
+          "sw": 735,
+          "cw": 390,
+          "mask": "linear-gradient(to left, rgba(0, 0, 0, 0), rgb(0, 0, 0) 26px, rgb(0, 0, 0) calc(100% - 26px), rgba(0, 0, 0, 0))",
+          "overflowX": "auto"
+        }
+      ],
+      "bodyFont": "15px",
+      "sectionPadBottom": "168px"
+    },
+    "tools": {
+      "scrollY": 1860,
+      "docH": 2704,
+      "composer": {
+        "visible": true,
+        "top": 710,
+        "h": 58
+      },
+      "dock": {
+        "top": 774,
+        "h": 60
+      },
+      "barTop": 710,
+      "buttons": 10,
+      "underBarsAtMaxScroll": [],
+      "smallTextCount": 7,
+      "smallText": [
+        {
+          "t": "١",
+          "fs": 13,
+          "cls": "n"
+        },
+        {
+          "t": "٢",
+          "fs": 13,
+          "cls": "n"
+        },
+        {
+          "t": "٣",
+          "fs": 13,
+          "cls": "n"
+        },
+        {
+          "t": "كل ما قلته، مرتباً وقابلاً للب",
+          "fs": 13,
+          "cls": "sub"
+        },
+        {
+          "t": "فرص وتناقضات وجودة الاكتشافات",
+          "fs": 13,
+          "cls": "sub"
+        },
+        {
+          "t": "على هذا الهاتف فقط، ولا تخرج إ",
+          "fs": 13,
+          "cls": "sub"
+        },
+        {
+          "t": "v56",
+          "fs": 13,
+          "cls": "sub"
+        }
+      ],
+      "horizontal": [],
+      "bodyFont": "15px",
+      "sectionPadBottom": "168px"
+    }
+  },
+  "consoleErrors": 0,
+  "contrast": {
+    "vars": {
+      "--text": "#F5F5F7",
+      "--muted": "#A0A3AA",
+      "--faint": "#9298A1",
+      "--emerald": "#42C98A",
+      "--blue": "#5599FF",
+      "--violet": "#A58AFF",
+      "--amber": "#E8AD55",
+      "--red": "#F06F76",
+      "--cyan": "#54C9D9",
+      "--bg": "#08090B",
+      "--section": "#0D0E11",
+      "--card": "#17191D",
+      "--card2": "#1D2025",
+      "--elev": "#24272D",
+      "--input": "#202329"
+    },
+    "ratios": {
+      "--text": {
+        "--bg": 18.29,
+        "--section": 17.73,
+        "--card": 16.16,
+        "--card2": 15,
+        "--elev": 13.75,
+        "--input": 14.46
+      },
+      "--muted": {
+        "--bg": 7.89,
+        "--section": 7.64,
+        "--card": 6.97,
+        "--card2": 6.47,
+        "--elev": 5.93,
+        "--input": 6.23
+      },
+      "--faint": {
+        "--bg": 6.86,
+        "--section": 6.64,
+        "--card": 6.06,
+        "--card2": 5.62,
+        "--elev": 5.15,
+        "--input": 5.42
+      },
+      "--emerald": {
+        "--bg": 9.44,
+        "--section": 9.15,
+        "--card": 8.34,
+        "--card2": 7.74,
+        "--elev": 7.09,
+        "--input": 7.46
+      },
+      "--blue": {
+        "--bg": 7.01,
+        "--section": 6.79,
+        "--card": 6.19,
+        "--card2": 5.75,
+        "--elev": 5.26,
+        "--input": 5.54
+      },
+      "--violet": {
+        "--bg": 7.28,
+        "--section": 7.06,
+        "--card": 6.44,
+        "--card2": 5.97,
+        "--elev": 5.47,
+        "--input": 5.76
+      },
+      "--amber": {
+        "--bg": 10,
+        "--section": 9.69,
+        "--card": 8.83,
+        "--card2": 8.2,
+        "--elev": 7.51,
+        "--input": 7.9
+      },
+      "--red": {
+        "--bg": 6.87,
+        "--section": 6.65,
+        "--card": 6.07,
+        "--card2": 5.63,
+        "--elev": 5.16,
+        "--input": 5.43
+      },
+      "--cyan": {
+        "--bg": 10.18,
+        "--section": 9.87,
+        "--card": 9,
+        "--card2": 8.35,
+        "--elev": 7.65,
+        "--input": 8.05
+      }
+    },
+    "minFaint": 5.15,
+    "minAll": 5.15
+  },
+  "questionComposer": {
+    "before": "none",
+    "duringQuestion": "none",
+    "afterQuestion": "block",
+    "bodyClass": ""
+  }
+}
