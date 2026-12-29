@@ -5963,7 +5963,7 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
   ok(appSrc.includes('function writesBlocked()')
     &&appSrc.includes("return {ok:false,blocked:true};")
     &&appSrc.includes("return {ok:false,blocked:true,value:undefined};")
-    &&appSrc.includes('ما قدرتش نحفظ')
+    &&appSrc.includes('لم أستطع الحفظ')
     &&appSrc.includes('msg=blockedSaveMsg()')
     &&appSrc.includes("if(writesBlocked()){toast(blockedSaveMsg());render();return;}"),
     'MEM-12 blocked save mutates nothing and never wears success wording');
@@ -5985,7 +5985,7 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
     &&appSrc.includes("card.id='quarantine-card'"),
     'MEM-14 blocked-write warnings persist as cards until reopen');
   // MEM-15 unread memory never wears empty-state wording (Instinct)
-  ok(appSrc.includes("var LOAD_FAILED_TEXT='ما قدرتش نقرا ذاكرتك المحفوظة'")
+  ok(appSrc.includes("var LOAD_FAILED_TEXT='لم أستطع قراءة ذاكرتك المحفوظة'")
     &&appSrc.includes("if(loadFailed&&currentSec!=='tools')")
     &&appSrc.includes('loadFailedHTML(titles[currentSec]')
     &&appSrc.includes("loadFailed?'<span>'+LOAD_FAILED_TEXT+'</span>'")

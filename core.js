@@ -14508,9 +14508,9 @@
       inferablePart:known.partial?known.partial.note:null,
       neededNow:worth,
       easiest:type==='open'?'اكتب بكلماتك، جملة واحدة تكفي'
-        :type==='self-rating'?'لمسة واحدة على مستواك'
+        :type==='self-rating'?'اختر مستواك بلمسة واحدة'
         :type==='progressive'?'خطوة صغيرة واحدة الآن، والتفصيل لاحقاً إن أضاف قيمة'
-        :'لمسة واحدة على اختيار، أو اكتب بنفسك',
+        :'اختر بلمسة واحدة، أو اكتب بنفسك',
       effortWord:burden<=0.2?'جهد صغير جداً'
         :burden<=0.35?'جهد صغير':'يحتاج تفكيراً قصيراً',
       worthIt:worth,blockedBy:reasons,
