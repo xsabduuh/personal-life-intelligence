@@ -1,0 +1,4 @@
+exclude:
+  - tests.js
+  - README.md
+  - docs
