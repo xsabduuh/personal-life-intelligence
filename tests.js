@@ -5501,7 +5501,7 @@ const ui47App=require('fs').readFileSync(__dirname+'/app.js','utf8');
 const ui47Idx=require('fs').readFileSync(__dirname+'/index.html','utf8');
 const ui47Css=require('fs').readFileSync(__dirname+'/styles.css','utf8');
 ok(['#08090B','#0D0E11','#17191D','#1D2025','#24272D','#202329',
-  'rgba(255,255,255,.07)','#F5F5F7','#A0A3AA','#70747D',
+  'rgba(255,255,255,.07)','#F5F5F7','#A0A3AA','#9298A1',
   '#42C98A','#5599FF','#A58AFF','#E8AD55','#F06F76','#54C9D9']
   .every(t=>ui47Css.includes(t)),
   'UI47-1 exact layered palette and semantic accents');
@@ -5572,7 +5572,7 @@ ok(ui47App.includes('class="btn calm" id="dec-new"')
   'UI48-6 new-decision button calm, no screaming violet slab anywhere');
 ok(ui47Css.includes('.chips{display:flex;flex-wrap:nowrap')
   &&ui47Css.includes('mask-image:linear-gradient')
-  &&ui47Css.includes('.chip{flex:none;scroll-snap-align:start;min-height:40px'),
+  &&ui47Css.includes('.chip{flex:none;scroll-snap-align:start;min-height:44px'),
   'UI48-7 category chips one scrollable row with edge fade, never wrapped or silently clipped');
 ok(ui47Css.includes('--dock-h:60px')
   &&ui47Css.includes('#dock button svg{width:20px')
@@ -5584,7 +5584,7 @@ ok(ui47App.includes('ثبّتني على الشاشة الرئيسية حتى ل
   &&ui47App.includes('<summary>كيف؟ ولماذا؟</summary>')
   &&ui47App.indexOf('h+=bannerHTML;')>ui47App.indexOf("h+='<div class=\"link-row\">'+extraChips+'</div>';"),
   'UI48-9 memory-protection card one clear line, detail folded, shown after the main step');
-ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
+ok(ui47Css.includes('calc(var(--bottom-bars-h) + 24px)')
   &&ui47Css.includes('bottom:calc(var(--dock-h) + 16px + env(safe-area-inset-bottom))'),
   'UI48-10 content bottom padding clears dock plus one-line composer, last card fully visible');
 
@@ -6162,7 +6162,7 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
       'core.js','questions.js','manifest.webmanifest','sw.js'];
     var versionHits55=published55.reduce(function(n,f){
       return n+(read55(f).match(new RegExp('\\b'+C.APP_VERSION+'\\b','g'))||[]).length;},0);
-    ok(C.APP_VERSION==='v55'&&versionHits55===1
+    ok(C.APP_VERSION==='v56'&&versionHits55===1
       &&read55('index.html').indexOf(C.APP_VERSION)<0
       &&read55('core.js').indexOf("'"+C.APP_VERSION+"'")<0
       &&read55('sw.js').indexOf('pli-'+C.APP_VERSION)<0,
@@ -6263,7 +6263,7 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
           deleteProperty:function(t,k){
             throw new Error('V55-6 render wrote state on screen '
               +screen55.name+' → DELETE '+path+'.'+String(k));}});}
-      function el55(){return{dataset:{},style:{},
+      function el55(){return{dataset:{},style:{setProperty:function(){}},offsetHeight:60,
         classList:{add:function(){},remove:function(){},
           toggle:function(){},contains:function(){return false;}},
         addEventListener:function(){},
@@ -6277,7 +6277,7 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
       var dock55=['now','discoveries','decisions','memory','tools']
         .map(function(sec){var e=el55();e.dataset.sec=sec;return e;});
       var byId55={};
-      var doc55={body:el55(),createElement:function(){return el55();},
+      var doc55={body:el55(),documentElement:el55(),createElement:function(){return el55();},
         addEventListener:function(){},
         getElementById:function(id){
           return byId55[id]||(byId55[id]=el55());},
@@ -6332,6 +6332,59 @@ ok(ui47Css.includes('calc(var(--dock-h) + 92px + env(safe-area-inset-bottom))')
         >=0&&mutantErr55.indexOf('WRITE state.evidence')>=0,
       'V55-7 guard actually fails on a render write ('
       +mutantErr55+')');
+  })();
+
+  /* V56 interface: measured guards, no browser dialogs. */
+  (function(){
+    var fs56=require('fs');
+    var read56=function(f){return fs56.readFileSync(__dirname+'/'+f,'utf8');};
+    var css56=read56('styles.css'),app56=read56('app.js'),
+      idx56=read56('index.html');
+    ok(!/\b(confirm|prompt|alert)\s*\(/.test(app56+idx56)
+      &&idx56.indexOf('id="app-dialog"')>=0
+      &&app56.indexOf('function appDialog')>=0
+      &&app56.indexOf('dialogCancelled')>=0,
+      'V56-1 zero browser dialogs, internal dialog with cancel message');
+    function lum56(h){h=h.replace('#','');
+      var c=[0,2,4].map(function(i){
+        var x=parseInt(h.substr(i,2),16)/255;
+        return x<=0.03928?x/12.92:Math.pow((x+0.055)/1.055,2.4);});
+      return .2126*c[0]+.7152*c[1]+.0722*c[2];}
+    function ratio56(a,b){var x=lum56(a),y=lum56(b);
+      return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
+    var vars56={};css56.replace(/--([\w-]+):(#[0-9A-Fa-f]{6})/g,
+      function(m,n,v){vars56[n]=v;return m;});
+    var fgs56=['text','muted','faint','emerald','blue','violet',
+      'amber','red','cyan'];
+    var bgs56=['bg','section','card','card2','elev','input'];
+    var min56=Math.min.apply(null,fgs56.flatMap(function(f){
+      return bgs56.map(function(b){return ratio56(vars56[f],vars56[b]);});}));
+    ok(min56>=4.5,'V56-2 contrast every fg/bg pair >=4.5 (min '
+      +min56.toFixed(2)+':1)');
+    function fontOf56(sel){
+      var m=css56.match(new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
+        +'\\{[^}]*font-size:([0-9.]+)px'));
+      return m?parseFloat(m[1]):0;}
+    ok(fontOf56('html,body')>=15&&fontOf56('.muted')>=15
+      &&fontOf56('.opt')>=15&&fontOf56('.disc-desc')>=15
+      &&fontOf56('.hero-reason')>=15,
+      'V56-3 Arabic content font >=15px');
+    ok(css56.indexOf('summary:focus-visible')>=0
+      &&css56.indexOf('#composer-text:focus{outline:none}')<0
+      &&css56.indexOf('outline:3px solid var(--blue)')>=0,
+      'V56-4 visible keyboard focus incl. summary and composer');
+    ok(css56.indexOf('body.question-open #composer{display:none}')>=0
+      &&app56.indexOf("homeMode==='question'")>=0
+      &&app56.indexOf('updateBottomBars')>=0
+      &&css56.indexOf('calc(var(--bottom-bars-h) + 24px)')>=0,
+      'V56-5 composer hides in question, bottom padding from bars');
+    ok((css56.match(/mask-image:linear-gradient/g)||[]).length>=4
+      &&css56.indexOf('.composer-types{-webkit-mask-image')>=0,
+      'V56-6 horizontal scrollers carry edge-fade indicator');
+    ok(C.APP_VERSION==='v56'
+      &&read56('version.js').indexOf("'v56'")>=0
+      &&read56('sw.js').indexOf("'pli-' + self.PLIS_VERSION")>=0,
+      'V56-7 version v56 single source, cache pli-v56 derived');
   })();
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
