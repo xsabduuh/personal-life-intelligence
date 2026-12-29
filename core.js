@@ -14819,6 +14819,139 @@
   function questionDraft49(state,questionId){
     return interactionState(state).drafts[questionId]||null;}
 
+  /* v57 return on answer: compare understanding before/after.
+     Snapshot is read-only and derived from stored records; an
+     UNKNOWN or exact duplicate is not a change in understanding. */
+  function understandingSnapshot57(state){
+    var evidence={},inferences={},hypotheses={},gaps={};
+    (state.evidence||[]).forEach(function(e){
+      if(!e||e.status==='deleted'||e.supersededBy)return;
+      evidence[e.id]={body:e.body||'',title:e.title||'',
+        epistemic:classifyEvidence(e),source:e.source||'user',
+        label:sourceLabelOf(e)};});
+    allInferences(state).forEach(function(inf){
+      if(!inf||!inf.id)return;
+      inferences[inf.id]={title:inf.title||inf.idea||'',
+        status:inf.status||inf.inferenceStatus||'NEEDS_REVIEW'};});
+    Object.keys(state.hypotheses||{}).forEach(function(id){
+      var h=state.hypotheses[id];
+      hypotheses[id]={title:h.text||h.title||'',
+        status:h.inferenceStatus||h.status||'NEEDS_REVIEW'};});
+    (state.knowledgeGaps||[]).forEach(function(g){
+      if(g&&g.status==='OPEN')gaps[g.id]={
+        unknown:g.unknown||g.questionText||'',type:g.type};});
+    return {evidence:evidence,inferences:inferences,
+      hypotheses:hypotheses,openGaps:gaps,
+      answers:Object.keys(state.answers||{}).length,
+      savedInfo:savedInfoCount(state)};}
+  function understandingDelta57(before,after){
+    before=before||understandingSnapshot57(emptyState());
+    after=after||understandingSnapshot57(emptyState());
+    var newInfo=[],changedInfo=[],newInf=[],changedInf=[],
+      contradictions=[],closedGaps=[];
+    Object.keys(after.evidence).forEach(function(id){
+      var a=after.evidence[id],b=before.evidence[id];
+      if(a.epistemic==='UNKNOWN')return;
+      if(!b)newInfo.push(a);
+      else if(b.body!==a.body||b.epistemic!==a.epistemic)
+        changedInfo.push(a);});
+    function infDiff(mapB,mapA){
+      Object.keys(mapA).forEach(function(id){
+        var a=mapA[id],b=mapB[id];
+        if(a.status==='CONTRADICTED'
+            &&(!b||b.status!=='CONTRADICTED'))
+          contradictions.push(a);
+        else if(!b)newInf.push(a);
+        else if(b.status!==a.status)changedInf.push(a);});}
+    infDiff(before.inferences,after.inferences);
+    infDiff(before.hypotheses,after.hypotheses);
+    Object.keys(before.openGaps).forEach(function(id){
+      if(!after.openGaps[id])closedGaps.push(before.openGaps[id]);});
+    var changes=[];
+    contradictions.forEach(function(x){changes.push({
+      kind:'contradiction',label:'استنتاج',
+      text:'تعارض جديد حول «'+String(x.title).slice(0,80)
+        +'» · استنتاج'});});
+    closedGaps.forEach(function(x){changes.push({
+      kind:'gap-closed',label:newInfo.length?'قلته أنت':'استنتاج',
+      text:'فجوة تسدّت: '+String(x.unknown).slice(0,100)
+        +' · '+(newInfo.length?'قلته أنت':'استنتاج')});});
+    newInf.concat(changedInf).forEach(function(x){changes.push({
+      kind:'inference',label:'استنتاج',
+      text:(newInf.indexOf(x)>=0?'استنتاج جديد: ':'تغيّر استنتاج: ')
+        +'«'+String(x.title).slice(0,80)+'» · استنتاج'});});
+    newInfo.forEach(function(x){changes.push({
+      kind:'information',label:x.label,
+      text:'معلومة جديدة: «'+String(x.body).slice(0,100)
+        +'» · '+x.label});});
+    changedInfo.forEach(function(x){changes.push({
+      kind:'information',label:x.label,
+      text:'تغيّرت معلومة: «'+String(x.body).slice(0,100)
+        +'» · '+x.label});});
+    if(!changes.length)return {changed:false,kind:'none',
+      label:null,line:'لم يتغير شيء في فهمي',changes:[]};
+    return {changed:true,kind:changes[0].kind,
+      label:changes[0].label,line:changes[0].text,
+      changes:changes};}
+  function dayKey57(iso){
+    var d=iso?new Date(iso):new Date();
+    if(isNaN(d.getTime()))return null;
+    return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')
+      +'-'+String(d.getDate()).padStart(2,'0');}
+  /* v57 day close: exactly three lines from today's records. */
+  function dayClose57(state,nowIso){
+    var today=dayKey57(nowIso||new Date().toISOString());
+    var todays=(state.evidence||[]).filter(function(e){
+      return e&&e.status!=='deleted'&&!e.supersededBy
+        &&classifyEvidence(e)!=='UNKNOWN'
+        &&dayKey57(e.recordedAt||e.date)===today;});
+    var closedToday=(state.knowledgeGaps||[]).filter(function(g){
+      return g&&(g.history||[]).some(function(h){
+        return h.to==='CLOSED'&&dayKey57(h.at)===today;});});
+    var infToday=allInferences(state).filter(function(inf){
+      return inf&&(dayKey57(inf.createdAt)===today
+        ||(inf.history||[]).some(function(h){
+          return dayKey57(h.at)===today;}));});
+    var dueTomorrow=(state.decisions||[]).filter(function(d){
+      return d&&d.status==='decided'&&!d.outcome&&d.reviewAt
+        &&new Date(d.reviewAt).getTime()
+          <=new Date(nowIso||Date.now()).getTime()+86400000;})[0];
+    var openDecision=(state.decisions||[]).filter(function(d){
+      return d&&['open','exploring','comparing','ready']
+        .indexOf(d.status)>=0;})[0]
+      ||(state.decisions||[]).filter(function(d){
+        return d&&!d.outcome&&d.status!=='reviewed'
+          &&d.status!=='abandoned';})[0];
+    var dueExp=(state.experiments||[]).filter(function(x){
+      return x&&x.status==='running'
+        &&experimentDue(x,nowIso);})[0];
+    var recorded=todays.length
+      ?'سجلت اليوم '+todays.length+' معلومة، آخرها: «'
+        +String(todays[todays.length-1].body).slice(0,80)+'»'
+      :'لم تسجل شيئاً اليوم.';
+    var understood=closedToday.length
+      ?'تبدّل في فهمي: تسدّت '+closedToday.length
+        +' فجوة، منها '+String(closedToday[0].unknown
+          ||closedToday[0].questionText||'').slice(0,80)+'.'
+      :infToday.length
+      ?'تبدّل في فهمي: استنتاج «'
+        +String(infToday[0].title||infToday[0].idea||'').slice(0,80)
+        +'» · استنتاج.'
+      :todays.length
+      ?'تبدّل في فهمي: معلومة جديدة منك، بلا استنتاج جديد بعد.'
+      :'لم يتغير شيء في فهمي اليوم.';
+    var tomorrow=dueTomorrow
+      ?'قرار غداً: راجع نتيجة «'+String(dueTomorrow.title).slice(0,80)+'».'
+      :dueExp
+      ?'قرار غداً: سجّل نتيجة تجربة «'+String(dueExp.title).slice(0,80)+'».'
+      :openDecision
+      ?'قرار غداً: احسم أو قدّم «'+String(openDecision.title).slice(0,80)+'».'
+      :'لا قرار ينتظرك غداً مما هو مسجل.';
+    return {date:today,lines:[recorded,understood,tomorrow],
+      counts:{recordedToday:todays.length,
+        gapsClosedToday:closedToday.length,
+        inferencesToday:infToday.length}};}
+
   var api={APP_VERSION:APP_VERSION,DOMAINS:DOMAINS,DOMAIN_AR:DOMAIN_AR,emptyState:emptyState,coverage:coverage,
     parseImportText:parseImportText,experimentDays:experimentDays,experimentDue:experimentDue,
     scoreQuestion:scoreQuestion,selectNextQuestion:selectNextQuestion,rankedQuestions:rankedQuestions,
@@ -15022,7 +15155,10 @@
     interactionBenefit49:interactionBenefit49,
     recordInteractionFeedback49:recordInteractionFeedback49,
     saveQuestionDraft49:saveQuestionDraft49,
-    questionDraft49:questionDraft49};
+    questionDraft49:questionDraft49,
+    understandingSnapshot57:understandingSnapshot57,
+    understandingDelta57:understandingDelta57,
+    dayClose57:dayClose57};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.PLISCore=api;
 })(typeof window!=='undefined'?window:globalThis);

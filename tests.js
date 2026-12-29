@@ -6452,6 +6452,80 @@ ok(ui47Css.includes('calc(var(--bottom-bars-h) + 24px)')
       'V57-Q5 daily cap remains 3 and explains silence');
   })();
 
+  /* V57 engine 2: understanding delta + day close. */
+  (function(){
+    const mk57=()=>C.normalizeState(C.emptyState());
+    const info57=mk57();
+    const beforeInfo57=C.understandingSnapshot57(info57);
+    C.quickCapture(info57,'دخلي ثابت كل شهر');
+    const dInfo57=C.understandingDelta57(beforeInfo57,
+      C.understandingSnapshot57(info57));
+    ok(dInfo57.changed&&dInfo57.kind==='information'
+      &&dInfo57.label==='قلته أنت'
+      &&dInfo57.line.includes('معلومة جديدة'),
+      'V57-U1 new information line labelled قلته أنت');
+    const beforeDup57=C.understandingSnapshot57(info57);
+    C.quickCapture(info57,'دخلي ثابت كل شهر');
+    const dDup57=C.understandingDelta57(beforeDup57,
+      C.understandingSnapshot57(info57));
+    ok(!dDup57.changed&&dDup57.line==='لم يتغير شيء في فهمي',
+      'V57-U2 duplicate honestly changes nothing');
+    const unk57=mk57();
+    const beforeUnk57=C.understandingSnapshot57(unk57);
+    C.quickCapture(unk57,'لا أعرف كم سأدفع هذا الشهر');
+    const dUnk57=C.understandingDelta57(beforeUnk57,
+      C.understandingSnapshot57(unk57));
+    ok(!dUnk57.changed&&dUnk57.line==='لم يتغير شيء في فهمي',
+      'V57-U3 unknown honestly changes nothing');
+    const gap57=mk57();
+    C.addEvidence(gap57,{type:'goal',
+      body:'أريد ادخار مبلغ لشراء هاتف جديد',domain:'money',
+      tags:['goal']});
+    const gapCand57=C.adaptiveQuestions(gap57,QUESTIONS).top;
+    const beforeGap57=C.understandingSnapshot57(gap57);
+    C.answerAdaptiveQuestion(gap57,gapCand57.id,
+      {freeText:'دخلي الشهري ثابت وأدخر جزءاً منه كل شهر'},
+      QUESTIONS);
+    const dGap57=C.understandingDelta57(beforeGap57,
+      C.understandingSnapshot57(gap57));
+    ok(dGap57.changed&&dGap57.kind==='gap-closed'
+      &&dGap57.label==='قلته أنت'
+      &&dGap57.line.includes('فجوة تسدّت'),
+      'V57-U4 gap closure is the return line');
+    const inf57=mk57();
+    const evInf57=C.addEvidence(inf57,
+      {body:'نومي متقطع كل ليلة',domain:'health',tags:['problem']});
+    const beforeInf57=C.understandingSnapshot57(inf57);
+    C.createInference(inf57,{title:'النوم يسرق الطاقة',
+      idea:'نوم متقطع ثم تعب',evidence:[evInf57.id]});
+    const dInf57=C.understandingDelta57(beforeInf57,
+      C.understandingSnapshot57(inf57));
+    ok(dInf57.changed&&dInf57.kind==='inference'
+      &&dInf57.label==='استنتاج',
+      'V57-U5 new inference labelled استنتاج');
+    const beforeContra57=C.understandingSnapshot57(inf57);
+    const evContra57=C.addEvidence(inf57,
+      {body:'نومي صار عميقاً هذا الأسبوع',domain:'health'});
+    C.addCounterEvidence(inf57,inf57.inferences[0].id,evContra57.id);
+    const dContra57=C.understandingDelta57(beforeContra57,
+      C.understandingSnapshot57(inf57));
+    ok(dContra57.changed&&dContra57.kind==='contradiction'
+      &&dContra57.label==='استنتاج',
+      'V57-U6 contradiction with earlier inference named');
+    const emptyClose57=C.dayClose57(mk57(),
+      '2026-12-29T12:00:00.000Z');
+    ok(emptyClose57.lines.length===3
+      &&emptyClose57.lines[0].includes('لم تسجل شيئاً اليوم')
+      &&emptyClose57.lines[1].includes('لم يتغير شيء في فهمي اليوم')
+      &&emptyClose57.lines[2].includes('لا قرار ينتظرك غداً'),
+      'V57-U7 empty day close is honest, exactly 3 lines');
+    const close57=C.dayClose57(gap57);
+    ok(close57.lines.length===3&&close57.counts.recordedToday>=2
+      &&close57.counts.gapsClosedToday>=1
+      &&close57.lines[1].includes('تسدّت'),
+      'V57-U8 day close derived from today records');
+  })();
+
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })();
